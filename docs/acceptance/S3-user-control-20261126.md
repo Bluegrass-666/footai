@@ -83,8 +83,22 @@ Access-Control-Allow-Origin: http://localhost:3000
 结果：通过 6 / 未通过 0
 ```
 
-## 9. 未覆盖
+## 9. 控制更新（同日增补）
+
+```
+创建   {"state":"active","quiet":true,"text_only":true,"control_version":1}
+PATCH  {"quiet":false}                       → 200 {"quiet":false,"control_version":2}
+PATCH  {"quiet":true,"expected_version":1}   → 409 version_conflict
+PATCH  {"text_only":false}                   → 409 capability_unavailable
+POST   .../end                               → 200 {"state":"ended","control_version":3}
+PATCH  {"quiet":true}（已结束）               → 409 session_ended
+```
+
+客户端：房间页新增「安静看球」开关与「仅文字」固定项；`flutter test` 4 passed，
+其中断言"仅文字开关不可改、安静开关可改"。
+
+## 10. 未覆盖
 
 - 浏览器内人工走查（键盘焦点、屏幕阅读器、样式）
-- 安静 / 仅文字 / 低动态的控制切换（本轮只有默认安静模式）
+- 低动态开关与打断控制
 - 刷新后的会话恢复

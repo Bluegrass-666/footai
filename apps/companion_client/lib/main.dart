@@ -99,12 +99,16 @@ class SessionInfo {
     required this.state,
     required this.mode,
     required this.controlVersion,
+    this.quiet = true,
+    this.textOnly = true,
   });
 
   final String id;
   final String state;
   final String mode;
   final int controlVersion;
+  final bool quiet;
+  final bool textOnly;
 
   bool get ended => state == 'ended';
 
@@ -113,6 +117,8 @@ class SessionInfo {
         state: json['state'] as String? ?? 'active',
         mode: json['mode'] as String? ?? 'quiet',
         controlVersion: (json['control_version'] as num?)?.toInt() ?? 1,
+        quiet: json['quiet'] as bool? ?? true,
+        textOnly: json['text_only'] as bool? ?? true,
       );
 }
 
@@ -417,6 +423,58 @@ class _RoomPageState extends State<RoomPage> {
   String? _status;
   bool _busy = false;
 
+  Future<void> _reloadSession() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final updated =
+            SessionInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+        if (mounted) setState(() => _session = updated);
+      }
+    } catch (_) {
+      // 读取失败不改变本地状态，用户可再试
+    }
+  }
+
+  /// 更新安静开关。带 expected_version，冲突时重新读取而不是盲目覆盖。
+  Future<void> _setQuiet(bool value) async {
+    if (_busy || _session.ended) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final response = await http
+          .patch(
+            Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/controls'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'quiet': value,
+              'expected_version': _session.controlVersion,
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final updated = SessionInfo.fromJson(
+            jsonDecode(response.body) as Map<String, dynamic>);
+        if (!mounted) return;
+        setState(() => _session = updated);
+      } else if (response.statusCode == 409) {
+        setState(() => _status = '设置已被更新，已重新读取最新状态。');
+        await _reloadSession();
+      } else {
+        setState(() => _status = '暂时无法更改设置，请稍后再试。');
+      }
+    } catch (_) {
+      setState(() => _status = '暂时无法更改设置，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _endSession() async {
     if (_busy || _session.ended) return;
     setState(() {
@@ -468,6 +526,24 @@ class _RoomPageState extends State<RoomPage> {
                   Text('本场模式：安静看球'),
                   const SizedBox(height: 4),
                   Text('控制版本：v${_session.controlVersion}'),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('安静看球'),
+                    subtitle: Text(_session.quiet
+                        ? '它不会主动说话；你开口时才回应'
+                        : '允许在已说明的条件下给一条短提示'),
+                    value: _session.quiet,
+                    onChanged:
+                        _session.ended || _busy ? null : (v) => _setQuiet(v),
+                  ),
+                  const SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('仅文字'),
+                    subtitle: Text('本版本没有声音输出，已固定开启'),
+                    value: true,
+                    onChanged: null,
+                  ),
                   const Divider(height: 32),
                   if (_session.ended) ...[
                     Text('本场已结束', style: theme.textTheme.titleMedium),

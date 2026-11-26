@@ -43,6 +43,25 @@ void main() {
     expect(button.onPressed, isNull, reason: '已结束的会话不应再触发结束请求');
   });
 
+  testWidgets('房间页：安静可切换，仅文字固定开启不可改', (tester) async {
+    const session =
+        SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 1);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    expect(find.text('安静看球'), findsOneWidget);
+
+    final switches =
+        tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
+    expect(switches.length, 2, reason: '安静与仅文字各一项');
+
+    expect(switches[0].onChanged, isNotNull, reason: '安静应可切换');
+    expect(switches[1].onChanged, isNull, reason: '本版本无声音，仅文字不得被关闭');
+    expect(switches[1].value, isTrue);
+  });
+
   testWidgets('进入前页：给出比赛、模式与退出路径', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: MatchEntryPage(match: _match),

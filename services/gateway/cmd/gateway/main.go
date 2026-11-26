@@ -65,6 +65,7 @@ func main() {
 
 	mux.HandleFunc("POST /v1/watch-sessions", handleCreateSession(st, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/end", handleEndSession(st, logger))
+	mux.HandleFunc("PATCH /v1/watch-sessions/{id}/controls", handleUpdateControls(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
 
 	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
@@ -130,6 +131,56 @@ func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		// 重复调用返回同一 ended 结果，状态码保持 200
+		httpx.WriteJSON(w, http.StatusOK, sess)
+	}
+}
+
+type controlsRequest struct {
+	Quiet           *bool `json:"quiet"`
+	TextOnly        *bool `json:"text_only"`
+	ExpectedVersion *int  `json:"expected_version"`
+}
+
+// handleUpdateControls 更新本场控制。
+//
+// 语义（45 号 §8.1）：成功时新版本立即生效；失败时不改动其它设置，并说明能否重试。
+func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req controlsRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
+			return
+		}
+		if req.Quiet == nil && req.TextOnly == nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "no_change", "没有需要更新的设置")
+			return
+		}
+
+		sess, err := st.UpdateControls(r.Context(), r.PathValue("id"), store.ControlUpdate{
+			Quiet:           req.Quiet,
+			TextOnly:        req.TextOnly,
+			ExpectedVersion: req.ExpectedVersion,
+		})
+		if err != nil {
+			switch {
+			case errors.Is(err, store.ErrSessionNotFound):
+				httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
+			case errors.Is(err, store.ErrSessionEnded):
+				httpx.WriteError(w, r, http.StatusConflict, "session_ended",
+					"本场已结束，不能更改设置")
+			case errors.Is(err, store.ErrVersionConflict):
+				httpx.WriteError(w, r, http.StatusConflict, "version_conflict",
+					"设置已被更新，请重新读取后再改")
+			case errors.Is(err, store.ErrCapabilityUnavailable):
+				httpx.WriteError(w, r, http.StatusConflict, "capability_unavailable",
+					"本版本没有声音输出，现在只能保持仅文字")
+			default:
+				logger.Error("更新控制失败", "err", err.Error())
+				httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable",
+					"暂时无法更改设置，请稍后再试")
+			}
+			return
+		}
 		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
 }

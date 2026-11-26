@@ -4,6 +4,7 @@
 //   - 会话只属于一个场次，结束不可逆
 //   - control_version 单调递增，用于丢弃迟到的旧指令
 //   - 结束操作可重复调用且只生效一次（幂等）
+//   - 结束后拒绝任何控制写入
 package store
 
 import (
@@ -19,8 +20,11 @@ import (
 
 // 领域错误。
 var (
-	ErrMatchNotFound   = errors.New("match not found")
-	ErrSessionNotFound = errors.New("session not found")
+	ErrMatchNotFound         = errors.New("match not found")
+	ErrSessionNotFound       = errors.New("session not found")
+	ErrSessionEnded          = errors.New("session ended")
+	ErrVersionConflict       = errors.New("control version conflict")
+	ErrCapabilityUnavailable = errors.New("capability unavailable")
 )
 
 // Session 是本场会话。
@@ -30,12 +34,15 @@ type Session struct {
 	SubjectKind    string     `json:"subject_kind"`
 	State          string     `json:"state"`
 	Mode           string     `json:"mode"`
+	Quiet          bool       `json:"quiet"`
+	TextOnly       bool       `json:"text_only"`
 	ControlVersion int        `json:"control_version"`
 	StartedAt      time.Time  `json:"started_at"`
 	EndedAt        *time.Time `json:"ended_at"`
 }
 
-const sessionColumns = `session_id, match_id, subject_kind, state, mode, control_version, started_at, ended_at`
+const sessionColumns = `session_id, match_id, subject_kind, state, mode, quiet, text_only,
+	control_version, started_at, ended_at`
 
 // Store 持有连接池。
 type Store struct {
@@ -106,10 +113,70 @@ func (s *Store) GetSession(ctx context.Context, sessionID string) (*Session, err
 	return sess, err
 }
 
+// ControlUpdate 是一次控制变更；nil 表示该项不变。
+type ControlUpdate struct {
+	Quiet           *bool
+	TextOnly        *bool
+	ExpectedVersion *int
+}
+
+// UpdateControls 更新本场控制并递增 control_version。
+//
+// 规则（45 号 §5.1 / §8.1）：
+//   - 只有 active 会话可改；已结束返回 ErrSessionEnded
+//   - 传入 ExpectedVersion 时不匹配返回 ErrVersionConflict（乐观并发）
+//   - text_only 设为 false 时返回 ErrCapabilityUnavailable——本版本没有声音输出，
+//     不得假装支持，也不得静默忽略用户的意图
+func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlUpdate) (*Session, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var state string
+	var version int
+	err = tx.QueryRow(ctx,
+		`select state, control_version from app.watch_sessions where session_id = $1 for update`,
+		sessionID).Scan(&state, &version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrSessionNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if state == "ended" {
+		return nil, ErrSessionEnded
+	}
+	if u.ExpectedVersion != nil && *u.ExpectedVersion != version {
+		return nil, ErrVersionConflict
+	}
+	if u.TextOnly != nil && !*u.TextOnly {
+		return nil, ErrCapabilityUnavailable
+	}
+
+	row := tx.QueryRow(ctx, `
+		update app.watch_sessions
+		set quiet = coalesce($2, quiet),
+		    text_only = coalesce($3, text_only),
+		    control_version = control_version + 1
+		where session_id = $1
+		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly)
+
+	sess, err := scanSession(row)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return sess, nil
+}
+
 func scanSession(row pgx.Row) (*Session, error) {
 	var s Session
 	if err := row.Scan(&s.ID, &s.MatchID, &s.SubjectKind, &s.State, &s.Mode,
-		&s.ControlVersion, &s.StartedAt, &s.EndedAt); err != nil {
+		&s.Quiet, &s.TextOnly, &s.ControlVersion, &s.StartedAt, &s.EndedAt); err != nil {
 		return nil, err
 	}
 	return &s, nil
