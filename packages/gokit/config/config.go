@@ -1,0 +1,180 @@
+// Package config 负责环境变量加载与校验。
+//
+// 约定（44 号 §5、施工设计 §4.4）：
+//   - 服务只读进程环境变量，不内置 dotenv 解析
+//   - APP_ENV 缺失或非法 → 拒绝启动
+//   - FEATURE_* 未设置视为 false；设置为非布尔值 → 拒绝启动
+//   - 非 local 环境出现 .invalid 或 replace-with- 占位值 → 拒绝启动
+//   - local 环境出现占位值 → 允许启动，但把对应能力标记为未配置
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+)
+
+// 允许的运行环境。
+const (
+	EnvLocal      = "local"
+	EnvStaging    = "staging"
+	EnvProduction = "production"
+)
+
+// FeatureKeys 把环境变量名映射到 /version 中输出的小写下划线键名。
+// 六项在首轮必须保持 false，只有新的决策记录才能打开。
+var FeatureKeys = map[string]string{
+	"FEATURE_CROSS_MATCH_MEMORY":        "feature_cross_match_memory",
+	"FEATURE_POST_MATCH_NOTIFICATIONS":  "feature_post_match_notifications",
+	"FEATURE_VOICE_TRANSCRIPT_RETENTION": "feature_voice_transcript_retention",
+	"FEATURE_PROACTIVE_COMPANION":       "feature_proactive_companion",
+	"FEATURE_LIVE2D_HIGH_INTENSITY":     "feature_live2d_high_intensity",
+	"FEATURE_RESEARCH_RECRUITMENT":      "feature_research_recruitment",
+}
+
+// defaultPorts 定义每个服务的默认本机端口（施工设计 §6.4）。
+var defaultPorts = map[string]int{
+	"gateway":   8080,
+	"facts":     8081,
+	"companion": 8082,
+	"realtime":  8083,
+	"privacy":   8084,
+	"director":  8085,
+}
+
+// Config 是服务运行所需的全部配置。
+type Config struct {
+	Service      string
+	Addr         string
+	AppEnv       string
+	LogLevel     string
+	PostgresAddr string // host:port；无法解析时为空，对应检查将失败
+	RedisAddr    string // host:port
+	Features     map[string]bool
+	Providers    map[string]bool // 外部能力是否已配置（占位值视为未配置）
+	NonLoopback  bool            // 监听地址不是本机回环
+}
+
+// Load 读取并校验配置。返回错误时调用方应以退出码 2 结束。
+func Load(service string) (*Config, error) {
+	port, ok := defaultPorts[service]
+	if !ok {
+		return nil, fmt.Errorf("未知服务名 %q，允许: gateway/facts/companion/realtime/privacy/director", service)
+	}
+
+	appEnv := strings.TrimSpace(os.Getenv("APP_ENV"))
+	if appEnv == "" {
+		return nil, errors.New("APP_ENV 未设置，允许值: local / staging / production")
+	}
+	switch appEnv {
+	case EnvLocal, EnvStaging, EnvProduction:
+	default:
+		return nil, fmt.Errorf("APP_ENV=%q 非法，允许值: local / staging / production", appEnv)
+	}
+
+	cfg := &Config{
+		Service:   service,
+		AppEnv:    appEnv,
+		LogLevel:  defaultString(os.Getenv("LOG_LEVEL"), "info"),
+		Features:  map[string]bool{},
+		Providers: map[string]bool{},
+	}
+
+	addrKey := strings.ToUpper(service) + "_ADDR"
+	cfg.Addr = defaultString(os.Getenv(addrKey), fmt.Sprintf("127.0.0.1:%d", port))
+	cfg.NonLoopback = !isLoopback(cfg.Addr)
+
+	// 高风险能力开关
+	for envKey, outKey := range FeatureKeys {
+		raw := strings.TrimSpace(os.Getenv(envKey))
+		if raw == "" {
+			cfg.Features[outKey] = false
+			continue
+		}
+		v, err := parseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s=%q 不是布尔值，允许: true/false/1/0/yes/no", envKey, raw)
+		}
+		cfg.Features[outKey] = v
+	}
+
+	// 外部能力：占位值表示未配置
+	providerVars := map[string]string{
+		"facts":   "FACTS_PROVIDER_BASE_URL",
+		"model":   "MODEL_PROVIDER_BASE_URL",
+		"realtime": "REALTIME_PROVIDER_URL",
+		"auth":    "AUTH_ISSUER_URL",
+	}
+	for name, envKey := range providerVars {
+		raw := strings.TrimSpace(os.Getenv(envKey))
+		placeholder := isPlaceholder(raw)
+		cfg.Providers[name] = raw != "" && !placeholder
+		if appEnv != EnvLocal && placeholder {
+			return nil, fmt.Errorf("%s=%q 是占位值，非 local 环境拒绝启动", envKey, raw)
+		}
+	}
+
+	cfg.PostgresAddr = hostPort(os.Getenv("POSTGRES_DSN"))
+	cfg.RedisAddr = hostPort(os.Getenv("REDIS_URL"))
+
+	return cfg, nil
+}
+
+func defaultString(v, fallback string) string {
+	if strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(v)
+}
+
+func parseBool(raw string) (bool, error) {
+	switch strings.ToLower(raw) {
+	case "true", "1", "yes":
+		return true, nil
+	case "false", "0", "no":
+		return false, nil
+	}
+	return false, fmt.Errorf("非法布尔值")
+}
+
+// isPlaceholder 判断某个值是否是示例占位，而非真实配置。
+func isPlaceholder(raw string) bool {
+	l := strings.ToLower(raw)
+	return strings.Contains(l, ".invalid") || strings.Contains(l, "replace-with-")
+}
+
+// hostPort 从 URL 或 DSN 中提取 host:port，失败时返回空串。
+func hostPort(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	if u.Host == "" {
+		return ""
+	}
+	if u.Port() == "" {
+		switch u.Scheme {
+		case "postgres", "postgresql":
+			return u.Hostname() + ":5432"
+		case "redis":
+			return u.Hostname() + ":6379"
+		}
+		return u.Hostname()
+	}
+	return u.Host
+}
+
+func isLoopback(addr string) bool {
+	host := addr
+	if i := strings.LastIndex(addr, ":"); i > 0 {
+		host = addr[:i]
+	}
+	host = strings.Trim(host, "[]")
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}

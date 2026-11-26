@@ -68,8 +68,8 @@ pwsh scripts/check-defaults.ps1
 # 2. 本地依赖（仅 PostgreSQL 与 Redis）
 docker compose --env-file .env.local -f infrastructure/compose/compose.yaml up -d
 
-# 3. 服务
-go build ./...
+# 3. 服务（工作区根不是模块，按模块构建）
+go build ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/...
 pwsh scripts/check-services.ps1
 
 # 4. 用户端
