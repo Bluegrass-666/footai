@@ -203,4 +203,50 @@ void main() {
         tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
     expect(switches.last.value, isTrue, reason: '共享显示开关应反映服务端状态');
   });
+
+  group('MatchInfo 时间表达', () {
+    test('已确认时间显示开球，不显示倒计时', () {
+      final m = MatchInfo(
+        id: 'm1',
+        home: '测试主队A',
+        away: '测试客队B',
+        status: 'scheduled',
+        kickoffAt: '',
+        kickoffCurrent: DateTime.utc(2026, 11, 27, 11, 30),
+        timeStatus: 'confirmed',
+        updatedAt: DateTime.utc(2026, 11, 26, 13, 0),
+      );
+      expect(m.kickoffLabel, contains('开球'));
+      expect(m.kickoffLabel, isNot('时间待确认'));
+      expect(m.updatedLabel, contains('最后更新'));
+      expect(m.updatedLabel, isNot(contains('倒计时')));
+    });
+
+    test('tentative 或 unknown 显示待确认', () {
+      final m = MatchInfo(
+        id: 'm2',
+        home: '测试主队A',
+        away: '测试客队D',
+        status: 'scheduled',
+        kickoffAt: '',
+        timeStatus: 'unknown',
+      );
+      expect(m.kickoffLabel, '时间待确认');
+    });
+
+    test('过期数据显示上次确认时间', () {
+      final m = MatchInfo(
+        id: 'm3',
+        home: '测试主队C',
+        away: '测试客队D',
+        status: 'postponed',
+        kickoffAt: '',
+        kickoffCurrent: DateTime.utc(2026, 11, 28, 4, 0),
+        timeStatus: 'confirmed',
+        updatedAt: DateTime.utc(2026, 11, 26, 13, 0),
+        stale: true,
+      );
+      expect(m.updatedLabel, contains('上次确认于'));
+    });
+  });
 }

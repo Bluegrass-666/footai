@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -210,6 +210,24 @@ function Test-Handovers {
     return [pscustomobject]@{ Status = 'PASS'; Detail = 'D1–D6 交接齐全' }
 }
 
+function Test-ScheduleSchema {
+    $required = @(
+        'infrastructure\database\migrations\0010_sources_and_schedule.sql',
+        'infrastructure\fixtures\sources\fixture-schedule.json',
+        'scripts\refresh-schedule.ps1'
+    )
+    $missing = @()
+    foreach ($rel in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += (Split-Path -Leaf $rel)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺 I1 工件：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = '0010 / fixture / refresh 脚本存在' }
+}
+
 # ---------------------------------------------------------------------------
 # 阶段检查清单
 # ---------------------------------------------------------------------------
@@ -231,6 +249,24 @@ $scenarioMap = @{
         'scripts/scenario-cross-device-delete.ps1',
         'scripts/run-evals.ps1'
     )
+    'I2' = @(
+        'scripts/scenario-timezone-change.ps1',
+        'scripts/scenario-fixture-postponed.ps1'
+    )
+    'I3' = @(
+        'scripts/scenario-source-lag.ps1',
+        'scripts/scenario-source-permission-stop.ps1',
+        'scripts/scenario-cache-expiry.ps1'
+    )
+    'I4' = @('scripts/scenario-user-visibility.ps1')
+    'I5' = @(
+        'scripts/scenario-timezone-change.ps1',
+        'scripts/scenario-fixture-postponed.ps1',
+        'scripts/scenario-source-lag.ps1',
+        'scripts/scenario-source-permission-stop.ps1',
+        'scripts/scenario-cache-expiry.ps1',
+        'scripts/scenario-user-visibility.ps1'
+    )
 }
 
 $checks = New-Object System.Collections.ArrayList
@@ -241,6 +277,10 @@ $checks = New-Object System.Collections.ArrayList
 if ($Stage -eq 'D1') {
     [void]$checks.Add([pscustomobject]@{ Kind = 'migrations'; Name = 'D1 无新增迁移'; Path = '' })
     [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
+}
+
+if ($Stage -eq 'I1' -or $Stage -eq 'I5') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'schedule-i1'; Name = 'I1 迁移与 fixture 工件'; Path = '' })
 }
 
 if ($Stage -eq 'D7') {
@@ -292,6 +332,10 @@ foreach ($c in $checks) {
         }
         'handovers' {
             $r = Test-Handovers
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'schedule-i1' {
+            $r = Test-ScheduleSchema
             Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
         }
     }

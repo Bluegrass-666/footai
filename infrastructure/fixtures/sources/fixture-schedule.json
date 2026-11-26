@@ -1,0 +1,48 @@
+{
+  "source_id": "demo-fixture",
+  "source_version": "2026-11-26T21:30:00Z",
+  "fetched_at": "2026-11-26T21:30:00Z",
+  "competitions": [
+    {
+      "external_id": "comp-demo-league",
+      "name": "测试联赛",
+      "season": "2026"
+    }
+  ],
+  "teams": [
+    { "external_id": "team-demo-a", "name": "测试主队A", "short_name": "测A" },
+    { "external_id": "team-demo-b", "name": "测试客队B", "short_name": "测B" },
+    { "external_id": "team-demo-c", "name": "测试主队C", "short_name": "测C" },
+    { "external_id": "team-demo-d", "name": "测试客队D", "short_name": "测D" }
+  ],
+  "matches": [
+    {
+      "external_id": "match-demo-001",
+      "competition_id": "comp-demo-league",
+      "home_team_id": "team-demo-a",
+      "away_team_id": "team-demo-b",
+      "kickoff": "2026-11-27T19:30:00+08:00",
+      "timezone": "Asia/Shanghai",
+      "status": "scheduled"
+    },
+    {
+      "external_id": "match-demo-002",
+      "competition_id": "comp-demo-league",
+      "home_team_id": "team-demo-c",
+      "away_team_id": "team-demo-d",
+      "kickoff": "2026-11-28T03:00:00Z",
+      "previous_kickoff": "2026-11-28T02:00:00Z",
+      "timezone": "UTC",
+      "status": "postponed"
+    },
+    {
+      "external_id": "match-demo-003",
+      "competition_id": "comp-demo-league",
+      "home_team_id": "team-demo-a",
+      "away_team_id": "team-demo-d",
+      "kickoff": null,
+      "timezone": null,
+      "status": "scheduled"
+    }
+  ]
+}

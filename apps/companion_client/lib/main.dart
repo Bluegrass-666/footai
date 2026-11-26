@@ -46,6 +46,10 @@ class MatchInfo {
     required this.away,
     required this.status,
     required this.kickoffAt,
+    this.kickoffCurrent,
+    this.timeStatus = 'unknown',
+    this.updatedAt,
+    this.stale = false,
   });
 
   final String id;
@@ -53,6 +57,10 @@ class MatchInfo {
   final String away;
   final String status;
   final String kickoffAt;
+  final DateTime? kickoffCurrent;
+  final String timeStatus;
+  final DateTime? updatedAt;
+  final bool stale;
 
   factory MatchInfo.fromJson(Map<String, dynamic> json) => MatchInfo(
         id: json['match_id'] as String,
@@ -60,9 +68,32 @@ class MatchInfo {
         away: json['away_team'] as String? ?? '',
         status: json['status'] as String? ?? 'unknown',
         kickoffAt: json['kickoff_at'] as String? ?? '',
+        kickoffCurrent:
+            DateTime.tryParse(json['kickoff_current'] as String? ?? ''),
+        timeStatus: json['time_status'] as String? ?? 'unknown',
+        updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? ''),
+        stale: json['stale'] as bool? ?? false,
       );
 
   String get title => away.isEmpty ? home : '$home vs $away';
+
+  String get kickoffLabel {
+    if (timeStatus != 'confirmed' || kickoffCurrent == null) {
+      return '时间待确认';
+    }
+    final local = kickoffCurrent!.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm 开球';
+  }
+
+  String get updatedLabel {
+    if (updatedAt == null) return '';
+    final local = updatedAt!.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return stale ? '上次确认于 $hh:$mm' : '最后更新 $hh:$mm';
+  }
 
   String get statusLabel {
     switch (status) {
@@ -488,8 +519,10 @@ class _MatchListPageState extends State<MatchListPage> {
                             final m = matches[index];
                             return Card(
                               child: ListTile(
+                                isThreeLine: true,
                                 title: Text(m.title),
-                                subtitle: Text('状态：${m.statusLabel}'),
+                                subtitle: Text(
+                                    '状态：${m.statusLabel} · ${m.kickoffLabel}\n${m.updatedLabel}'),
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => Navigator.of(context).push(
                                   MaterialPageRoute(
