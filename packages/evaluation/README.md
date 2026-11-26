@@ -43,3 +43,7 @@ pwsh scripts/check-contracts.ps1
 ```
 
 首批只要求：情境文件结构完整、P0/P1 级别齐全、反例五类在位。模型评测在 S3 之后接入。
+
+**S5 现状**：确定性 runner 已实现（`runner/`，Go），用例 10 条（`cases/*.json`），
+基线在 `baselines/baseline.json`，入口为 `scripts/run-evals.ps1`。
+仍缺：模型语义评测、端到端界面断言、变形集、CI 接入。

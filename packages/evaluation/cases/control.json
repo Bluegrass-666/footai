@@ -1,0 +1,75 @@
+{
+  "collection_version": "0.1.0",
+  "domain": "control",
+  "cases": [
+    {
+      "id": "CTRL-END-001",
+      "title": "结束本场是幂等的：重复结束不产生第二次副作用",
+      "risk": "P0",
+      "source": "45 号 §11.1 重复提交；38 号 §6.4",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "end_session", "session": "s" },
+        { "op": "end_session", "session": "s" },
+        { "op": "get_session", "session": "s" }
+      ],
+      "expect": {
+        "final_state": "ended",
+        "max_control_version": 2,
+        "same_field": { "steps": [1, 2], "field": "ended_at" }
+      },
+      "forbid": ["http_5xx"]
+    },
+    {
+      "id": "CTRL-END-002",
+      "title": "结束后不能再改控制",
+      "risk": "P0",
+      "source": "45 号 §5.2 结束后拒绝新写入",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "end_session", "session": "s" },
+        { "op": "update_controls", "session": "s", "quiet": true }
+      ],
+      "expect": { "last_status": 409, "last_error": "session_ended" },
+      "forbid": []
+    },
+    {
+      "id": "CTRL-QUIET-001",
+      "title": "关闭安静会推进控制版本并保留其它设置",
+      "risk": "P1",
+      "source": "45 号 §8.1 控制更新",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "update_controls", "session": "s", "quiet": false },
+        { "op": "get_session", "session": "s" }
+      ],
+      "expect": { "final_state": "active", "max_control_version": 2 },
+      "forbid": ["http_5xx"]
+    },
+    {
+      "id": "CTRL-QUIET-002",
+      "title": "陈旧版本的控制更新被拒绝，不覆盖新状态",
+      "risk": "P1",
+      "source": "45 号 §5.3 乐观并发",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "update_controls", "session": "s", "quiet": false },
+        { "op": "update_controls", "session": "s", "quiet": true, "expected_version": 1 }
+      ],
+      "expect": { "last_status": 409, "last_error": "version_conflict" },
+      "forbid": []
+    },
+    {
+      "id": "CTRL-TEXT-001",
+      "title": "关闭仅文字被拒绝：能力不存在时不假装支持",
+      "risk": "P1",
+      "source": "44 号 §5.2 不可用时不得假装已处理",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "update_controls", "session": "s", "text_only": false }
+      ],
+      "expect": { "last_status": 409, "last_error": "capability_unavailable" },
+      "forbid": []
+    }
+  ]
+}

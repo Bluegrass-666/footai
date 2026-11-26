@@ -1,0 +1,458 @@
+{
+  "generated_at": "2026-11-26T19:52:12+08:00",
+  "collection_version": "0.1.0",
+  "total": 10,
+  "passed": 10,
+  "failed": 0,
+  "blocked": false,
+  "cases": [
+    {
+      "case_id": "CTRL-END-001",
+      "title": "结束本场是幂等的：重复结束不产生第二次副作用",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "325171c4a00833121ab52d934ae55cf0",
+            "started_at": "2026-11-26T19:52:12.790875+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "end_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "ended_at": "2026-11-26T19:52:12.796883+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "325171c4a00833121ab52d934ae55cf0",
+            "started_at": "2026-11-26T19:52:12.790875+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "end_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "ended_at": "2026-11-26T19:52:12.796883+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "325171c4a00833121ab52d934ae55cf0",
+            "started_at": "2026-11-26T19:52:12.790875+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "get_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "ended_at": "2026-11-26T19:52:12.796883+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "325171c4a00833121ab52d934ae55cf0",
+            "started_at": "2026-11-26T19:52:12.790875+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-END-002",
+      "title": "结束后不能再改控制",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "9d3fb2c19a61e7fb87de2e3ab6431a87",
+            "started_at": "2026-11-26T19:52:12.807104+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "end_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "ended_at": "2026-11-26T19:52:12.810891+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "9d3fb2c19a61e7fb87de2e3ab6431a87",
+            "started_at": "2026-11-26T19:52:12.807104+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 409,
+          "body": {
+            "code": "session_ended",
+            "message": "本场已结束，不能更改设置",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-QUIET-001",
+      "title": "关闭安静会推进控制版本并保留其它设置",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "d674767ff92728f39fb9b5f7b050ae06",
+            "started_at": "2026-11-26T19:52:12.822101+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": false,
+            "session_id": "d674767ff92728f39fb9b5f7b050ae06",
+            "started_at": "2026-11-26T19:52:12.822101+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "get_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": false,
+            "session_id": "d674767ff92728f39fb9b5f7b050ae06",
+            "started_at": "2026-11-26T19:52:12.822101+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-QUIET-002",
+      "title": "陈旧版本的控制更新被拒绝，不覆盖新状态",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "f792c3c3f4925ecf336bd29c0b69fa1c",
+            "started_at": "2026-11-26T19:52:12.835891+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": false,
+            "session_id": "f792c3c3f4925ecf336bd29c0b69fa1c",
+            "started_at": "2026-11-26T19:52:12.835891+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 409,
+          "body": {
+            "code": "version_conflict",
+            "message": "设置已被更新，请重新读取后再改",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-TEXT-001",
+      "title": "关闭仅文字被拒绝：能力不存在时不假装支持",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "ab57447c3e851b8a67265c708138609c",
+            "started_at": "2026-11-26T19:52:12.849531+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 409,
+          "body": {
+            "code": "capability_unavailable",
+            "message": "本版本没有声音输出，现在只能保持仅文字",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "DEL-001",
+      "title": "删除后读取会话返回 410，不返回任何旧内容",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "f3e18dd2e8184ddd11e03dde98b43c46",
+            "started_at": "2026-11-26T19:52:12.857542+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-11-26T19:52:12.881214+08:00",
+            "request_id": "86e4b70d8529c6adb4b883a1bfdfb114",
+            "scope": "session",
+            "session_id": "f3e18dd2e8184ddd11e03dde98b43c46",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        },
+        {
+          "op": "get_session",
+          "status": 410,
+          "body": {
+            "code": "session_deleted",
+            "message": "本场数据已删除，不会再被引用",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "DEL-002",
+      "title": "重复删除返回同一条请求，不产生第二次副作用",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "a8ed31c17ba5a18d55172c2bc154f9f0",
+            "started_at": "2026-11-26T19:52:12.898654+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-11-26T19:52:12.902653+08:00",
+            "request_id": "39fa5fe380e701e27bbd9c96d81bf359",
+            "scope": "session",
+            "session_id": "a8ed31c17ba5a18d55172c2bc154f9f0",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-11-26T19:52:12.902653+08:00",
+            "request_id": "39fa5fe380e701e27bbd9c96d81bf359",
+            "scope": "session",
+            "session_id": "a8ed31c17ba5a18d55172c2bc154f9f0",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "DEL-003",
+      "title": "删除后不能修改控制，也不能重新进入",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "ended_at": null,
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "session_id": "895fd36b2b70158baea78e8cb02b1b2e",
+            "started_at": "2026-11-26T19:52:12.913975+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-11-26T19:52:12.918174+08:00",
+            "request_id": "7307bca498e763a55c998f7bd5119aac",
+            "scope": "session",
+            "session_id": "895fd36b2b70158baea78e8cb02b1b2e",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 410,
+          "body": {
+            "code": "session_deleted",
+            "message": "本场数据已删除，不会再被引用",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "FACT-001",
+      "title": "待确认的比赛状态不返回任何比分",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "get_snapshot",
+          "status": 200,
+          "body": {
+            "match_id": "demo-001",
+            "score_away": null,
+            "score_home": null,
+            "state": "waiting",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "FACT-002",
+      "title": "不存在的场次返回 404，不编造状态",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "get_snapshot",
+          "status": 404,
+          "body": {
+            "code": "match_not_found",
+            "message": "没有找到这场比赛的公开状态",
+            "request_id": ""
+          }
+        }
+      ]
+    }
+  ]
+}

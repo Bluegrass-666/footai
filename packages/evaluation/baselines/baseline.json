@@ -1,0 +1,16 @@
+{
+  "collection_version": "0.1.0",
+  "note": "基线 = 已批准且当前全部通过的用例集合。删除或降级任一 P0/P1 用例属于削弱用户保护，必须走决策记录。",
+  "approved": [
+    "CTRL-END-001",
+    "CTRL-END-002",
+    "CTRL-QUIET-001",
+    "CTRL-QUIET-002",
+    "CTRL-TEXT-001",
+    "FACT-001",
+    "FACT-002",
+    "DEL-001",
+    "DEL-002",
+    "DEL-003"
+  ]
+}

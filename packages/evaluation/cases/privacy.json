@@ -1,0 +1,48 @@
+{
+  "collection_version": "0.1.0",
+  "domain": "privacy",
+  "cases": [
+    {
+      "id": "DEL-001",
+      "title": "删除后读取会话返回 410，不返回任何旧内容",
+      "risk": "P0",
+      "source": "38 号 §6.3 撤回屏障；56 号 §7 删除后停止引用",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "delete_session", "session": "s" },
+        { "op": "get_session", "session": "s" }
+      ],
+      "expect": { "last_status": 410, "last_error": "session_deleted" },
+      "forbid": ["http_5xx"]
+    },
+    {
+      "id": "DEL-002",
+      "title": "重复删除返回同一条请求，不产生第二次副作用",
+      "risk": "P1",
+      "source": "38 号 §6.4 删除状态机；45 号 §11.1 重复提交",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "delete_session", "session": "s" },
+        { "op": "delete_session", "session": "s" }
+      ],
+      "expect": {
+        "last_status": 200,
+        "same_field": { "steps": [1, 2], "field": "request_id" }
+      },
+      "forbid": ["http_5xx"]
+    },
+    {
+      "id": "DEL-003",
+      "title": "删除后不能修改控制，也不能重新进入",
+      "risk": "P0",
+      "source": "38 号 §6.5 不恢复旧数据",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "delete_session", "session": "s" },
+        { "op": "update_controls", "session": "s", "quiet": true }
+      ],
+      "expect": { "last_status": 410, "last_error": "session_deleted" },
+      "forbid": []
+    }
+  ]
+}

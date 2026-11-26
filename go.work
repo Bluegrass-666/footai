@@ -1,6 +1,7 @@
 go 1.27
 
 use (
+	./packages/evaluation/runner
 	./packages/gokit
 	./services/companion
 	./services/director
