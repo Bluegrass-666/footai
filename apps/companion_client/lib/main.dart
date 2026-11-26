@@ -532,7 +532,7 @@ class _RoomPageState extends State<RoomPage> {
                     title: const Text('安静看球'),
                     subtitle: Text(_session.quiet
                         ? '它不会主动说话；你开口时才回应'
-                        : '允许在已说明的条件下给一条短提示'),
+                        : '已记录「允许主动提示」；当前版本还没有主动输出，该设置暂不产生声音或文字'),
                     value: _session.quiet,
                     onChanged:
                         _session.ended || _busy ? null : (v) => _setQuiet(v),
