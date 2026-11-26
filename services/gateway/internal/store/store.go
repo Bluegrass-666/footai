@@ -36,13 +36,14 @@ type Session struct {
 	Mode           string     `json:"mode"`
 	Quiet          bool       `json:"quiet"`
 	TextOnly       bool       `json:"text_only"`
+	LowMotion      bool       `json:"low_motion"`
 	ControlVersion int        `json:"control_version"`
 	StartedAt      time.Time  `json:"started_at"`
 	EndedAt        *time.Time `json:"ended_at"`
 }
 
 const sessionColumns = `session_id, match_id, subject_kind, state, mode, quiet, text_only,
-	control_version, started_at, ended_at`
+	low_motion, control_version, started_at, ended_at`
 
 // Store 持有连接池。
 type Store struct {
@@ -117,6 +118,7 @@ func (s *Store) GetSession(ctx context.Context, sessionID string) (*Session, err
 type ControlUpdate struct {
 	Quiet           *bool
 	TextOnly        *bool
+	LowMotion       *bool
 	ExpectedVersion *int
 }
 
@@ -159,9 +161,10 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 		update app.watch_sessions
 		set quiet = coalesce($2, quiet),
 		    text_only = coalesce($3, text_only),
+		    low_motion = coalesce($4, low_motion),
 		    control_version = control_version + 1
 		where session_id = $1
-		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly)
+		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion)
 
 	sess, err := scanSession(row)
 	if err != nil {
@@ -176,7 +179,7 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 func scanSession(row pgx.Row) (*Session, error) {
 	var s Session
 	if err := row.Scan(&s.ID, &s.MatchID, &s.SubjectKind, &s.State, &s.Mode,
-		&s.Quiet, &s.TextOnly, &s.ControlVersion, &s.StartedAt, &s.EndedAt); err != nil {
+		&s.Quiet, &s.TextOnly, &s.LowMotion, &s.ControlVersion, &s.StartedAt, &s.EndedAt); err != nil {
 		return nil, err
 	}
 	return &s, nil

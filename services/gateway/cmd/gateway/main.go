@@ -138,6 +138,7 @@ func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 type controlsRequest struct {
 	Quiet           *bool `json:"quiet"`
 	TextOnly        *bool `json:"text_only"`
+	LowMotion       *bool `json:"low_motion"`
 	ExpectedVersion *int  `json:"expected_version"`
 }
 
@@ -151,7 +152,7 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
 			return
 		}
-		if req.Quiet == nil && req.TextOnly == nil {
+		if req.Quiet == nil && req.TextOnly == nil && req.LowMotion == nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "no_change", "没有需要更新的设置")
 			return
 		}
@@ -159,6 +160,7 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 		sess, err := st.UpdateControls(r.Context(), r.PathValue("id"), store.ControlUpdate{
 			Quiet:           req.Quiet,
 			TextOnly:        req.TextOnly,
+			LowMotion:       req.LowMotion,
 			ExpectedVersion: req.ExpectedVersion,
 		})
 		if err != nil {

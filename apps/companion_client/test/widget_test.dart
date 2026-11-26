@@ -43,7 +43,7 @@ void main() {
     expect(button.onPressed, isNull, reason: '已结束的会话不应再触发结束请求');
   });
 
-  testWidgets('房间页：安静可切换，仅文字为只读说明', (tester) async {
+  testWidgets('房间页：安静与低动态可切换，仅文字为只读说明', (tester) async {
     const session =
         SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 1);
 
@@ -52,15 +52,31 @@ void main() {
     ));
 
     expect(find.text('安静看球'), findsOneWidget);
+    expect(find.text('低动态'), findsOneWidget);
 
     final switches =
         tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
-    expect(switches.length, 1, reason: '只有安静是开关；仅文字用只读行表达');
+    expect(switches.length, 2, reason: '安静与低动态各一个开关，仅文字用只读行');
     expect(switches[0].onChanged, isNotNull, reason: '安静应可切换');
+    expect(switches[1].onChanged, isNotNull, reason: '低动态应可切换');
 
     // 仅文字是只读事实说明，不提供可点击控件，避免"看起来能打开"
     expect(find.text('仅文字'), findsOneWidget);
     expect(find.text('本版本没有声音输出，已固定开启'), findsOneWidget);
+  });
+
+  testWidgets('房间页：已结束时会话的开关与结束按钮均禁用', (tester) async {
+    const session =
+        SessionInfo(id: 's1', state: 'ended', mode: 'quiet', controlVersion: 2);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    final switches =
+        tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
+    expect(switches.every((s) => s.onChanged == null), isTrue,
+        reason: '已结束的会话不得再改控制');
   });
 
   testWidgets('房间页：续接进入时说明已恢复且不重放', (tester) async {

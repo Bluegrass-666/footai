@@ -129,9 +129,37 @@ PATCH  {"quiet":true}（已结束）               → 409 session_ended
 
 控制台仅有一条预期内的 404（坏会话 id 请求）。
 
-## 12. 未覆盖
+## 12. 低动态与键盘 / 无障碍走查
 
-- 键盘焦点顺序与屏幕阅读器语义（仅做了视觉与点击走查）
-- 低动态开关与打断控制
-- 真正的消息续接（WebSocket 与游标，属 55 号范围，尚未实现）
+### 12.1 低动态
+
+`PATCH /controls {"low_motion":true}` → 控制版本 +1；客户端开启后把路由过渡切换为无动画。
+
+### 12.2 纯键盘路径（不使用鼠标）
+
+```
+Tab → 比赛卡 → Enter        → 进入前确认页
+Tab → 进入陪看 → Enter       → 本场房间（v1）
+Tab → 低动态 → Space         → 控制版本 v2，开关翻转
+页面错误：无
+```
+
+### 12.3 可访问性树（启用 Flutter 语义树后）
+
+```
+role=switch  aria-label="安静看球\n它不会主动说话；你开口时才回应"   aria-checked=true
+role=switch  aria-label="低动态\n开启后关闭页面切换动画；状态仍以文字表达" aria-checked=false
+role=button  "结束本场" / "返回比赛列表"
+role=group   本场信息区
+```
+
+截图：`12-entry-kbd.png`、`13-room-kbd.png`、`14-low-motion-on.png`、`10-list-a11y.png`
+
+## 13. 未覆盖
+
+- **真实读屏软件未接入**：检查的是可访问性树，不是 NVDA/VoiceOver 的朗读体验
+- 列表页 Tab 会经过非交互容器节点（`body`、`flutter-view`），存在焦点噪声
+- 焦点环在高对比/深色模式下的可见性未确认
+- 打断控制（需要对话回合，尚未实现）
+- 真正的消息续接（WebSocket 与游标，属 55 号范围）
 - 移动端尺寸与横竖屏

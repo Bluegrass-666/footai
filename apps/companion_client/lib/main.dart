@@ -108,6 +108,7 @@ class SessionInfo {
     this.matchId = '',
     this.quiet = true,
     this.textOnly = true,
+    this.lowMotion = false,
   });
 
   final String id;
@@ -117,6 +118,7 @@ class SessionInfo {
   final int controlVersion;
   final bool quiet;
   final bool textOnly;
+  final bool lowMotion;
 
   bool get ended => state == 'ended';
 
@@ -128,6 +130,7 @@ class SessionInfo {
         controlVersion: (json['control_version'] as num?)?.toInt() ?? 1,
         quiet: json['quiet'] as bool? ?? true,
         textOnly: json['text_only'] as bool? ?? true,
+        lowMotion: json['low_motion'] as bool? ?? false,
       );
 }
 
@@ -135,20 +138,55 @@ class SessionInfo {
 // 应用外壳
 // ---------------------------------------------------------------------------
 
+/// 低动态偏好：开启后关闭页面切换动画。由房间页的开关驱动，全局生效。
+final ValueNotifier<bool> kLowMotion = ValueNotifier<bool>(false);
+
+/// 无动画的页面过渡（低动态模式使用）。
+class _NoTransitionsBuilder extends PageTransitionsBuilder {
+  const _NoTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) =>
+      child;
+}
+
+const _noTransitionTheme = PageTransitionsTheme(builders: {
+  TargetPlatform.android: _NoTransitionsBuilder(),
+  TargetPlatform.iOS: _NoTransitionsBuilder(),
+  TargetPlatform.macOS: _NoTransitionsBuilder(),
+  TargetPlatform.windows: _NoTransitionsBuilder(),
+  TargetPlatform.linux: _NoTransitionsBuilder(),
+  TargetPlatform.fuchsia: _NoTransitionsBuilder(),
+});
+
 class CompanionApp extends StatelessWidget {
   const CompanionApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '足球陪看（本机开发）',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2047D4)),
-      ),
-      home: currentSessionParam() == null
-          ? const MatchListPage()
-          : ResumePage(sessionId: currentSessionParam()!),
+    final sessionId = currentSessionParam();
+    return ValueListenableBuilder<bool>(
+      valueListenable: kLowMotion,
+      builder: (context, lowMotion, _) {
+        return MaterialApp(
+          title: '足球陪看（本机开发）',
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(
+            colorScheme:
+                ColorScheme.fromSeed(seedColor: const Color(0xFF2047D4)),
+            pageTransitionsTheme: lowMotion ? _noTransitionTheme : null,
+          ),
+          home: sessionId == null
+              ? const MatchListPage()
+              : ResumePage(sessionId: sessionId),
+        );
+      },
     );
   }
 }
@@ -589,6 +627,13 @@ class _RoomPageState extends State<RoomPage> {
   String? _status;
   bool _busy = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // 恢复或进入时同步低动态偏好，避免界面与账号状态不一致
+    kLowMotion.value = widget.session.lowMotion;
+  }
+
   Future<void> _reloadSession() async {
     try {
       final response = await http
@@ -604,8 +649,8 @@ class _RoomPageState extends State<RoomPage> {
     }
   }
 
-  /// 更新安静开关。带 expected_version，冲突时重新读取而不是盲目覆盖。
-  Future<void> _setQuiet(bool value) async {
+  /// 更新本场控制。带 expected_version，冲突时重新读取而不是盲目覆盖。
+  Future<void> _patchControls(Map<String, dynamic> changes) async {
     if (_busy || _session.ended) return;
     setState(() {
       _busy = true;
@@ -617,7 +662,7 @@ class _RoomPageState extends State<RoomPage> {
             Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/controls'),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
-              'quiet': value,
+              ...changes,
               'expected_version': _session.controlVersion,
             }),
           )
@@ -628,6 +673,7 @@ class _RoomPageState extends State<RoomPage> {
             jsonDecode(response.body) as Map<String, dynamic>);
         if (!mounted) return;
         setState(() => _session = updated);
+        kLowMotion.value = updated.lowMotion;
       } else if (response.statusCode == 409) {
         setState(() => _status = '设置已被更新，已重新读取最新状态。');
         await _reloadSession();
@@ -640,6 +686,10 @@ class _RoomPageState extends State<RoomPage> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  Future<void> _setQuiet(bool value) => _patchControls({'quiet': value});
+
+  Future<void> _setLowMotion(bool value) => _patchControls({'low_motion': value});
 
   Future<void> _endSession() async {
     if (_busy || _session.ended) return;
@@ -678,90 +728,117 @@ class _RoomPageState extends State<RoomPage> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(m.title, style: theme.textTheme.titleLarge),
-                  const SizedBox(height: 8),
-                  Text('比赛状态：${m.statusLabel}'),
-                  const SizedBox(height: 4),
-                  Text('事实状态：待确认时不会给出结论'),
-                  const SizedBox(height: 4),
-                  Text('本场模式：安静看球'),
-                  const SizedBox(height: 4),
-                  Text('控制版本：v${_session.controlVersion}'),
-                  if (widget.resumed) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '已恢复本场；不会重放之前的内容。',
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: const Color(0xFF16794B)),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('安静看球'),
-                    subtitle: Text(_session.quiet
-                        ? '它不会主动说话；你开口时才回应'
-                        : '已记录「允许主动提示」；当前版本还没有主动输出，该设置暂不产生声音或文字'),
-                    value: _session.quiet,
-                    onChanged:
-                        _session.ended || _busy ? null : (v) => _setQuiet(v),
-                  ),
-                  // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
-                  // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
+            // 内容区可滚动、操作区固定在底部：小屏（含 800×600）也不会溢出
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text('仅文字', style: theme.textTheme.bodyLarge),
-                        const SizedBox(height: 2),
-                        Text(
-                          '本版本没有声音输出，已固定开启',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: const Color(0xFF626A73),
+                        Text(m.title, style: theme.textTheme.titleLarge),
+                        const SizedBox(height: 8),
+                        Text('比赛状态：${m.statusLabel}'),
+                        const SizedBox(height: 4),
+                        const Text('事实状态：待确认时不会给出结论'),
+                        const SizedBox(height: 4),
+                        const Text('本场模式：安静看球'),
+                        const SizedBox(height: 4),
+                        Text('控制版本：v${_session.controlVersion}'),
+                        if (widget.resumed) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            '已恢复本场；不会重放之前的内容。',
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(color: const Color(0xFF16794B)),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('安静看球'),
+                          subtitle: Text(_session.quiet
+                              ? '它不会主动说话；你开口时才回应'
+                              : '已记录「允许主动提示」；当前版本还没有主动输出，该设置暂不产生声音或文字'),
+                          value: _session.quiet,
+                          onChanged: _session.ended || _busy
+                              ? null
+                              : (v) => _setQuiet(v),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('低动态'),
+                          subtitle:
+                              const Text('开启后关闭页面切换动画；状态仍以文字表达'),
+                          value: _session.lowMotion,
+                          onChanged: _session.ended || _busy
+                              ? null
+                              : (v) => _setLowMotion(v),
+                        ),
+                        // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
+                        // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('仅文字', style: theme.textTheme.bodyLarge),
+                              const SizedBox(height: 2),
+                              Text(
+                                '本版本没有声音输出，已固定开启',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: const Color(0xFF626A73),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                        const Divider(height: 32),
+                        if (_session.ended) ...[
+                          Text('本场已结束', style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8),
+                          const Text('不会继续主动回应，也不会保存这场的内容。'),
+                        ] else ...[
+                          const Text('你可以随时结束本场；结束后不会继续主动回应。'),
+                        ],
                       ],
                     ),
                   ),
-                  const Divider(height: 32),
-                  if (_session.ended) ...[
-                    Text('本场已结束', style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 8),
-                    const Text('不会继续主动回应，也不会保存这场的内容。'),
-                  ] else ...[
-                    const Text('你可以随时结束本场；结束后不会继续主动回应。'),
-                  ],
-                  const Spacer(),
-                  if (_status != null) ...[
-                    Text(_status!, textAlign: TextAlign.center),
-                    const SizedBox(height: 12),
-                  ],
-                  SizedBox(
-                    height: 48,
-                    child: FilledButton(
-                      onPressed: _session.ended || _busy ? null : _endSession,
-                      child: const Text('结束本场'),
-                    ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_status != null) ...[
+                        Text(_status!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                      ],
+                      SizedBox(
+                        height: 48,
+                        child: FilledButton(
+                          onPressed:
+                              _session.ended || _busy ? null : _endSession,
+                          child: const Text('结束本场'),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () {
+                          setSessionParam(null);
+                          Navigator.of(context).pushAndRemoveUntil(
+                            MaterialPageRoute(
+                                builder: (_) => const MatchListPage()),
+                            (route) => false,
+                          );
+                        },
+                        child: const Text('返回比赛列表'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () {
-                      setSessionParam(null);
-                      Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(builder: (_) => const MatchListPage()),
-                        (route) => false,
-                      );
-                    },
-                    child: const Text('返回比赛列表'),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
