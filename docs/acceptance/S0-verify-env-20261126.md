@@ -1,21 +1,21 @@
 # S0 环境基线核验报告
 
-- 生成时间：2026-11-26 16:53:22
+- 生成时间：2026-11-26 17:01:05
 - 工作区：`football-companion`（相对路径，不记录个人绝对路径）
 - 基线：`environment-baseline.txt`
 
 | 状态 | 项目 | 基线 | 实际 | 说明 |
 | --- | --- | --- | --- | --- |
-| FAIL | PowerShell 7 | 7.7 | (未安装) | winget install --id Microsoft.PowerShell -e --source winget |
+| PASS | PowerShell 7 | 7.7.0 | 7.7.0 |  |
 | PASS | Go | 1.27.4 | 1.27.4 |  |
 | PASS | Flutter | 3.50.1 | 3.50.1 |  |
 | PASS | Dart | 3.14.0 | 3.14.0 |  |
 | FAIL | Docker CLI | 存在即可 | (未安装) | winget install --id Docker.DockerDesktop -e --source winget |
 | FAIL | Docker Server | 可连接 | (不可达) | 依赖 Docker CLI 先就绪 |
 | FAIL | Docker Compose | v2 | (不可用) | 依赖 Docker CLI 先就绪 |
-| PASS | 磁盘 D: 可用 | ≥ 30 GB | 162 GB |  |
+| PASS | 磁盘 D: 可用 | ≥ 30 GB | 161.4 GB |  |
 | PASS | 工作区位置 | 非桌面/下载/同步盘 | 符合 |  |
 | PASS | 工作区可写 | 可创建并删除临时文件 | 通过 |  |
 | PASS | 基线文件 | 存在且可解析 | environment-baseline.txt | 6 项 key/value |
 
-结果：通过 7 / 警告 0 / 阻断 4
+结果：通过 8 / 警告 0 / 阻断 3
