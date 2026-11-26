@@ -8,7 +8,7 @@ param([string]$ReportPath)
 
 . (Join-Path $PSScriptRoot 'lib-schedule-scenario.ps1')
 Initialize-ScheduleScenario
-Reset-SourceHealth
+Reset-FixtureData
 Build-Facts
 
 $baseFixture = Join-Path $script:RepoRoot 'infrastructure/fixtures/sources/fixture-schedule.json'

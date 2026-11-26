@@ -8,7 +8,7 @@ param([string]$ReportPath)
 
 . (Join-Path $PSScriptRoot 'lib-schedule-scenario.ps1')
 Initialize-ScheduleScenario
-Reset-SourceHealth
+Reset-FixtureData
 
 function Format-Utc($v) {
     if ($null -eq $v) { return $null }
@@ -33,7 +33,7 @@ try {
     Check '缺少时间的场次返回 null' ($null -eq $u.kickoff_current)
     Check '缺少时间的场次状态为 unknown' ($u.time_status -eq 'unknown')
 
-    $v2 = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $v2 = '2026-11-26T22:30:00Z'
     $variant = Join-Path $env:TEMP 'fixture-tz-v2.json'
     New-FixtureVariant -BasePath $baseFixture -OutPath $variant -Mutate {
         param($fx)

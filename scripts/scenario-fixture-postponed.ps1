@@ -8,7 +8,7 @@ param([string]$ReportPath)
 
 . (Join-Path $PSScriptRoot 'lib-schedule-scenario.ps1')
 Initialize-ScheduleScenario
-Reset-SourceHealth
+Reset-FixtureData
 
 if ((Invoke-Sql "select count(*) from app.schema_migrations where version = '0010'") -ne '1') {
     throw '缺少迁移 0010'
@@ -28,7 +28,7 @@ try {
     $orig = Invoke-Sql ("select to_char(kickoff_original at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') from app.matches where match_id='$id'")
     Check '首次原定时间 02:00Z' ($orig -eq '2026-11-28 02:00:00') $orig
 
-    $v2 = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $v2 = '2026-11-26T22:30:00Z'
     $variant = Join-Path $env:TEMP 'fixture-postponed-v2.json'
     New-FixtureVariant -BasePath $baseFixture -OutPath $variant -Mutate {
         param($fx)

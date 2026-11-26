@@ -114,6 +114,11 @@ function Reset-SourceHealth {
     Invoke-Sql "update app.source_health set state='unknown', consecutive_failures=0, reachability='unknown', timeliness='unknown', completeness='unknown', consistency='unknown', license_state='unknown', quota_state='unknown', updated_at=now() where source_id='demo-fixture'" | Out-Null
 }
 
+function Reset-FixtureData {
+    Invoke-Sql "delete from app.matches where source_id='demo-fixture'" | Out-Null
+    Reset-SourceHealth
+}
+
 function Find-Match {
     param($Matches, [string]$HomeName, [string]$AwayName)
     return @($Matches | Where-Object { $_.home_team -eq $HomeName -and $_.away_team -eq $AwayName })[0]

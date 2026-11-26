@@ -8,7 +8,7 @@ param([string]$ReportPath)
 
 . (Join-Path $PSScriptRoot 'lib-schedule-scenario.ps1')
 Initialize-ScheduleScenario
-Reset-SourceHealth
+Reset-FixtureData
 Build-Facts
 
 $baseFixture = Join-Path $script:RepoRoot 'infrastructure/fixtures/sources/fixture-schedule.json'
@@ -33,7 +33,7 @@ try {
     $kickAfter = Invoke-Sql ("select to_char(kickoff_current at time zone 'UTC','YYYY-MM-DD HH24:MI:SS') from app.matches where match_id='$id'")
     Check '过期不改变当前计划' ($kickBefore -eq $kickAfter)
 
-    $v2 = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $v2 = '2026-11-26T22:30:00Z'
     $variant = Join-Path $env:TEMP 'fixture-cache-v2.json'
     New-FixtureVariant -BasePath $baseFixture -OutPath $variant -Mutate {
         param($fx)

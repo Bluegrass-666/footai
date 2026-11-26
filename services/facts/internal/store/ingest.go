@@ -23,6 +23,7 @@ type IngestResult struct {
 	Created   int `json:"created"`
 	Updated   int `json:"updated"`
 	Unchanged int `json:"unchanged"`
+	Stale     int `json:"stale"`
 	Changes   int `json:"changes"`
 }
 
@@ -81,16 +82,22 @@ func (s *Store) ApplyFixture(ctx context.Context, fx *ingest.Fixture, dryRun boo
 		var oldKickoff *time.Time
 		var oldStatus string
 		var oldVersion *string
+		var oldFetchedAt *time.Time
 		err = tx.QueryRow(ctx, `
-			select kickoff_current, status, source_version
+			select kickoff_current, status, source_version, fetched_at
 			from app.matches where match_id = $1`, matchID).
-			Scan(&oldKickoff, &oldStatus, &oldVersion)
+			Scan(&oldKickoff, &oldStatus, &oldVersion, &oldFetchedAt)
 		exists := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
 		if exists && oldVersion != nil && *oldVersion == fx.SourceVersion {
 			res.Unchanged++
+			continue
+		}
+		// 旧输入不得覆盖新状态：抓取时间不晚于已存记录时跳过
+		if exists && oldFetchedAt != nil && !fx.FetchedAt.After(*oldFetchedAt) {
+			res.Stale++
 			continue
 		}
 
@@ -200,7 +207,7 @@ func ensureRef(ctx context.Context, tx pgx.Tx, sourceID, entityType, externalID,
 	_, err := tx.Exec(ctx, `
 		insert into app.fact_source_refs (source_id, entity_type, external_id, internal_id)
 		values ($1,$2,$3,$4)
-		on conflict (source_id, entity_type, external_id, valid_from) do nothing`,
+		on conflict (source_id, entity_type, external_id) where valid_to is null do nothing`,
 		sourceID, entityType, externalID, internalID)
 	return err
 }

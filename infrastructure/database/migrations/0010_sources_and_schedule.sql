@@ -47,8 +47,21 @@ CREATE TABLE IF NOT EXISTS app.fact_source_refs (
 CREATE INDEX IF NOT EXISTS fact_source_refs_internal_idx
     ON app.fact_source_refs (entity_type, internal_id) WHERE valid_to IS NULL;
 
+-- 同一来源的同一外部对象只允许一条有效映射；先清理历史重复再建唯一索引
+DELETE FROM app.fact_source_refs a
+USING app.fact_source_refs b
+WHERE a.valid_to IS NULL AND b.valid_to IS NULL
+  AND a.source_id = b.source_id
+  AND a.entity_type = b.entity_type
+  AND a.external_id = b.external_id
+  AND a.valid_from > b.valid_from;
+
+CREATE UNIQUE INDEX IF NOT EXISTS fact_source_refs_active_uk
+    ON app.fact_source_refs (source_id, entity_type, external_id)
+    WHERE valid_to IS NULL;
+
 COMMENT ON TABLE app.fact_source_refs IS
-    '来源外部 ID 与内部 ID 的映射；外部 ID 永不作主键；改映射不静默重指历史';
+    '来源外部 ID 与内部 ID 的映射；外部 ID 永不作主键；同一来源同一对象只有一条有效映射';
 
 CREATE TABLE IF NOT EXISTS app.schedule_changes (
     change_id     text PRIMARY KEY,

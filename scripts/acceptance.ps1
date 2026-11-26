@@ -251,7 +251,8 @@ $scenarioMap = @{
     )
     'I2' = @(
         'scripts/scenario-timezone-change.ps1',
-        'scripts/scenario-fixture-postponed.ps1'
+        'scripts/scenario-fixture-postponed.ps1',
+        'scripts/scenario-stale-version.ps1'
     )
     'I3' = @(
         'scripts/scenario-source-lag.ps1',
@@ -262,6 +263,7 @@ $scenarioMap = @{
     'I5' = @(
         'scripts/scenario-timezone-change.ps1',
         'scripts/scenario-fixture-postponed.ps1',
+        'scripts/scenario-stale-version.ps1',
         'scripts/scenario-source-lag.ps1',
         'scripts/scenario-source-permission-stop.ps1',
         'scripts/scenario-cache-expiry.ps1',
