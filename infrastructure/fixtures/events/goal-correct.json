@@ -1,0 +1,19 @@
+{
+  "source_id": "demo-events",
+  "source_version": "2026-11-26T21:45:00Z",
+  "operations": [
+    {
+      "operation_id": "op-goal-home-correct",
+      "match_external_id": "match-demo-001",
+      "slot": "goal_event",
+      "action": "correct",
+      "target_event_key": "evt-goal-1",
+      "payload": {
+        "team": "home",
+        "minute": 64,
+        "player": "测试前锋",
+        "event_key": "evt-goal-1"
+      }
+    }
+  ]
+}
