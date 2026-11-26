@@ -11,6 +11,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'session_url.dart';
+
 const String kAppVersion = '0.1.0-dev';
 const String kContractVersion = '0.1.0';
 
@@ -22,6 +24,8 @@ const String kGatewayBase = String.fromEnvironment(
   'GATEWAY_BASE_URL',
   defaultValue: 'http://127.0.0.1:8080',
 );
+
+/// 会话标识的读写见 session_url.dart（浏览器写地址栏，测试环境存内存）。
 
 void main() => runApp(const CompanionApp());
 
@@ -51,6 +55,8 @@ class MatchInfo {
         status: json['status'] as String? ?? 'unknown',
         kickoffAt: json['kickoff_at'] as String? ?? '',
       );
+
+  String get title => away.isEmpty ? home : '$home vs $away';
 
   String get statusLabel {
     switch (status) {
@@ -99,11 +105,13 @@ class SessionInfo {
     required this.state,
     required this.mode,
     required this.controlVersion,
+    this.matchId = '',
     this.quiet = true,
     this.textOnly = true,
   });
 
   final String id;
+  final String matchId;
   final String state;
   final String mode;
   final int controlVersion;
@@ -114,6 +122,7 @@ class SessionInfo {
 
   factory SessionInfo.fromJson(Map<String, dynamic> json) => SessionInfo(
         id: json['session_id'] as String,
+        matchId: json['match_id'] as String? ?? '',
         state: json['state'] as String? ?? 'active',
         mode: json['mode'] as String? ?? 'quiet',
         controlVersion: (json['control_version'] as num?)?.toInt() ?? 1,
@@ -137,7 +146,154 @@ class CompanionApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2047D4)),
       ),
-      home: const MatchListPage(),
+      home: currentSessionParam() == null
+          ? const MatchListPage()
+          : ResumePage(sessionId: currentSessionParam()!),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 0. 续接：刷新或恢复标签页后，先核验会话，再决定去哪
+// ---------------------------------------------------------------------------
+
+class ResumePage extends StatefulWidget {
+  const ResumePage({super.key, required this.sessionId});
+
+  final String sessionId;
+
+  @override
+  State<ResumePage> createState() => _ResumePageState();
+}
+
+class _ResumePageState extends State<ResumePage> {
+  String? _status;
+  bool _busy = true;
+  bool _notFound = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resume();
+  }
+
+  Future<void> _resume() async {
+    setState(() {
+      _busy = true;
+      _status = null;
+      _notFound = false;
+    });
+
+    try {
+      final response = await http
+          .get(Uri.parse(
+              '$kGatewayBase/v1/watch-sessions/${widget.sessionId}'))
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 404) {
+        setSessionParam(null);
+        setState(() {
+          _busy = false;
+          _notFound = true;
+        });
+        return;
+      }
+      if (response.statusCode != 200) {
+        throw Exception('session ${response.statusCode}');
+      }
+
+      final session = SessionInfo.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
+
+      // 恢复时先取最新事实快照，不用本地记忆推演
+      MatchInfo match = MatchInfo(
+        id: session.matchId,
+        home: '比赛信息暂不可用',
+        away: '',
+        status: 'unknown',
+        kickoffAt: '',
+      );
+      try {
+        final listResponse = await http
+            .get(Uri.parse('$kFactsBase/v1/matches'))
+            .timeout(const Duration(seconds: 5));
+        if (listResponse.statusCode == 200) {
+          final body = jsonDecode(listResponse.body) as Map<String, dynamic>;
+          final items = (body['matches'] as List<dynamic>? ?? []);
+          for (final raw in items) {
+            final m = MatchInfo.fromJson(raw as Map<String, dynamic>);
+            if (m.id == session.matchId) {
+              match = m;
+              break;
+            }
+          }
+        }
+      } catch (_) {
+        // 比赛信息取不到不阻止续接，界面会显示"比赛信息暂不可用"
+      }
+
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => RoomPage(match: match, session: session, resumed: true),
+      ));
+    } catch (_) {
+      setState(() {
+        _busy = false;
+        _status = '实时更新暂不可用，仍可查看最后确认状态。';
+      });
+    }
+  }
+
+  void _backToList() {
+    setSessionParam(null);
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MatchListPage()),
+      (route) => false,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const EnvBanner(),
+                  const SizedBox(height: 32),
+                  if (_busy)
+                    const Text('正在恢复本场…', textAlign: TextAlign.center),
+                  if (_notFound) ...[
+                    Text('上次的本场已无法恢复', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    const Text('它可能已结束或过期。你可以重新选择一场比赛。'),
+                  ],
+                  if (_status != null) Text(_status!, textAlign: TextAlign.center),
+                  const SizedBox(height: 24),
+                  if (!_busy && _status != null)
+                    OutlinedButton(
+                      onPressed: _resume,
+                      child: const Text('重新连接'),
+                    ),
+                  const SizedBox(height: 8),
+                  if (!_busy)
+                    TextButton(
+                      onPressed: _backToList,
+                      child: const Text('返回比赛列表'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -257,7 +413,7 @@ class _MatchListPageState extends State<MatchListPage> {
                             final m = matches[index];
                             return Card(
                               child: ListTile(
-                                title: Text('${m.home} vs ${m.away}'),
+                                title: Text(m.title),
                                 subtitle: Text('状态：${m.statusLabel}'),
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => Navigator.of(context).push(
@@ -339,6 +495,8 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
         final session =
             SessionInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
         if (!mounted) return;
+        // 会话 id 进地址栏：刷新后能续接，关闭标签页即失效
+        setSessionParam(session.id);
         Navigator.of(context).pushReplacement(MaterialPageRoute(
           builder: (_) => RoomPage(match: widget.match, session: session),
         ));
@@ -367,7 +525,7 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('${m.home} vs ${m.away}', style: theme.textTheme.titleLarge),
+                  Text(m.title, style: theme.textTheme.titleLarge),
                   const SizedBox(height: 8),
                   Text('比赛状态：${m.statusLabel}'),
                   Text('事实状态：${_snapshot?.label ?? '暂无可用状态'}'),
@@ -409,10 +567,18 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
 // ---------------------------------------------------------------------------
 
 class RoomPage extends StatefulWidget {
-  const RoomPage({super.key, required this.match, required this.session});
+  const RoomPage({
+    super.key,
+    required this.match,
+    required this.session,
+    this.resumed = false,
+  });
 
   final MatchInfo match;
   final SessionInfo session;
+
+  /// 是否由续接进入：界面需要说明"已恢复"且不重放旧内容。
+  final bool resumed;
 
   @override
   State<RoomPage> createState() => _RoomPageState();
@@ -517,7 +683,7 @@ class _RoomPageState extends State<RoomPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('${m.home} vs ${m.away}', style: theme.textTheme.titleLarge),
+                  Text(m.title, style: theme.textTheme.titleLarge),
                   const SizedBox(height: 8),
                   Text('比赛状态：${m.statusLabel}'),
                   const SizedBox(height: 4),
@@ -526,6 +692,14 @@ class _RoomPageState extends State<RoomPage> {
                   Text('本场模式：安静看球'),
                   const SizedBox(height: 4),
                   Text('控制版本：v${_session.controlVersion}'),
+                  if (widget.resumed) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      '已恢复本场；不会重放之前的内容。',
+                      style: theme.textTheme.bodyMedium
+                          ?.copyWith(color: const Color(0xFF16794B)),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -577,8 +751,13 @@ class _RoomPageState extends State<RoomPage> {
                   ),
                   const SizedBox(height: 8),
                   TextButton(
-                    onPressed: () => Navigator.of(context)
-                        .popUntil((route) => route.isFirst),
+                    onPressed: () {
+                      setSessionParam(null);
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(builder: (_) => const MatchListPage()),
+                        (route) => false,
+                      );
+                    },
                     child: const Text('返回比赛列表'),
                   ),
                 ],

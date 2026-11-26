@@ -63,6 +63,19 @@ void main() {
     expect(find.text('本版本没有声音输出，已固定开启'), findsOneWidget);
   });
 
+  testWidgets('房间页：续接进入时说明已恢复且不重放', (tester) async {
+    const session =
+        SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 4);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session, resumed: true),
+    ));
+
+    expect(find.textContaining('已恢复本场'), findsOneWidget);
+    expect(find.textContaining('不会重放之前的内容'), findsOneWidget);
+    expect(find.text('控制版本：v4'), findsOneWidget);
+  });
+
   testWidgets('进入前页：给出比赛、模式与退出路径', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: MatchEntryPage(match: _match),
