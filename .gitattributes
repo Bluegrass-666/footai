@@ -1,0 +1,17 @@
+# 统一换行：仓库内一律 LF，避免 Windows / Unix 协作出现整文件差异
+* text=auto eol=lf
+
+# 二进制文件不做换行转换
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.ttf  binary
+*.woff binary
+*.woff2 binary
+*.zip  binary
+
+# Windows 批处理保持 CRLF（部分工具链对 LF 的 .bat/.cmd 敏感）
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -15,7 +15,7 @@
 | 提交点 | 内容 | 状态 |
 |---|---|---|
 | S0 环境基线 | 目录骨架、`.env.example`、`.gitignore`、README、决策记录 | ✅ 通过（`s0-baseline`） |
-| S1 本地依赖 | `compose.yaml`、`0001_init.sql`、启停与清理脚本 | 描述已就位，待脚本与验收 |
+| S1 本地依赖 | `compose.yaml`、`0001_init.sql`、启停与清理脚本 | ✅ 通过（`s1-local-deps`） |
 | S2 契约起点 | 六服务壳 + gokit、三份契约、Flutter 最小页、三份提示词、评估骨架 | 结构已就位，待实现 |
 
 ## 目录结构

@@ -22,5 +22,9 @@ dart    = 3.14.0
 # 实际版本号为 5.7.1，属同一插件世代，故按实测值冻结。
 compose = 5.7.1
 
+# --- 本地依赖（S1 实测，仅记录；容器未启动时不参与校验）---
+# postgres = 16.16   （postgres:16-alpine 容器内 psql --version）
+# redis    = 7.4.12  （redis:7.4-alpine 容器内 redis-server --version）
+
 # --- 环境门槛 ---
 min_free_gb = 30

@@ -20,7 +20,7 @@
 | `cleanup-drill.ps1` | 本机数据清理演练 | **默认 `-DryRun`**，二次确认才删除 |
 | `acceptance.ps1 -Stage S0\|S1\|S2` | 汇总门禁 | 生成 `docs/acceptance/<stage>-<date>.md`，失败即非零退出 |
 
-**状态：全部待实现。** 上表是合同，不是已可用能力。
+**状态：`verify-env.ps1` / `check-defaults.ps1` / `dev-up.ps1` / `dev-down.ps1` / `cleanup-drill.ps1` 已实现并通过 S0–S1 验收；其余待实现。**
 
 ## 场景验收
 
