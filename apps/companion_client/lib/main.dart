@@ -112,28 +112,94 @@ class MatchInfo {
 }
 
 class SnapshotInfo {
-  const SnapshotInfo({required this.state, required this.version});
+  const SnapshotInfo({
+    required this.state,
+    required this.version,
+    this.completeness = '',
+    this.scoreHome,
+    this.scoreAway,
+    this.note,
+    this.ledgerPosition = 0,
+  });
 
   final String state;
   final int version;
 
+  /// 完整性状态：confirmed / waiting / conflicted / corrected / retracted。
+  final String completeness;
+  final int? scoreHome;
+  final int? scoreAway;
+  final String? note;
+  final int ledgerPosition;
+
   factory SnapshotInfo.fromJson(Map<String, dynamic> json) => SnapshotInfo(
         state: json['state'] as String? ?? 'unavailable',
         version: (json['version'] as num?)?.toInt() ?? 0,
+        completeness: json['completeness'] as String? ?? '',
+        scoreHome: (json['score_home'] as num?)?.toInt(),
+        scoreAway: (json['score_away'] as num?)?.toInt(),
+        note: json['note'] as String?,
+        ledgerPosition: (json['ledger_position'] as num?)?.toInt() ?? 0,
       );
 
+  bool get _hasScore => scoreHome != null && scoreAway != null;
+
+  String get _score => '${scoreHome ?? 0}:${scoreAway ?? 0}';
+
+  /// 只有已确认、已更正、已撤回才给出数字；确认中一律不显示互斥数字。
   String get label {
+    switch (completeness) {
+      case 'confirmed':
+        return '已确认';
+      case 'waiting':
+      case 'conflicted':
+        return '比分确认中';
+      case 'corrected':
+        return '已更正';
+      case 'retracted':
+        return '此前事件已撤回';
+    }
     switch (state) {
       case 'waiting':
-        return '比分待确认 · 暂不显示推测';
+        return '比分确认中';
       case 'confirmed':
         return '已确认';
       case 'conflicted':
-        return '公开来源不一致 · 按待确认处理';
+        return '比分确认中';
       default:
         return '暂无可用状态';
     }
   }
+
+  /// 用户端一行文案：比分与状态同传，不让用户只看数字。
+  String get display {
+    switch (completeness) {
+      case 'waiting':
+      case 'conflicted':
+        return label;
+      case 'confirmed':
+      case 'corrected':
+      case 'retracted':
+        return _hasScore ? '$_score · $label' : label;
+    }
+    return label;
+  }
+}
+
+/// 只读取一次公开快照：不建立实时推送，也不暴露候选、来源或账本条目。
+Future<SnapshotInfo?> fetchSnapshot(String matchId) async {
+  try {
+    final response = await http
+        .get(Uri.parse('$kFactsBase/v1/matches/$matchId/snapshot'))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode == 200) {
+      return SnapshotInfo.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
+    }
+  } catch (_) {
+    // 快照不可用不阻止进入；界面会显示"暂无可用状态"
+  }
+  return null;
 }
 
 class SessionInfo {
@@ -571,17 +637,8 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
   }
 
   Future<void> _loadSnapshot() async {
-    try {
-      final response = await http
-          .get(Uri.parse('$kFactsBase/v1/matches/${widget.match.id}/snapshot'))
-          .timeout(const Duration(seconds: 5));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        if (mounted) setState(() => _snapshot = SnapshotInfo.fromJson(data));
-      }
-    } catch (_) {
-      // 快照不可用不阻止进入，但事实状态会显示为"暂无可用状态"
-    }
+    final snapshot = await fetchSnapshot(widget.match.id);
+    if (snapshot != null && mounted) setState(() => _snapshot = snapshot);
   }
 
   Future<void> _enter() async {
@@ -636,7 +693,7 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                   Text(m.title, style: theme.textTheme.titleLarge),
                   const SizedBox(height: 8),
                   Text('比赛状态：${m.statusLabel}'),
-                  Text('事实状态：${_snapshot?.label ?? '暂无可用状态'}'),
+                  Text('事实状态：${_snapshot?.display ?? '暂无可用状态'}'),
                   const Divider(height: 32),
                   Text('本场模式：安静看球', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 4),
@@ -682,6 +739,7 @@ class RoomPage extends StatefulWidget {
     required this.match,
     required this.session,
     this.resumed = false,
+    this.initialSnapshot,
   });
 
   final MatchInfo match;
@@ -690,15 +748,25 @@ class RoomPage extends StatefulWidget {
   /// 是否由续接进入：界面需要说明"已恢复"且不重放旧内容。
   final bool resumed;
 
+  /// 已读取的公开快照；为空时进房间后自行读取一次。
+  final SnapshotInfo? initialSnapshot;
+
   @override
   State<RoomPage> createState() => _RoomPageState();
 }
 
 class _RoomPageState extends State<RoomPage> {
   late SessionInfo _session = widget.session;
+  late SnapshotInfo? _snapshot = widget.initialSnapshot;
   String? _status;
   bool _busy = false;
   bool _deleted = false;
+
+  /// 进房只读一次公开快照；恢复时不重放旧内容，重新读的是同一份最新状态。
+  Future<void> _loadSnapshot() async {
+    final snapshot = await fetchSnapshot(widget.match.id);
+    if (snapshot != null && mounted) setState(() => _snapshot = snapshot);
+  }
 
   /// 删除本场数据：先说明影响范围，再执行（38 号 §6.2）。
   Future<void> _deleteSession() async {
@@ -763,6 +831,7 @@ class _RoomPageState extends State<RoomPage> {
     super.initState();
     // 恢复或进入时同步低动态偏好，避免界面与账号状态不一致
     kLowMotion.value = widget.session.lowMotion;
+    if (_snapshot == null) _loadSnapshot();
   }
 
   Future<void> _reloadSession() async {
@@ -990,7 +1059,7 @@ class _RoomPageState extends State<RoomPage> {
                         const SizedBox(height: 8),
                         Text('比赛状态：${m.statusLabel}'),
                         const SizedBox(height: 4),
-                        const Text('事实状态：待确认时不会给出结论'),
+                        Text('事实状态：${_snapshot?.display ?? '状态暂不可用'}'),
                         const SizedBox(height: 4),
                         const Text('本场模式：安静看球'),
                         const SizedBox(height: 4),

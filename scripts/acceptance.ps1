@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -210,6 +210,20 @@ function Test-Handovers {
     return [pscustomobject]@{ Status = 'PASS'; Detail = 'D1–D6 交接齐全' }
 }
 
+function Test-FactHandovers {
+    $missing = @()
+    foreach ($d in 1..5) {
+        $rel = ('docs\handover\F{0}.md' -f $d)
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += ('F{0}.md' -f $d)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺交接记录：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = 'F1–F4 交接齐全' }
+}
+
 function Test-ScheduleSchema {
     $required = @(
         'infrastructure\database\migrations\0010_sources_and_schedule.sql',
@@ -226,6 +240,51 @@ function Test-ScheduleSchema {
         return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺 I1 工件：' + ($missing -join ', ')) }
     }
     return [pscustomobject]@{ Status = 'PASS'; Detail = '0010 / fixture / refresh 脚本存在' }
+}
+
+function Test-LedgerArtifacts {
+    $required = @(
+        'infrastructure\database\migrations\0011_fact_ledger.sql',
+        'services\facts\internal\ledger\ledger.go',
+        'services\facts\internal\store\ledger.go',
+        'services\facts\internal\store\conflict.go',
+        'services\facts\internal\store\replay.go',
+        'services\facts\cmd\ledger-apply\main.go',
+        'services\facts\cmd\ledger-replay\main.go',
+        'scripts\apply-candidate.ps1',
+        'scripts\ledger-resolve.ps1',
+        'infrastructure\fixtures\events\goal-home.json',
+        'infrastructure\fixtures\events\goal-conflict.json',
+        'infrastructure\fixtures\events\invalid-goal.json',
+        'infrastructure\fixtures\events\goal-correct.json',
+        'infrastructure\fixtures\events\goal-retract.json'
+    )
+    $missing = @()
+    foreach ($rel in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += (Split-Path -Leaf $rel)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺账本工件：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = '0011 / 账本包 / 工具 / 五种事件 fixture 存在' }
+}
+
+function Test-ClientSnapshot {
+    $app = Join-Path $repoRoot 'apps\companion_client'
+    if (-not (Test-Path -LiteralPath $app -PathType Container)) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = '客户端目录不存在' }
+    }
+    Push-Location $app
+    try {
+        $out = & flutter test 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    } finally { Pop-Location }
+    if ($code -eq 0) {
+        return [pscustomobject]@{ Status = 'PASS'; Detail = '组件测试全部通过（含四种完整性文案）' }
+    }
+    return [pscustomobject]@{ Status = 'FAIL'; Detail = ('flutter test 退出码 {0}' -f $code) }
 }
 
 # ---------------------------------------------------------------------------
@@ -269,6 +328,27 @@ $scenarioMap = @{
         'scripts/scenario-cache-expiry.ps1',
         'scripts/scenario-user-visibility.ps1'
     )
+    'F2' = @(
+        'scripts/scenario-goal-confirmation.ps1',
+        'scripts/scenario-duplicate-candidate.ps1'
+    )
+    'F3' = @(
+        'scripts/scenario-score-conflict.ps1',
+        'scripts/scenario-concurrent-resolution.ps1'
+    )
+    'F4' = @(
+        'scripts/scenario-goal-retraction.ps1',
+        'scripts/scenario-reconnect-after-correction.ps1'
+    )
+    'F5' = @(
+        'scripts/scenario-goal-confirmation.ps1',
+        'scripts/scenario-duplicate-candidate.ps1',
+        'scripts/scenario-score-conflict.ps1',
+        'scripts/scenario-concurrent-resolution.ps1',
+        'scripts/scenario-goal-retraction.ps1',
+        'scripts/scenario-reconnect-after-correction.ps1',
+        'scripts/drill-fact-reverse.ps1'
+    )
 }
 
 $checks = New-Object System.Collections.ArrayList
@@ -290,8 +370,13 @@ if ($Stage -eq 'D7') {
     [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
 }
 
-if ($scenarioMap.ContainsKey($Stage)) {
-    foreach ($s in $scenarioMap[$Stage]) {
+if ($Stage -eq 'F5') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'ledger-artifacts'; Name = '账本工件齐全（F1–F4）'; Path = '' })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'client'; Name = '客户端快照文案与组件测试'; Path = '' })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'fact-handovers'; Name = 'F1–F4 交接记录齐全'; Path = '' })
+}
+
+if ($scenarioMap.ContainsKey($Stage)) {    foreach ($s in $scenarioMap[$Stage]) {
         [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = ('场景：' + (Split-Path -Leaf $s)); Path = $s })
     }
 }
@@ -338,6 +423,18 @@ foreach ($c in $checks) {
         }
         'schedule-i1' {
             $r = Test-ScheduleSchema
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'ledger-artifacts' {
+            $r = Test-LedgerArtifacts
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'client' {
+            $r = Test-ClientSnapshot
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'flutter test'
+        }
+        'fact-handovers' {
+            $r = Test-FactHandovers
             Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
         }
     }

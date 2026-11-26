@@ -12,13 +12,22 @@ const _match = MatchInfo(
   kickoffAt: '',
 );
 
+// 注入快照，避免组件测试走网络；网络路径由后端场景覆盖。
+const _snapshot = SnapshotInfo(
+  state: 'confirmed',
+  version: 1,
+  completeness: 'confirmed',
+  scoreHome: 1,
+  scoreAway: 0,
+);
+
 void main() {
   testWidgets('房间页：3 秒内可读到比赛、模式与结束入口', (tester) async {
     const session =
         SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 1);
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     expect(find.text('测试主队 vs 测试客队'), findsOneWidget);
@@ -34,7 +43,7 @@ void main() {
         SessionInfo(id: 's1', state: 'ended', mode: 'quiet', controlVersion: 2);
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     expect(find.text('本场已结束'), findsOneWidget);
@@ -48,7 +57,7 @@ void main() {
         SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 1);
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     expect(find.text('安静看球'), findsOneWidget);
@@ -72,7 +81,7 @@ void main() {
         SessionInfo(id: 's1', state: 'ended', mode: 'quiet', controlVersion: 2);
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     final switches =
@@ -86,7 +95,7 @@ void main() {
         SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 4);
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session, resumed: true),
+      home: RoomPage(match: _match, session: session, resumed: true, initialSnapshot: _snapshot),
     ));
 
     expect(find.textContaining('已恢复本场'), findsOneWidget);
@@ -99,7 +108,7 @@ void main() {
         SessionInfo(id: 's1', state: 'ended', mode: 'quiet', controlVersion: 2);
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     expect(find.text('删除本场数据'), findsOneWidget);
@@ -145,7 +154,7 @@ void main() {
     );
 
     await tester.pumpWidget(MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     expect(find.text('本场保留到 21:30'), findsOneWidget);
@@ -157,7 +166,7 @@ void main() {
         SessionInfo(id: 's1', state: 'paused', mode: 'quiet', controlVersion: 2);
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     expect(find.textContaining('已暂停本场'), findsOneWidget);
@@ -178,7 +187,7 @@ void main() {
     );
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     expect(find.text('本场已到期结束'), findsOneWidget);
@@ -196,12 +205,67 @@ void main() {
     );
 
     await tester.pumpWidget(const MaterialApp(
-      home: RoomPage(match: _match, session: session),
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
     final switches =
         tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
     expect(switches.last.value, isTrue, reason: '共享显示开关应反映服务端状态');
+  });
+
+  group('快照完整性文案', () {
+    test('已确认显示比分与状态', () {
+      const s = SnapshotInfo(
+        state: 'confirmed',
+        version: 2,
+        completeness: 'confirmed',
+        scoreHome: 1,
+        scoreAway: 0,
+      );
+      expect(s.display, '1:0 · 已确认');
+    });
+
+    test('等待与冲突不给互斥数字', () {
+      const waiting = SnapshotInfo(
+        state: 'waiting',
+        version: 1,
+        completeness: 'waiting',
+        scoreHome: 1,
+        scoreAway: 0,
+      );
+      const conflicted = SnapshotInfo(
+        state: 'conflicted',
+        version: 3,
+        completeness: 'conflicted',
+        scoreHome: 1,
+        scoreAway: 0,
+      );
+      expect(waiting.display, '比分确认中');
+      expect(conflicted.display, '比分确认中');
+      expect(conflicted.display, isNot(contains('1:0')));
+    });
+
+    test('已更正显示新比分并说明', () {
+      const s = SnapshotInfo(
+        state: 'confirmed',
+        version: 4,
+        completeness: 'corrected',
+        scoreHome: 1,
+        scoreAway: 1,
+      );
+      expect(s.display, '1:1 · 已更正');
+    });
+
+    test('已撤回显示回退后的比分并说明', () {
+      const s = SnapshotInfo(
+        state: 'confirmed',
+        version: 5,
+        completeness: 'retracted',
+        scoreHome: 0,
+        scoreAway: 0,
+      );
+      expect(s.display, '0:0 · 此前事件已撤回');
+    });
   });
 
   group('MatchInfo 时间表达', () {
