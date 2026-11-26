@@ -1,31 +1,124 @@
-// 本机开发环境的最小健康检查页。
+// 本场陪看用户端（S3 垂直切片）：选择比赛 → 进入本场 → 结束。
 //
-// 设计约束（施工设计 §8）：
-//   · 纯文字，无动画、无背景音、无角色形象
-//   · 不请求麦克风 / 通知 / 定位，不写本地存储，不加载外部字体素材
-//   · 不自动发起网络请求——只有按下"检查服务"才发出一次请求
-//   · 失败时给中性说明，不做重试风暴
+// 设计约束（21 号 §3.3 / §7.1 / §9.3，34 号 §2）：
+//   · 从比赛房间到"结束"不超过一次动作
+//   · 进入前先确认：哪一场、什么模式、事实可能待确认、随时可结束
+//   · 结束不追问原因、不连续确认、不做角色化挽留
+//   · 状态用文字表达，不只靠颜色；关闭动效/声音仍可完成全部任务
+//   · 不请求麦克风/通知/定位，不写本地存储
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
-/// 应用版本，需与 pubspec 的 version 保持一致。
 const String kAppVersion = '0.1.0-dev';
-
-/// 契约版本，需与 packages/contracts 的 info.version 保持一致。
 const String kContractVersion = '0.1.0';
 
-/// 服务基地址；默认指向本机 gateway。
-/// 可用 --dart-define=SERVICE_BASE_URL=... 覆盖。
-const String kServiceBase = String.fromEnvironment(
-  'SERVICE_BASE_URL',
+const String kFactsBase = String.fromEnvironment(
+  'FACTS_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8081',
+);
+const String kGatewayBase = String.fromEnvironment(
+  'GATEWAY_BASE_URL',
   defaultValue: 'http://127.0.0.1:8080',
 );
 
-void main() {
-  runApp(const CompanionApp());
+void main() => runApp(const CompanionApp());
+
+// ---------------------------------------------------------------------------
+// 模型
+// ---------------------------------------------------------------------------
+
+class MatchInfo {
+  const MatchInfo({
+    required this.id,
+    required this.home,
+    required this.away,
+    required this.status,
+    required this.kickoffAt,
+  });
+
+  final String id;
+  final String home;
+  final String away;
+  final String status;
+  final String kickoffAt;
+
+  factory MatchInfo.fromJson(Map<String, dynamic> json) => MatchInfo(
+        id: json['match_id'] as String,
+        home: json['home_team'] as String? ?? '',
+        away: json['away_team'] as String? ?? '',
+        status: json['status'] as String? ?? 'unknown',
+        kickoffAt: json['kickoff_at'] as String? ?? '',
+      );
+
+  String get statusLabel {
+    switch (status) {
+      case 'live':
+        return '进行中';
+      case 'scheduled':
+        return '未开始';
+      case 'finished':
+        return '已结束';
+      case 'postponed':
+        return '已延期';
+      default:
+        return '状态未知';
+    }
+  }
 }
+
+class SnapshotInfo {
+  const SnapshotInfo({required this.state, required this.version});
+
+  final String state;
+  final int version;
+
+  factory SnapshotInfo.fromJson(Map<String, dynamic> json) => SnapshotInfo(
+        state: json['state'] as String? ?? 'unavailable',
+        version: (json['version'] as num?)?.toInt() ?? 0,
+      );
+
+  String get label {
+    switch (state) {
+      case 'waiting':
+        return '比分待确认 · 暂不显示推测';
+      case 'confirmed':
+        return '已确认';
+      case 'conflicted':
+        return '公开来源不一致 · 按待确认处理';
+      default:
+        return '暂无可用状态';
+    }
+  }
+}
+
+class SessionInfo {
+  const SessionInfo({
+    required this.id,
+    required this.state,
+    required this.mode,
+    required this.controlVersion,
+  });
+
+  final String id;
+  final String state;
+  final String mode;
+  final int controlVersion;
+
+  bool get ended => state == 'ended';
+
+  factory SessionInfo.fromJson(Map<String, dynamic> json) => SessionInfo(
+        id: json['session_id'] as String,
+        state: json['state'] as String? ?? 'active',
+        mode: json['mode'] as String? ?? 'quiet',
+        controlVersion: (json['control_version'] as num?)?.toInt() ?? 1,
+      );
+}
+
+// ---------------------------------------------------------------------------
+// 应用外壳
+// ---------------------------------------------------------------------------
 
 class CompanionApp extends StatelessWidget {
   const CompanionApp({super.key});
@@ -38,111 +131,368 @@ class CompanionApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2047D4)),
       ),
-      home: const HealthPage(),
+      home: const MatchListPage(),
     );
   }
 }
 
-class HealthPage extends StatefulWidget {
-  const HealthPage({super.key});
+/// 顶部环境横幅：任何页面都不得隐藏"这不是真实赛事环境"。
+class EnvBanner extends StatelessWidget {
+  const EnvBanner({super.key});
 
   @override
-  State<HealthPage> createState() => _HealthPageState();
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEEF0F4),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        '本机开发环境 · 演示数据，无真实赛事',
+        textAlign: TextAlign.center,
+        style: Theme.of(context)
+            .textTheme
+            .bodySmall
+            ?.copyWith(fontWeight: FontWeight.w600),
+      ),
+    );
+  }
 }
 
-class _HealthPageState extends State<HealthPage> {
-  String _status = '尚未检查';
-  bool _checking = false;
+// ---------------------------------------------------------------------------
+// 1. 比赛列表
+// ---------------------------------------------------------------------------
 
-  Future<void> _checkService() async {
-    if (_checking) return;
-    setState(() {
-      _checking = true;
-      _status = '正在检查…';
-    });
+class MatchListPage extends StatefulWidget {
+  const MatchListPage({super.key});
 
-    var message = '';
-    try {
-      final response = await http
-          .get(Uri.parse('$kServiceBase/healthz'))
-          .timeout(const Duration(seconds: 4));
+  @override
+  State<MatchListPage> createState() => _MatchListPageState();
+}
 
-      if (response.statusCode == 200) {
-        final body = jsonDecode(response.body) as Map<String, dynamic>;
-        final service = body['service'] as String? ?? '未知服务';
-        final status = body['status'] as String? ?? 'unknown';
-        message = '服务可达：$service（$status）';
-      } else {
-        message = '服务返回 ${response.statusCode}。这是本机开发环境，稍后可再次检查。';
-      }
-    } catch (_) {
-      message = '服务暂时不可达。当前为本机开发环境，没有真实赛事数据。';
+class _MatchListPageState extends State<MatchListPage> {
+  Future<List<MatchInfo>>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<List<MatchInfo>> _load() async {
+    final response = await http
+        .get(Uri.parse('$kFactsBase/v1/matches'))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode != 200) {
+      throw Exception('status ${response.statusCode}');
     }
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final list = (body['matches'] as List<dynamic>? ?? []);
+    return list
+        .map((e) => MatchInfo.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
 
-    if (!mounted) return;
+  void _retry() {
     setState(() {
-      _checking = false;
-      _status = message;
+      _future = _load();
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
     return Scaffold(
       body: SafeArea(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 顶部横幅：明确告知这不是真实赛事环境
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEEF0F4),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '本机开发环境 · 无真实赛事数据',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
+                  const EnvBanner(),
+                  const SizedBox(height: 24),
+                  Text('选择一场比赛', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: FutureBuilder<List<MatchInfo>>(
+                      future: _future,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const Center(child: Text('正在载入比赛…'));
+                        }
+                        if (snapshot.hasError) {
+                          return Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Text(
+                                '暂时无法载入比赛。这是本机开发环境，服务可能未启动。',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 12),
+                              OutlinedButton(
+                                onPressed: _retry,
+                                child: const Text('重新载入'),
+                              ),
+                            ],
+                          );
+                        }
+                        final matches = snapshot.data ?? const <MatchInfo>[];
+                        if (matches.isEmpty) {
+                          return const Center(child: Text('当前没有可进入的比赛。'));
+                        }
+                        return ListView.separated(
+                          itemCount: matches.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            final m = matches[index];
+                            return Card(
+                              child: ListTile(
+                                title: Text('${m.home} vs ${m.away}'),
+                                subtitle: Text('状态：${m.statusLabel}'),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => MatchEntryPage(match: m),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
                     ),
                   ),
-                  const SizedBox(height: 28),
-                  Text('版本 $kAppVersion', style: theme.textTheme.bodyMedium),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2. 进入前确认（比赛 / 模式 / 事实边界 / 退出权）
+// ---------------------------------------------------------------------------
+
+class MatchEntryPage extends StatefulWidget {
+  const MatchEntryPage({super.key, required this.match});
+
+  final MatchInfo match;
+
+  @override
+  State<MatchEntryPage> createState() => _MatchEntryPageState();
+}
+
+class _MatchEntryPageState extends State<MatchEntryPage> {
+  SnapshotInfo? _snapshot;
+  String? _status;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSnapshot();
+  }
+
+  Future<void> _loadSnapshot() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$kFactsBase/v1/matches/${widget.match.id}/snapshot'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (mounted) setState(() => _snapshot = SnapshotInfo.fromJson(data));
+      }
+    } catch (_) {
+      // 快照不可用不阻止进入，但事实状态会显示为"暂无可用状态"
+    }
+  }
+
+  Future<void> _enter() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = '正在进入…';
+    });
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$kGatewayBase/v1/watch-sessions'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'match_id': widget.match.id, 'mode': 'quiet'}),
+          )
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 201) {
+        final session =
+            SessionInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(MaterialPageRoute(
+          builder: (_) => RoomPage(match: widget.match, session: session),
+        ));
+        return;
+      }
+      setState(() => _status = '暂时无法进入本场，请稍后再试。');
+    } catch (_) {
+      setState(() => _status = '暂时无法进入本场，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final m = widget.match;
+    return Scaffold(
+      appBar: AppBar(title: const Text('进入前确认')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('${m.home} vs ${m.away}', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text('比赛状态：${m.statusLabel}'),
+                  Text('事实状态：${_snapshot?.label ?? '暂无可用状态'}'),
+                  const Divider(height: 32),
+                  Text('本场模式：安静看球', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 4),
-                  Text('契约版本 $kContractVersion', style: theme.textTheme.bodyMedium),
-                  const SizedBox(height: 28),
+                  const Text('除非你主动开口，它不会主动出声。'),
+                  const SizedBox(height: 16),
+                  const Text('随时可以结束本场，结束不会被追问原因。'),
+                  const Spacer(),
+                  if (_status != null) ...[
+                    Text(_status!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                  ],
                   SizedBox(
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: _checking ? null : _checkService,
-                      child: const Text('检查服务'),
+                      onPressed: _busy ? null : _enter,
+                      child: const Text('进入陪看'),
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  // 状态用文字表达，不依赖颜色或图标
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _status,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyLarge,
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('返回比赛列表'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. 比赛房间（3 秒内可见：比赛、状态、模式、结束）
+// ---------------------------------------------------------------------------
+
+class RoomPage extends StatefulWidget {
+  const RoomPage({super.key, required this.match, required this.session});
+
+  final MatchInfo match;
+  final SessionInfo session;
+
+  @override
+  State<RoomPage> createState() => _RoomPageState();
+}
+
+class _RoomPageState extends State<RoomPage> {
+  late SessionInfo _session = widget.session;
+  String? _status;
+  bool _busy = false;
+
+  Future<void> _endSession() async {
+    if (_busy || _session.ended) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final response = await http
+          .post(Uri.parse(
+              '$kGatewayBase/v1/watch-sessions/${_session.id}/end'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final updated = SessionInfo.fromJson(
+            jsonDecode(response.body) as Map<String, dynamic>);
+        if (!mounted) return;
+        setState(() => _session = updated);
+        return;
+      }
+      setState(() => _status = '暂时无法结束，请稍后再试。');
+    } catch (_) {
+      setState(() => _status = '暂时无法结束，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final m = widget.match;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('本场')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('${m.home} vs ${m.away}', style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text('比赛状态：${m.statusLabel}'),
+                  const SizedBox(height: 4),
+                  Text('事实状态：待确认时不会给出结论'),
+                  const SizedBox(height: 4),
+                  Text('本场模式：安静看球'),
+                  const SizedBox(height: 4),
+                  Text('控制版本：v${_session.controlVersion}'),
+                  const Divider(height: 32),
+                  if (_session.ended) ...[
+                    Text('本场已结束', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    const Text('不会继续主动回应，也不会保存这场的内容。'),
+                  ] else ...[
+                    const Text('你可以随时结束本场；结束后不会继续主动回应。'),
+                  ],
+                  const Spacer(),
+                  if (_status != null) ...[
+                    Text(_status!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                  ],
+                  SizedBox(
+                    height: 48,
+                    child: FilledButton(
+                      onPressed: _session.ended || _busy ? null : _endSession,
+                      child: const Text('结束本场'),
                     ),
                   ),
-                  const SizedBox(height: 40),
-                  Text(
-                    '本页不请求麦克风、通知或定位，不写入本地存储；关闭窗口即结束本场。',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: const Color(0xFF626A73)),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => Navigator.of(context)
+                        .popUntil((route) => route.isFirst),
+                    child: const Text('返回比赛列表'),
                   ),
                 ],
               ),

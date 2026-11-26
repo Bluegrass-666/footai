@@ -51,10 +51,12 @@ type Config struct {
 	AppEnv       string
 	LogLevel     string
 	PostgresAddr string // host:port；无法解析时为空，对应检查将失败
+	PostgresDSN  string // 完整连接串，仅在进程内存中使用，禁止打印
 	RedisAddr    string // host:port
 	Features     map[string]bool
 	Providers    map[string]bool // 外部能力是否已配置（占位值视为未配置）
 	NonLoopback  bool            // 监听地址不是本机回环
+	CORSOrigins  []string        // 允许跨域访问本机服务的用户端来源
 }
 
 // Load 读取并校验配置。返回错误时调用方应以退出码 2 结束。
@@ -116,10 +118,25 @@ func Load(service string) (*Config, error) {
 		}
 	}
 
-	cfg.PostgresAddr = hostPort(os.Getenv("POSTGRES_DSN"))
+	cfg.PostgresDSN = strings.TrimSpace(os.Getenv("POSTGRES_DSN"))
+	cfg.PostgresAddr = hostPort(cfg.PostgresDSN)
 	cfg.RedisAddr = hostPort(os.Getenv("REDIS_URL"))
+	cfg.CORSOrigins = splitList(defaultString(os.Getenv("CORS_ALLOWED_ORIGINS"), "http://localhost:3000"))
 
 	return cfg, nil
+}
+
+// splitList 把逗号分隔的配置拆成切片。
+func splitList(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func defaultString(v, fallback string) string {

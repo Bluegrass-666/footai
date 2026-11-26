@@ -1,28 +1,58 @@
-// S2 最小页的验收测试：只证明"页面安静、可解释、不自动联网"。
+// S3 垂直切片的验收测试：只证明「房间页把关键信息与控制放到位」。
+// 不做联网测试——网络路径由后端 curl 验收覆盖。
 import 'package:companion_client/main.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _match = MatchInfo(
+  id: 'demo-001',
+  home: '测试主队',
+  away: '测试客队',
+  status: 'live',
+  kickoffAt: '',
+);
 
 void main() {
-  testWidgets('首屏显示环境横幅、版本与检查按钮，且不自动发起请求', (tester) async {
-    await tester.pumpWidget(const CompanionApp());
+  testWidgets('房间页：3 秒内可读到比赛、模式与结束入口', (tester) async {
+    const session =
+        SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 1);
 
-    // 横幅明确告知不是真实赛事环境
-    expect(find.text('本机开发环境 · 无真实赛事数据'), findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
 
-    // 版本与契约版本可见
-    expect(find.text('版本 $kAppVersion'), findsOneWidget);
-    expect(find.text('契约版本 $kContractVersion'), findsOneWidget);
+    expect(find.text('测试主队 vs 测试客队'), findsOneWidget);
+    expect(find.text('本场模式：安静看球'), findsOneWidget);
+    expect(find.text('结束本场'), findsOneWidget);
 
-    // 唯一的主操作是"检查服务"
-    expect(find.text('检查服务'), findsOneWidget);
+    // 进入后立刻告知"结束会发生什么"，不靠用户猜
+    expect(find.textContaining('不会继续主动回应'), findsOneWidget);
+  });
 
-    // 未点击前状态为"尚未检查"——页面不会自动联网
-    expect(find.text('尚未检查'), findsOneWidget);
+  testWidgets('房间页：已结束时显示结束态且结束按钮不可再点', (tester) async {
+    const session =
+        SessionInfo(id: 's1', state: 'ended', mode: 'quiet', controlVersion: 2);
 
-    // 明确告知用户本页不索取权限、不写本地存储
-    expect(
-      find.textContaining('不请求麦克风、通知或定位'),
-      findsOneWidget,
-    );
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    expect(find.text('本场已结束'), findsOneWidget);
+
+    final button = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(button.onPressed, isNull, reason: '已结束的会话不应再触发结束请求');
+  });
+
+  testWidgets('进入前页：给出比赛、模式与退出路径', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: MatchEntryPage(match: _match),
+    ));
+    await tester.pump();
+
+    expect(find.text('测试主队 vs 测试客队'), findsOneWidget);
+    expect(find.text('本场模式：安静看球'), findsOneWidget);
+    expect(find.textContaining('随时可以结束本场'), findsOneWidget);
+    expect(find.text('进入陪看'), findsOneWidget);
+    expect(find.text('返回比赛列表'), findsOneWidget);
   });
 }

@@ -17,6 +17,7 @@
 | S0 环境基线 | 目录骨架、`.env.example`、`.gitignore`、README、决策记录 | ✅ 通过（`s0-baseline`） |
 | S1 本地依赖 | `compose.yaml`、`0001_init.sql`、启停与清理脚本 | ✅ 通过（`s1-local-deps`） |
 | S2 契约起点 | 六服务壳 + gokit、三份契约、Flutter 最小页、三份提示词、评估骨架 | ✅ 通过（`s2-contracts`） |
+| S3 用户控制（切片） | 模拟赛程与快照、访客会话、进入与本场结束（幂等） | ✅ 通过（`s3-user-control`） |
 
 ## 目录结构
 

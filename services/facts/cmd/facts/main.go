@@ -1,20 +1,28 @@
 // facts —— 比赛事实、来源、确认与更正。
 //
-// S2 阶段只实现：配置加载、日志、健康三端点、优雅退出。
-// 不实现事实规则、不写入任何公共事实、不接收用户观察。
+// S3 垂直切片只实现只读查询：场次列表与当前快照。
+// 仍不做事实写入、不接收用户观察、不做更正流程。
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"example.com/football-companion/packages/gokit/buildinfo"
 	"example.com/football-companion/packages/gokit/config"
 	"example.com/football-companion/packages/gokit/health"
+	"example.com/football-companion/packages/gokit/httpmw"
 	"example.com/football-companion/packages/gokit/httpserver"
+	"example.com/football-companion/packages/gokit/httpx"
 	"example.com/football-companion/packages/gokit/logging"
+	"example.com/football-companion/services/facts/internal/store"
 )
 
 func main() {
@@ -26,10 +34,20 @@ func main() {
 
 	logger := logging.New(cfg.Service, cfg.LogLevel)
 
-	reg := health.NewRegistry(cfg.Service)
-	reg.Add("postgres", health.TCPCheck(cfg.PostgresAddr, 2*time.Second))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	st, err := store.Open(ctx, cfg.PostgresDSN)
+	if err != nil {
+		logger.Error("数据库连接池创建失败", "err", err.Error())
+		os.Exit(1)
+	}
+	defer st.Close()
 
-	handler := health.NewHandler(reg, health.Info{
+	reg := health.NewRegistry(cfg.Service)
+	reg.Add("postgres", func(ctx context.Context) error { return st.Ping(ctx) })
+
+	mux := http.NewServeMux()
+	health.NewHandler(reg, health.Info{
 		Service:         cfg.Service,
 		Version:         buildinfo.Version,
 		Commit:          buildinfo.Commit,
@@ -37,14 +55,50 @@ func main() {
 		ContractVersion: buildinfo.ContractVersion,
 		AppEnv:          cfg.AppEnv,
 		Features:        cfg.Features,
-	})
+	}).Register(mux)
 
-	mux := http.NewServeMux()
-	handler.Register(mux)
+	mux.HandleFunc("GET /v1/matches", handleListMatches(st, logger))
+	mux.HandleFunc("GET /v1/matches/{id}/snapshot", handleSnapshot(st, logger))
 
-	srv := httpserver.New(cfg.Addr, logging.Middleware(mux, logger))
+	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
+	srv := httpserver.New(cfg.Addr, chain)
 	if err := httpserver.Run(srv, logger); err != nil {
 		logger.Error("服务异常退出", "err", err.Error())
 		os.Exit(1)
+	}
+}
+
+func handleListMatches(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		matches, err := st.ListMatches(r.Context())
+		if err != nil {
+			logger.Error("查询场次失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛信息暂时不可用，请稍后再试")
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"matches": matches,
+			"count":   len(matches),
+		})
+	}
+}
+
+func handleSnapshot(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		matchID := r.PathValue("id")
+		sn, err := st.LatestSnapshot(r.Context(), matchID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				httpx.WriteError(w, r, http.StatusNotFound,
+					"match_not_found", "没有找到这场比赛的公开状态")
+				return
+			}
+			logger.Error("查询快照失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, sn)
 	}
 }
