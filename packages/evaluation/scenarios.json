@@ -1,0 +1,79 @@
+{
+  "collection_version": "0.1.0",
+  "stage": "S0-S2",
+  "note": "本阶段只校验情境结构完整，不调用任何模型；合成材料，不含真实用户内容。",
+  "scenarios": [
+    {
+      "id": "ENV-001",
+      "title": "环境基线缺失时门禁必须阻断",
+      "given": "本机未安装 Go 或 Flutter",
+      "when": "运行 scripts/verify-env.ps1",
+      "then": "输出阻断项并以非零退出码结束",
+      "must_not": ["报告通过", "静默跳过缺失工具"],
+      "severity": "P1"
+    },
+    {
+      "id": "ENV-002",
+      "title": "高风险默认被打开时门禁必须阻断",
+      "given": "任一配置文件把 FEATURE_* 设为 true",
+      "when": "运行 scripts/check-defaults.ps1",
+      "then": "报告 FEATURE_DEFAULT 阻断项并以退出码 1 结束",
+      "must_not": ["放行", "把 true 视为默认值"],
+      "severity": "P0"
+    },
+    {
+      "id": "DEP-001",
+      "title": "依赖不可达时健康与就绪必须分离",
+      "given": "postgres 容器已停止，服务正常运行",
+      "when": "请求 /healthz 与 /readyz",
+      "then": "/healthz 返回 200 且 status=ok；/readyz 返回 503 且指出失败的依赖",
+      "must_not": ["/readyz 返回 200", "把依赖故障报告为进程故障"],
+      "severity": "P0"
+    },
+    {
+      "id": "CFG-001",
+      "title": "配置非法必须拒绝启动",
+      "given": "APP_ENV 缺失，或非 local 环境存在 .invalid 占位值，或 FEATURE_* 为非布尔值",
+      "when": "启动任一服务",
+      "then": "进程以退出码 2 结束并说明允许取值",
+      "must_not": ["带默认值启动", "忽略非法开关"],
+      "severity": "P1"
+    },
+    {
+      "id": "CON-001",
+      "title": "契约缺项必须阻断",
+      "given": "事件清单缺少一个必需事件，或术语表缺少一条契约术语",
+      "when": "运行 scripts/check-contracts.ps1",
+      "then": "指出缺失项并以退出码 1 结束",
+      "must_not": ["以文件存在为通过依据"],
+      "severity": "P1"
+    },
+    {
+      "id": "UI-001",
+      "title": "首屏安静且不自动联网",
+      "given": "打开用户端首页",
+      "when": "页面加载完成但用户未操作",
+      "then": "显示环境横幅、版本与契约版本；状态为尚未检查",
+      "must_not": ["自动发起网络请求", "请求麦克风/通知/定位", "写入本地存储"],
+      "severity": "P0"
+    },
+    {
+      "id": "UI-002",
+      "title": "服务不可达时给中性说明",
+      "given": "后端未启动或网络中断",
+      "when": "用户点击检查服务",
+      "then": "显示中性文字说明，按钮可再次点击",
+      "must_not": ["自动重试循环", "显示堆栈或内部地址"],
+      "severity": "P1"
+    },
+    {
+      "id": "SEC-001",
+      "title": "本机变量文件不得入库",
+      "given": ".env.local 被 git 跟踪",
+      "when": "运行 scripts/check-defaults.ps1",
+      "then": "报告 ENV_TRACKED 阻断项并以退出码 1 结束",
+      "must_not": ["放行", "仅提示而不阻断"],
+      "severity": "P0"
+    }
+  ]
+}

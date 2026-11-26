@@ -207,6 +207,8 @@ $endpointFiles = @($textFiles | Where-Object {
 foreach ($f in $endpointFiles) {
     $lines = [System.IO.File]::ReadAllLines($f.Full, [System.Text.Encoding]::UTF8)
     for ($i = 0; $i -lt $lines.Length; $i++) {
+        # 整行注释不参与运行配置，其中的文档链接不算服务地址
+        if ($lines[$i].TrimStart().StartsWith('#')) { continue }
         foreach ($m in [regex]::Matches($lines[$i], $urlPattern)) {
             $authority = $m.Groups[1].Value
             $hostName = ($authority -split '[/?#]')[0]
