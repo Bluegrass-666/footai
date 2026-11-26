@@ -25,6 +25,11 @@ const String kGatewayBase = String.fromEnvironment(
   defaultValue: 'http://127.0.0.1:8080',
 );
 
+const String kPrivacyBase = String.fromEnvironment(
+  'PRIVACY_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8084',
+);
+
 /// 会话标识的读写见 session_url.dart（浏览器写地址栏，测试环境存内存）。
 
 void main() => runApp(const CompanionApp());
@@ -208,6 +213,7 @@ class _ResumePageState extends State<ResumePage> {
   String? _status;
   bool _busy = true;
   bool _notFound = false;
+  bool _deletedRemote = false;
 
   @override
   void initState() {
@@ -220,6 +226,7 @@ class _ResumePageState extends State<ResumePage> {
       _busy = true;
       _status = null;
       _notFound = false;
+      _deletedRemote = false;
     });
 
     try {
@@ -233,6 +240,15 @@ class _ResumePageState extends State<ResumePage> {
         setState(() {
           _busy = false;
           _notFound = true;
+        });
+        return;
+      }
+      if (response.statusCode == 410) {
+        // 已删除（撤回屏障生效）：不显示任何旧内容，也不提供"恢复"
+        setSessionParam(null);
+        setState(() {
+          _busy = false;
+          _deletedRemote = true;
         });
         return;
       }
@@ -312,6 +328,11 @@ class _ResumePageState extends State<ResumePage> {
                     Text('上次的本场已无法恢复', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 8),
                     const Text('它可能已结束或过期。你可以重新选择一场比赛。'),
+                  ],
+                  if (_deletedRemote) ...[
+                    Text('本场数据已删除', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    const Text('不会再被引用，也无法恢复。你可以重新选择一场比赛。'),
                   ],
                   if (_status != null) Text(_status!, textAlign: TextAlign.center),
                   const SizedBox(height: 24),
@@ -626,6 +647,65 @@ class _RoomPageState extends State<RoomPage> {
   late SessionInfo _session = widget.session;
   String? _status;
   bool _busy = false;
+  bool _deleted = false;
+
+  /// 删除本场数据：先说明影响范围，再执行（38 号 §6.2）。
+  Future<void> _deleteSession() async {
+    if (_busy || _deleted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除本场数据？'),
+        content: const Text(
+          '将删除：本场会话记录与控制设置。\n'
+          '保留：一条"删除已执行"的记录（不含比赛内容），用于防止内容被重新引用。\n'
+          '删除后无法恢复，后续也不再引用。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$kPrivacyBase/v1/privacy/deletions'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'session_id': _session.id}),
+          )
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        // 会话已不存在，地址栏参数一并清除，避免刷新后徒劳查找
+        setSessionParam(null);
+        if (!mounted) return;
+        setState(() {
+          _deleted = true;
+          _status = '本场数据已删除，不会再被引用。';
+        });
+        return;
+      }
+      setState(() => _status = '暂时无法完成删除，请稍后再试。');
+    } catch (_) {
+      setState(() => _status = '暂时无法完成删除，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   void initState() {
@@ -722,6 +802,44 @@ class _RoomPageState extends State<RoomPage> {
     final theme = Theme.of(context);
     final m = widget.match;
 
+    // 已删除：不再展示任何会话派生信息（控制版本、开关），只保留结果与出口
+    if (_deleted) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('本场')),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('本场数据已删除', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 8),
+                    const Text('不会再被引用，也无法恢复。你可以返回列表重新选一场。'),
+                    const SizedBox(height: 24),
+                    TextButton(
+                      onPressed: () {
+                        setSessionParam(null);
+                        Navigator.of(context).pushAndRemoveUntil(
+                          MaterialPageRoute(
+                              builder: (_) => const MatchListPage()),
+                          (route) => false,
+                        );
+                      },
+                      child: const Text('返回比赛列表'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('本场')),
       body: SafeArea(
@@ -795,10 +913,24 @@ class _RoomPageState extends State<RoomPage> {
                           ),
                         ),
                         const Divider(height: 32),
-                        if (_session.ended) ...[
+                        if (_deleted) ...[
+                          Text('本场数据已删除', style: theme.textTheme.titleMedium),
+                          const SizedBox(height: 8),
+                          const Text('不会再被引用，也无法恢复。你可以返回列表重新选一场。'),
+                        ] else if (_session.ended) ...[
                           Text('本场已结束', style: theme.textTheme.titleMedium),
                           const SizedBox(height: 8),
                           const Text('不会继续主动回应，也不会保存这场的内容。'),
+                          const SizedBox(height: 16),
+                          OutlinedButton(
+                            onPressed: _busy ? null : _deleteSession,
+                            child: const Text('删除本场数据'),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            '删除会先说明影响范围，再执行。',
+                            style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
+                          ),
                         ] else ...[
                           const Text('你可以随时结束本场；结束后不会继续主动回应。'),
                         ],
@@ -818,8 +950,9 @@ class _RoomPageState extends State<RoomPage> {
                       SizedBox(
                         height: 48,
                         child: FilledButton(
-                          onPressed:
-                              _session.ended || _busy ? null : _endSession,
+                          onPressed: _session.ended || _busy || _deleted
+                              ? null
+                              : _endSession,
                           child: const Text('结束本场'),
                         ),
                       ),

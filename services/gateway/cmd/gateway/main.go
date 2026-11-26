@@ -121,8 +121,7 @@ func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 		id := r.PathValue("id")
 		sess, err := st.EndSession(r.Context(), id)
 		if err != nil {
-			if errors.Is(err, store.ErrSessionNotFound) {
-				httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
+			if writeSessionError(w, r, err) {
 				return
 			}
 			logger.Error("结束会话失败", "err", err.Error())
@@ -133,6 +132,21 @@ func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 		// 重复调用返回同一 ended 结果，状态码保持 200
 		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
+}
+
+// writeSessionError 把 store 层的领域错误映射为统一语义。
+// 已删除返回 410：对象存在过，但用户已撤回，不可再被引用。
+func writeSessionError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case errors.Is(err, store.ErrSessionDeleted):
+		httpx.WriteError(w, r, http.StatusGone, "session_deleted",
+			"本场数据已删除，不会再被引用")
+		return true
+	case errors.Is(err, store.ErrSessionNotFound):
+		httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
+		return true
+	}
+	return false
 }
 
 type controlsRequest struct {
@@ -165,6 +179,9 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 		})
 		if err != nil {
 			switch {
+			case errors.Is(err, store.ErrSessionDeleted):
+				httpx.WriteError(w, r, http.StatusGone, "session_deleted",
+					"本场数据已删除，不会再被引用")
 			case errors.Is(err, store.ErrSessionNotFound):
 				httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
 			case errors.Is(err, store.ErrSessionEnded):
@@ -191,8 +208,7 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, err := st.GetSession(r.Context(), r.PathValue("id"))
 		if err != nil {
-			if errors.Is(err, store.ErrSessionNotFound) {
-				httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
+			if writeSessionError(w, r, err) {
 				return
 			}
 			logger.Error("读取会话失败", "err", err.Error())

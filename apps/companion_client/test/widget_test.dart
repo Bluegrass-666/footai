@@ -92,6 +92,34 @@ void main() {
     expect(find.text('控制版本：v4'), findsOneWidget);
   });
 
+  testWidgets('已结束的房间提供删除入口，且先说明范围再执行', (tester) async {
+    const session =
+        SessionInfo(id: 's1', state: 'ended', mode: 'quiet', controlVersion: 2);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    expect(find.text('删除本场数据'), findsOneWidget);
+
+    // 按钮位于可滚动内容区，先滚动到可见再点击
+    await tester.ensureVisible(find.text('删除本场数据'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除本场数据'));
+    await tester.pumpAndSettle();
+
+    // 确认框必须说明"删什么、留什么、能否恢复"
+    expect(find.text('删除本场数据？'), findsOneWidget);
+    expect(find.textContaining('将删除：本场会话记录与控制设置'), findsOneWidget);
+    expect(find.textContaining('保留：一条"删除已执行"的记录'), findsOneWidget);
+    expect(find.textContaining('无法恢复'), findsOneWidget);
+
+    // 取消后不发起删除
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('本场已结束'), findsOneWidget);
+  });
+
   testWidgets('进入前页：给出比赛、模式与退出路径', (tester) async {
     await tester.pumpWidget(const MaterialApp(
       home: MatchEntryPage(match: _match),

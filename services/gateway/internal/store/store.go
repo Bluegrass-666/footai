@@ -22,6 +22,7 @@ import (
 var (
 	ErrMatchNotFound         = errors.New("match not found")
 	ErrSessionNotFound       = errors.New("session not found")
+	ErrSessionDeleted        = errors.New("session deleted")
 	ErrSessionEnded          = errors.New("session ended")
 	ErrVersionConflict       = errors.New("control version conflict")
 	ErrCapabilityUnavailable = errors.New("capability unavailable")
@@ -103,15 +104,29 @@ func (s *Store) EndSession(ctx context.Context, sessionID string) (*Session, err
 	return s.GetSession(ctx, sessionID)
 }
 
-// GetSession 读取会话；不存在时返回 ErrSessionNotFound。
+// GetSession 读取会话；不存在时区分"从未存在"与"已删除"。
 func (s *Store) GetSession(ctx context.Context, sessionID string) (*Session, error) {
 	row := s.pool.QueryRow(ctx,
 		`select `+sessionColumns+` from app.watch_sessions where session_id = $1`, sessionID)
 	sess, err := scanSession(row)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// 行已消失时检查撤回屏障：已删除 ≠ 从未存在
+		if deleted, terr := s.hasTombstone(ctx, sessionID); terr == nil && deleted {
+			return nil, ErrSessionDeleted
+		}
 		return nil, ErrSessionNotFound
 	}
 	return sess, err
+}
+
+// hasTombstone 查询撤回屏障。privacy 服务建立屏障后，本服务据此拒绝一切读写。
+func (s *Store) hasTombstone(ctx context.Context, sessionID string) (bool, error) {
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		select exists(select 1 from app.privacy_tombstones
+		              where object_type = 'watch_session' and object_id = $1)`,
+		sessionID).Scan(&exists)
+	return exists, err
 }
 
 // ControlUpdate 是一次控制变更；nil 表示该项不变。
@@ -142,6 +157,14 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 		`select state, control_version from app.watch_sessions where session_id = $1 for update`,
 		sessionID).Scan(&state, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
+		var deleted bool
+		_ = tx.QueryRow(ctx, `
+			select exists(select 1 from app.privacy_tombstones
+			              where object_type = 'watch_session' and object_id = $1)`,
+			sessionID).Scan(&deleted)
+		if deleted {
+			return nil, ErrSessionDeleted
+		}
 		return nil, ErrSessionNotFound
 	}
 	if err != nil {
