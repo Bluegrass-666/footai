@@ -1,4 +1,4 @@
-# football-backend
+# football-companion
 
 面向成年足球观众的数字球友陪看服务——**单工作区、多应用与共享契约结构**（44 号 §4.1）。
 
@@ -21,7 +21,7 @@
 ## 目录结构
 
 ```
-football-backend/
+football-companion/
 ├─ CLAUDE.md                    AI 协作行为约定（红线、任务契约、命令）
 ├─ CONTEXT.md                   领域术语与统一语言
 ├─ README.md
