@@ -1,0 +1,231 @@
+﻿#Requires -Version 5.1
+<#
+.SYNOPSIS
+    契约起点校验：三份契约文件存在，且关键内容齐全。
+
+.DESCRIPTION
+    按 44 号 §8 与施工设计 §7.5 做**文本级**断言，不引入 OpenAPI 语法校验链路（决策 D5）：
+
+      1. packages/contracts/openapi/openapi.yaml
+         · 声明 openapi: 3.x
+         · info.version 存在
+         · 三个健康端点路径齐全：/healthz、/readyz、/version
+         · components 下存在 Error schema
+
+      2. packages/contracts/events/events.md
+         · 九个高风险事件名齐全
+         · 每个事件所在表格行至少四列（含义 / 用户后果 / 附带状态 / 失败行为）
+
+      3. packages/contracts/domain/glossary.md
+         · 16 条契约术语齐全
+         · 每条必须出现在表格行中，且带"不是什么"一列
+
+    只回答"关键状态与事件有没有位置、能不能被解释"，不回答 OpenAPI 是否合法。
+
+.PARAMETER ReportPath
+    可选。把结果写成 Markdown 报告。
+
+.EXAMPLE
+    pwsh scripts/check-contracts.ps1
+
+.NOTES
+    退出码：0 = 全部通过；1 = 存在缺口；2 = 契约目录缺失（工作区不完整）。
+#>
+[CmdletBinding()]
+param(
+    [string]$ReportPath
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$contractsDir = Join-Path $repoRoot 'packages\contracts'
+
+if (-not (Test-Path -LiteralPath $contractsDir -PathType Container)) {
+    Write-Host '[FAIL] 契约目录不存在：packages/contracts' -ForegroundColor Red
+    exit 2
+}
+
+$findings = New-Object System.Collections.ArrayList
+
+function Add-Check {
+    param([string]$Name, [bool]$Ok, [string]$Detail)
+    [void]$findings.Add([pscustomobject]@{ Name = $Name; Ok = $Ok; Detail = $Detail })
+}
+
+function Read-ContractFile {
+    param([string]$RelativePath)
+    $full = Join-Path $repoRoot ($RelativePath -replace '/', '\')
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return $null }
+    return [System.IO.File]::ReadAllText($full, [System.Text.Encoding]::UTF8)
+}
+
+# ---------------------------------------------------------------------------
+# 1. OpenAPI
+# ---------------------------------------------------------------------------
+$openapiRel = 'packages/contracts/openapi/openapi.yaml'
+$openapi = Read-ContractFile $openapiRel
+if ($null -eq $openapi) {
+    Add-Check -Name 'OpenAPI 文件存在' -Ok $false -Detail $openapiRel
+} else {
+    Add-Check -Name 'OpenAPI 文件存在' -Ok $true -Detail $openapiRel
+
+    $hasVersionSyntax = $openapi -match '(?m)^openapi:\s*3\.'
+    Add-Check -Name 'OpenAPI 声明 3.x' -Ok $hasVersionSyntax -Detail 'openapi: 3.x'
+
+    $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
+    Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
+
+    $paths = @('/healthz', '/readyz', '/version')
+    $missingPaths = @()
+    foreach ($p in $paths) {
+        if ($openapi -notmatch [regex]::Escape($p + ':')) { $missingPaths += $p }
+    }
+    Add-Check -Name '三个健康端点路径' -Ok ($missingPaths.Count -eq 0) `
+        -Detail $(if ($missingPaths.Count -eq 0) { ($paths -join ' / ') } else { '缺: ' + ($missingPaths -join ', ') })
+
+    $hasError = $openapi -match '(?m)^\s+Error:\s*$'
+    Add-Check -Name '统一错误结构 Error' -Ok $hasError -Detail 'components.schemas.Error'
+}
+
+# ---------------------------------------------------------------------------
+# 2. 事件清单
+# ---------------------------------------------------------------------------
+$eventsRel = 'packages/contracts/events/events.md'
+$requiredEvents = @(
+    'fact.pending',
+    'fact.corrected',
+    'session.quiet',
+    'voice.interrupted',
+    'memory.paused',
+    'deletion.requested',
+    'deletion.completed',
+    'stage.degraded',
+    'notification.disabled'
+)
+
+$events = Read-ContractFile $eventsRel
+if ($null -eq $events) {
+    Add-Check -Name '事件清单文件存在' -Ok $false -Detail $eventsRel
+} else {
+    Add-Check -Name '事件清单文件存在' -Ok $true -Detail $eventsRel
+
+    # 收集表格行中首列为事件名的行
+    $eventRows = @{}
+    foreach ($line in ($events -split "`r?`n")) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed.StartsWith('|')) { continue }
+        $cells = @($trimmed.Trim('|') -split '\|')
+        if ($cells.Count -lt 2) { continue }
+        $firstCell = $cells[0].Trim().Trim('`')
+        if ($firstCell -match '^[a-z]+\.[a-z\-]+$') {
+            $eventRows[$firstCell] = $cells
+        }
+    }
+
+    $missingEvents = @()
+    $thinEvents = @()
+    foreach ($e in $requiredEvents) {
+        if (-not $eventRows.ContainsKey($e)) {
+            $missingEvents += $e
+        } elseif ($eventRows[$e].Count -lt 4) {
+            $thinEvents += $e
+        }
+    }
+
+    Add-Check -Name '九个事件齐全' -Ok ($missingEvents.Count -eq 0) `
+        -Detail $(if ($missingEvents.Count -eq 0) { '9/9' } else { '缺: ' + ($missingEvents -join ', ') })
+
+    Add-Check -Name '每个事件含用户后果与附带状态' -Ok ($thinEvents.Count -eq 0) `
+        -Detail $(if ($thinEvents.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($thinEvents -join ', ') })
+}
+
+# ---------------------------------------------------------------------------
+# 3. 术语表
+# ---------------------------------------------------------------------------
+$glossaryRel = 'packages/contracts/domain/glossary.md'
+$requiredTerms = @(
+    '比赛', '比赛事实', '用户观察', '待确认', '已确认', '更正', '本场会话', '用户偏好',
+    '关系许可', '共同记录', '风险事件', '运营配置', '删除', '撤回屏障', '降级', '安静'
+)
+
+$glossary = Read-ContractFile $glossaryRel
+if ($null -eq $glossary) {
+    Add-Check -Name '术语表文件存在' -Ok $false -Detail $glossaryRel
+} else {
+    Add-Check -Name '术语表文件存在' -Ok $true -Detail $glossaryRel
+
+    $termRows = @{}
+    foreach ($line in ($glossary -split "`r?`n")) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed.StartsWith('|')) { continue }
+        $cells = @($trimmed.Trim('|') -split '\|')
+        if ($cells.Count -lt 2) { continue }
+        $firstCell = $cells[0].Trim()
+        if ($firstCell -ne '' -and $firstCell -notmatch '^-+$' -and $firstCell -ne '术语') {
+            $termRows[$firstCell] = $cells
+        }
+    }
+
+    $missingTerms = @()
+    $noBoundary = @()
+    foreach ($t in $requiredTerms) {
+        if (-not $termRows.ContainsKey($t)) {
+            $missingTerms += $t
+        } elseif ($termRows[$t].Count -lt 4) {
+            $noBoundary += $t
+        }
+    }
+
+    Add-Check -Name '16 条契约术语齐全' -Ok ($missingTerms.Count -eq 0) `
+        -Detail $(if ($missingTerms.Count -eq 0) { '16/16' } else { '缺: ' + ($missingTerms -join ', ') })
+
+    Add-Check -Name '每条术语含"不是什么"' -Ok ($noBoundary.Count -eq 0) `
+        -Detail $(if ($noBoundary.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($noBoundary -join ', ') })
+}
+
+# ---------------------------------------------------------------------------
+# 输出
+# ---------------------------------------------------------------------------
+$failed = @($findings | Where-Object { -not $_.Ok })
+
+Write-Host ''
+Write-Host '契约起点校验' -ForegroundColor Cyan
+Write-Host ('工作区：{0}' -f (Split-Path -Leaf $repoRoot)) -ForegroundColor DarkGray
+Write-Host ''
+
+foreach ($f in $findings) {
+    if ($f.Ok) {
+        Write-Host ('[PASS] {0,-32} {1}' -f $f.Name, $f.Detail) -ForegroundColor Green
+    } else {
+        Write-Host ('[FAIL] {0,-32} {1}' -f $f.Name, $f.Detail) -ForegroundColor Red
+    }
+}
+
+Write-Host ''
+Write-Host ('结果：通过 {0} / 失败 {1}' -f ($findings.Count - $failed.Count), $failed.Count) -ForegroundColor Cyan
+
+if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
+    $reportFull = $ReportPath
+    if (-not [System.IO.Path]::IsPathRooted($reportFull)) { $reportFull = Join-Path $repoRoot $reportFull }
+    $dir = Split-Path -Parent $reportFull
+    if (-not [string]::IsNullOrWhiteSpace($dir) -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine('# 契约起点校验报告')
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine(('- 生成时间：{0}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')))
+    [void]$sb.AppendLine(('- 结果：通过 {0} / 失败 {1}' -f ($findings.Count - $failed.Count), $failed.Count))
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('| 状态 | 检查项 | 说明 |')
+    [void]$sb.AppendLine('| --- | --- | --- |')
+    foreach ($f in $findings) {
+        $status = if ($f.Ok) { 'PASS' } else { 'FAIL' }
+        [void]$sb.AppendLine(('| {0} | {1} | {2} |' -f $status, $f.Name, $f.Detail))
+    }
+    [System.IO.File]::WriteAllText($reportFull, $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ('报告已写入：{0}' -f $reportFull) -ForegroundColor DarkGray
+}
+
+if ($failed.Count -gt 0) { exit 1 }
+exit 0
