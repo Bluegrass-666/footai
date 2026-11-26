@@ -8,7 +8,7 @@
       1. 配置文件中 FEATURE_* 不是 false
       2. 六个高风险开关未在 .env.example 显式登记
       3. 任何文本文件出现常见真实密钥前缀
-      4. 出现指向非本机、非保留域名的服务地址
+      4. 配置文件中出现指向非本机、非保留域名的服务地址（文档与决策记录不在此列）
       5. .env.local 被 git 跟踪
 
     警告项（不阻断，但需在交接记录中说明）：
@@ -197,7 +197,14 @@ function Test-AllowedHost {
     return $false
 }
 
-foreach ($f in $textFiles) {
+# 作用域说明：外部地址只对**配置文件**设限（.env*、yaml/yml/json/toml/ini/conf）。
+# 文档与决策记录中引用公开资料、依赖镜像等 URL 是正常写作，不应阻断；
+# 真正危险的是把外部端点写进运行配置，让进程在 local 环境连向未知服务。
+$endpointFiles = @($textFiles | Where-Object {
+    $_.Rel -match '(^|/)\.env' -or $_.Rel -match '\.(ya?ml|json|toml|ini|conf|config)$'
+})
+
+foreach ($f in $endpointFiles) {
     $lines = [System.IO.File]::ReadAllLines($f.Full, [System.Text.Encoding]::UTF8)
     for ($i = 0; $i -lt $lines.Length; $i++) {
         foreach ($m in [regex]::Matches($lines[$i], $urlPattern)) {
