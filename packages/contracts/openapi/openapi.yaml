@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.1.0
+  version: 1.2.0
   description: |
     契约版本 1.1.0（D6 增量，向后兼容）。覆盖 D1–D6 已实现的本场会话、身份与资料、
     用户观察、删除、公开快照、共享显示投影与新设备恢复。
@@ -33,6 +33,7 @@ tags:
   - name: profile
   - name: observations
   - name: privacy
+  - name: admin
 
 paths:
   /healthz:
@@ -855,8 +856,70 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/admin/fact-conflicts/{id}:
+    get:
+      tags: [admin]
+      operationId: getFactConflict
+      summary: 读取冲突簇
+      description: 仅 APP_ENV=local；错误或非 local 一律 404。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/AdminToken"
+      responses:
+        "200":
+          description: 冲突簇
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictCluster"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/admin/fact-conflicts/{id}/decisions:
+    post:
+      tags: [admin]
+      operationId: decideFactConflict
+      summary: 接受、拒绝或继续等待
+      description: |
+        仅 APP_ENV=local；必须带 X-Admin-Token 与 Idempotency-Key。
+        accept 追加确认条目；reject 只拒绝该候选；wait 保持等待。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/AdminToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConflictDecisionRequest"
+      responses:
+        "200":
+          description: 裁决结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictDecisionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
 components:
   parameters:
+    AdminToken:
+      name: X-Admin-Token
+      in: header
+      required: true
+      description: 仅 local 管理端点的本机令牌；与 LEDGER_ADMIN_TOKEN 一致，否则 404。
+      schema: { type: string, minLength: 1 }
     SessionPath:
       name: id
       in: path
@@ -982,10 +1045,20 @@ components:
         match_id: { type: string }
         home_team: { type: string }
         away_team: { type: string }
-        kickoff_at: { type: string, format: date-time }
+        kickoff_at:
+          type: [string, "null"]
+          format: date-time
+        kickoff_current:
+          type: [string, "null"]
+          format: date-time
+        time_status:
+          type: string
+          enum: [confirmed, tentative, unknown]
+        updated_at: { type: string, format: date-time }
+        stale: { type: boolean }
         status:
           type: string
-          enum: [scheduled, live, finished, postponed]
+          enum: [scheduled, live, finished, postponed, cancelled, interrupted]
     MatchList:
       type: object
       required: [matches, count]
@@ -996,17 +1069,76 @@ components:
         count: { type: integer }
     Snapshot:
       type: object
-      required: [match_id, version, state, score_home, score_away]
+      required: [match_id, version, state, score_home, score_away, ledger_position, completeness]
       properties:
         match_id: { type: string }
         version: { type: integer, minimum: 1 }
         state:
           type: string
           enum: [waiting, confirmed, conflicted, unavailable]
+        ledger_position: { type: integer, minimum: 0 }
+        completeness:
+          type: string
+          enum: [confirmed, waiting, conflicted, corrected, retracted]
+        note:
+          type: [string, "null"]
+        updated_at: { type: string, format: date-time }
         score_home:
           type: [integer, "null"]
         score_away:
           type: [integer, "null"]
+
+    ConflictCluster:
+      type: object
+      required: [cluster_id, match_id, slot, status, strategy, created_at, updated_at]
+      properties:
+        cluster_id: { type: string }
+        match_id: { type: string }
+        slot:
+          type: string
+          enum: [match_stage, goal_event, match_end]
+        status:
+          type: string
+          enum: [collecting, waiting, resolved, abandoned]
+        strategy:
+          type: string
+          enum: [wait, manual]
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        resolved_at:
+          type: [string, "null"]
+          format: date-time
+        members:
+          type: array
+          items:
+            type: object
+            required: [entry_id, role]
+            properties:
+              entry_id: { type: string }
+              role:
+                type: string
+                enum: [candidate, confirmed]
+    ConflictDecisionRequest:
+      type: object
+      required: [decision, entry_id]
+      properties:
+        decision:
+          type: string
+          enum: [accept, reject, wait]
+        entry_id: { type: string }
+        reason: { type: string, maxLength: 200 }
+    ConflictDecisionResult:
+      type: object
+      required: [cluster_id, status, entry_id]
+      properties:
+        cluster_id: { type: string }
+        status:
+          type: string
+          enum: [collecting, waiting, resolved, abandoned]
+        entry_id: { type: string }
+        entry_type:
+          type: string
+          enum: [confirmed, rejected, decision]
 
     CreateSessionRequest:
       type: object

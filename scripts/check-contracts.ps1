@@ -8,7 +8,7 @@
 
       1. packages/contracts/openapi/openapi.yaml
          · 声明 openapi: 3.x
-         · info.version = 1.1.0（D6 增量）
+         · info.version = 1.2.0（47 章账本增量）
          · 三个健康端点路径齐全：/healthz、/readyz、/version
          · 业务路径齐全：会话、观察、偏好、主体、删除
          · 私人资料头 X-Watch-Session 与幂等键 Idempotency-Key 已登记
@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.1\.0\s*$'
-    Add-Check -Name '契约版本 1.1.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.1.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.2\.0\s*$'
+    Add-Check -Name '契约版本 1.2.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.2.0'
 
     $paths = @('/healthz', '/readyz', '/version')
     $missingPaths = @()
@@ -99,7 +99,8 @@ if ($null -eq $openapi) {
         '/v1/preferences:',
         '/v1/subjects/me:',
         '/v1/subjects/me/recovery/codes:',
-        '/v1/privacy/deletions:'
+        '/v1/privacy/deletions:',
+        '/v1/admin/fact-conflicts/{id}/decisions:'
     )
     $missingBusiness = @()
     foreach ($p in $businessPaths) {
@@ -127,6 +128,14 @@ if ($null -eq $openapi) {
 
     $hasIdentityFlags = ($openapi -match 'feature_stable_identity') -and ($openapi -match 'feature_identity_recovery')
     Add-Check -Name '身份开关已登记' -Ok $hasIdentityFlags -Detail 'features.feature_stable_identity / feature_identity_recovery'
+
+    $ledgerFields = @('ledger_position', 'completeness', 'kickoff_current', 'time_status', 'stale')
+    $missingLedger = @()
+    foreach ($f in $ledgerFields) {
+        if ($openapi -notmatch [regex]::Escape($f)) { $missingLedger += $f }
+    }
+    Add-Check -Name '账本与赛程字段已登记' -Ok ($missingLedger.Count -eq 0) `
+        -Detail $(if ($missingLedger.Count -eq 0) { '5/5' } else { '缺: ' + ($missingLedger -join ', ') })
 }
 
 # ---------------------------------------------------------------------------
@@ -135,7 +144,11 @@ if ($null -eq $openapi) {
 $eventsRel = 'packages/contracts/events/events.md'
 $requiredEvents = @(
     'fact.pending',
+    'fact.candidate',
+    'fact.confirmed',
     'fact.corrected',
+    'fact.retracted',
+    'fact.conflict',
     'session.quiet',
     'voice.interrupted',
     'memory.paused',
@@ -174,8 +187,8 @@ if ($null -eq $events) {
         }
     }
 
-    Add-Check -Name '九个事件齐全' -Ok ($missingEvents.Count -eq 0) `
-        -Detail $(if ($missingEvents.Count -eq 0) { '9/9' } else { '缺: ' + ($missingEvents -join ', ') })
+    Add-Check -Name '十三个事件齐全' -Ok ($missingEvents.Count -eq 0) `
+        -Detail $(if ($missingEvents.Count -eq 0) { '13/13' } else { '缺: ' + ($missingEvents -join ', ') })
 
     Add-Check -Name '每个事件含用户后果与附带状态' -Ok ($thinEvents.Count -eq 0) `
         -Detail $(if ($thinEvents.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($thinEvents -join ', ') })
