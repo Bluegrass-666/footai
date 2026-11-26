@@ -1,0 +1,144 @@
+openapi: 3.1.0
+info:
+  title: football-companion 健康契约
+  version: 0.1.0
+  description: |
+    S2 起点只定义三个健康端点与统一错误结构。业务路径在 S3 之后按契约分册增加，
+    不得与健康端点混在一起。
+
+    三个端点的语义不可混用：
+    - /healthz 只证明进程活着，不查依赖；
+    - /readyz 只回答"本进程能否接业务流量"，不回答"事实是否已确认、删除是否完成"；
+    - /version 输出识别信息与能力开关摘要，禁止包含密钥、用户数据、安装路径。
+servers:
+  - url: http://localhost:8080
+    description: 仅本机开发；绑定非回环地址必须显式配置并告警
+
+paths:
+  /healthz:
+    get:
+      operationId: getHealthz
+      summary: 进程存活
+      description: 不检查依赖，不暴露版本细节。
+      responses:
+        "200":
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      operationId: getReadyz
+      summary: 依赖就绪
+      description: 依赖不可达时返回 503 并列出失败项；禁止输出 DSN、口令或堆栈。
+      responses:
+        "200":
+          description: 依赖就绪
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ready"
+        "503":
+          description: 依赖未就绪
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ready"
+  /version:
+    get:
+      operationId: getVersion
+      summary: 服务身份与能力开关
+      responses:
+        "200":
+          description: 服务识别信息
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status, service]
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          examples: [gateway]
+    Ready:
+      type: object
+      required: [ready, service, checks]
+      properties:
+        ready:
+          type: boolean
+        service:
+          type: string
+        checks:
+          type: array
+          items:
+            type: object
+            required: [name, ok]
+            properties:
+              name:
+                type: string
+                examples: [postgres, redis]
+              ok:
+                type: boolean
+              latency_ms:
+                type: integer
+                minimum: 0
+    Version:
+      type: object
+      required: [service, version, commit, built_at, contract_version, app_env, features]
+      properties:
+        service:
+          type: string
+        version:
+          type: string
+          examples: [0.1.0-dev]
+        commit:
+          type: string
+        built_at:
+          type: string
+          format: date-time
+        contract_version:
+          type: string
+          examples: [0.1.0]
+        app_env:
+          type: string
+          enum: [local, staging, production]
+        features:
+          type: object
+          description: 六个 FEATURE_* 的布尔值，键名小写下划线；外部能力占位时附 configured 标记。
+          additionalProperties:
+            type: boolean
+          properties:
+            feature_cross_match_memory:
+              type: boolean
+            feature_post_match_notifications:
+              type: boolean
+            feature_voice_transcript_retention:
+              type: boolean
+            feature_proactive_companion:
+              type: boolean
+            feature_live2d_high_intensity:
+              type: boolean
+            feature_research_recruitment:
+              type: boolean
+    Error:
+      type: object
+      description: 统一错误结构。不返回堆栈、不返回内部路径。
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+          examples: [session_ended, unauthorized_scope, dependency_unavailable]
+        message:
+          type: string
+          description: 面向用户的中性说明，不含内部细节。
+        request_id:
+          type: string

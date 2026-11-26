@@ -1,0 +1,70 @@
+# 本地最小依赖编排 —— 只启动 PostgreSQL 与 Redis
+#
+# 硬约束（44号 §5、施工设计 §5.1）：
+#   1. 全部端口绑定 127.0.0.1，禁止 0.0.0.0
+#   2. 镜像固定主版本标签
+#   3. 卷仅本机开发使用，名称带项目前缀
+#   4. 不含任何真实账号、外部地址、生产密钥
+#
+# 用法：
+#   docker compose --env-file .env.local -f infrastructure/compose/compose.yaml up -d
+#
+name: football-companion
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      POSTGRES_DB: ${POSTGRES_DB:-football_companion}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # 健康检查不含任何用户数据
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-football_companion}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    # 关闭持久化：短时状态不是事实来源，重启即丢弃
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # 一次性结构初始化：只建 schema 与迁移表，不加载任何真实比赛或用户材料
+  migrate:
+    image: postgres:16-alpine
+    profiles: ["migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    volumes:
+      - ../database/migrations:/migrations:ro
+    command:
+      - psql
+      - -h
+      - postgres
+      - -U
+      - ${POSTGRES_USER:-app}
+      - -d
+      - ${POSTGRES_DB:-football_companion}
+      - -f
+      - /migrations/0001_init.sql
+
+volumes:
+  pgdata:
+    name: football_companion_pgdata

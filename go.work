@@ -1,0 +1,13 @@
+// go.work —— Go 工作区占位文件
+//
+// 本文件在 S2 由 `go work init` 生成并收录：
+//   ./services/gateway
+//   ./services/facts
+//   ./services/companion
+//   ./services/realtime
+//   ./services/privacy
+//   ./services/director
+//   ./packages/gokit
+//
+// 当前阶段各模块尚未初始化，本文件不参与构建。
+// 禁止把六个服务塞进同一模块来绕过边界（44 号 §7.2 故障处理）。
