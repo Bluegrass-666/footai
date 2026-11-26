@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -292,6 +292,7 @@ function Test-ClientSnapshot {
 # ---------------------------------------------------------------------------
 $scenarioMap = @{
     'D2' = @('scripts/scenario-guest-session.ps1')
+    'E1' = @('scripts/eligibility-scenario.ps1')
     'D3' = @('scripts/scenario-preference-save.ps1', 'scripts/scenario-deletion.ps1')
     'D4' = @('scripts/scenario-observation-isolation.ps1', 'scripts/scenario-fact-correction.ps1')
     'D5' = @('scripts/scenario-idempotency.ps1')

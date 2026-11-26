@@ -59,6 +59,7 @@ type Session struct {
 	Quiet             bool       `json:"quiet"`
 	TextOnly          bool       `json:"text_only"`
 	LowMotion         bool       `json:"low_motion"`
+	SpoilerMode       string     `json:"spoiler_mode"`
 	ControlVersion    int        `json:"control_version"`
 	StartedAt         time.Time  `json:"started_at"`
 	EndedAt           *time.Time `json:"ended_at"`
@@ -71,7 +72,7 @@ type Session struct {
 }
 
 const sessionColumns = `session_id, match_id, subject_kind, state, mode, quiet, text_only,
-	low_motion, control_version, started_at, ended_at, ended_reason,
+	low_motion, spoiler_mode, control_version, started_at, ended_at, ended_reason,
 	expires_at, last_seen_at, display_mode, visibility_profile, coalesce(subject_id, '')`
 
 // Store 持有连接池与期限配置。
@@ -372,6 +373,7 @@ type ControlUpdate struct {
 	Quiet           *bool
 	TextOnly        *bool
 	LowMotion       *bool
+	SpoilerMode     *string
 	ExpectedVersion *int
 }
 
@@ -425,10 +427,11 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 		set quiet = coalesce($2, quiet),
 		    text_only = coalesce($3, text_only),
 		    low_motion = coalesce($4, low_motion),
+		    spoiler_mode = coalesce($5, spoiler_mode),
 		    control_version = control_version + 1,
 		    last_seen_at = now()
 		where session_id = $1
-		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion)
+		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion, u.SpoilerMode)
 
 	sess, err := s.scanSession(row)
 	if err != nil {
@@ -456,7 +459,7 @@ func (s *Store) diagnoseMissing(ctx context.Context, q rowQuerier, sessionID str
 func (s *Store) scanSession(row pgx.Row) (*Session, error) {
 	var sess Session
 	if err := row.Scan(&sess.ID, &sess.MatchID, &sess.SubjectKind, &sess.State, &sess.Mode,
-		&sess.Quiet, &sess.TextOnly, &sess.LowMotion, &sess.ControlVersion,
+		&sess.Quiet, &sess.TextOnly, &sess.LowMotion, &sess.SpoilerMode, &sess.ControlVersion,
 		&sess.StartedAt, &sess.EndedAt, &sess.EndedReason,
 		&sess.ExpiresAt, &sess.LastSeenAt, &sess.DisplayMode, &sess.VisibilityProfile,
 		&sess.SubjectID); err != nil {

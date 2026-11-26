@@ -253,10 +253,20 @@ func handleUpdateEnvironment(st *store.Store, logger *slog.Logger) http.HandlerF
 }
 
 type controlsRequest struct {
-	Quiet           *bool `json:"quiet"`
-	TextOnly        *bool `json:"text_only"`
-	LowMotion       *bool `json:"low_motion"`
-	ExpectedVersion *int  `json:"expected_version"`
+	Quiet           *bool   `json:"quiet"`
+	TextOnly        *bool   `json:"text_only"`
+	LowMotion       *bool   `json:"low_motion"`
+	SpoilerMode     *string `json:"spoiler_mode"`
+	ExpectedVersion *int    `json:"expected_version"`
+}
+
+// validSpoilerMode 只接受三档；其它值一律 400 invalid_spoiler_mode（48 §2.4）。
+func validSpoilerMode(m string) bool {
+	switch m {
+	case "strict", "balanced", "fast":
+		return true
+	}
+	return false
 }
 
 // handleUpdateControls 更新本场控制。
@@ -269,8 +279,13 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
 			return
 		}
-		if req.Quiet == nil && req.TextOnly == nil && req.LowMotion == nil {
+		if req.Quiet == nil && req.TextOnly == nil && req.LowMotion == nil && req.SpoilerMode == nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "no_change", "没有需要更新的设置")
+			return
+		}
+		if req.SpoilerMode != nil && !validSpoilerMode(*req.SpoilerMode) {
+			httpx.WriteError(w, r, http.StatusBadRequest, "invalid_spoiler_mode",
+				"防剧透档位只能是 strict、balanced 或 fast")
 			return
 		}
 
@@ -278,6 +293,7 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			Quiet:           req.Quiet,
 			TextOnly:        req.TextOnly,
 			LowMotion:       req.LowMotion,
+			SpoilerMode:     req.SpoilerMode,
 			ExpectedVersion: req.ExpectedVersion,
 		})
 		if err != nil {

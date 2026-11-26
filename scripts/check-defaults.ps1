@@ -263,7 +263,25 @@ foreach ($f in $textFiles) {
 }
 
 # ---------------------------------------------------------------------------
-# 7. 输出
+# 7. 检查六：防剧透档位的数据库默认值必须是 strict（48 §2.4）
+# ---------------------------------------------------------------------------
+$spoilerMigrations = @($textFiles | Where-Object { $_.Rel -match 'migrations/\d+_eligibility\.sql$' })
+if ($spoilerMigrations.Count -eq 0) {
+    Add-Finding -Level 'BLOCK' -Rule 'SPOILER_DEFAULT_MISSING' `
+        -File 'infrastructure/database/migrations/0012_eligibility.sql' -Line 0 `
+        -Detail '未找到防剧透档位的迁移文件'
+} else {
+    foreach ($f in $spoilerMigrations) {
+        $text = [System.IO.File]::ReadAllText($f.Full, [System.Text.Encoding]::UTF8)
+        if ($text -notmatch "spoiler_mode\s+text\s+NOT NULL\s+DEFAULT\s+'strict'") {
+            Add-Finding -Level 'BLOCK' -Rule 'SPOILER_DEFAULT' -File $f.Rel -Line 0 `
+                -Detail '防剧透档位必须以 strict 为默认值；放宽默认等于默认剧透'
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 8. 输出
 # ---------------------------------------------------------------------------
 $blocks = @($findings | Where-Object { $_.Level -eq 'BLOCK' })
 $warns = @($findings | Where-Object { $_.Level -eq 'WARN' })
@@ -279,7 +297,8 @@ $checks = @(
     '无真实密钥前缀',
     '无外部服务地址',
     '.env.local 未入库',
-    '无个人绝对路径'
+    '无个人绝对路径',
+    '防剧透档位默认 strict'
 )
 
 if ($findings.Count -eq 0) {

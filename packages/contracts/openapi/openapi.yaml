@@ -1,10 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.2.0
+  version: 1.3.0
   description: |
-    契约版本 1.1.0（D6 增量，向后兼容）。覆盖 D1–D6 已实现的本场会话、身份与资料、
-    用户观察、删除、公开快照、共享显示投影与新设备恢复。
+    契约版本 1.3.0（E1 增量，向后兼容）：本场控制新增防剧透档位 spoiler_mode，
+    与 quiet / text_only / low_motion 共用同一个 control_version。未携带该字段时
+    行为与 1.2.0 一致。覆盖 D1–D7 与 F1–F5 已实现的本场会话、身份与资料、
+    用户观察、删除、公开快照、事实账本投影与新设备恢复。
 
     通用规则：
     - 所有服务只用于本机开发，默认监听 127.0.0.1；不包含生产网络与真实凭据。
@@ -856,6 +858,37 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/admin/eligibility/evaluate:
+    post:
+      tags: [admin]
+      operationId: evaluateEligibility
+      summary: 对一条表达意图做资格判定
+      description: |
+        仅 APP_ENV=local；必须带 X-Admin-Token。输入取自 gateway 的会话与观察、
+        facts 的公开快照，判定结果写入不可变 decision_record 后返回。
+        不投递、不生成文案；记录写入失败时返回 503 且不返回判定。
+      parameters:
+        - $ref: "#/components/parameters/AdminToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EligibilityEvaluateRequest"
+      responses:
+        "200":
+          description: 判定结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EligibilityEvaluateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /v1/admin/fact-conflicts/{id}:
     get:
       tags: [admin]
@@ -1140,6 +1173,33 @@ components:
           type: string
           enum: [confirmed, rejected, decision]
 
+    EligibilityEvaluateRequest:
+      type: object
+      required: [session_id, occurred_at]
+      properties:
+        session_id: { type: string }
+        occurred_at: { type: string, format: date-time, description: 事件的比赛时间；缺失时间语义时由调用方自行留空不传 }
+        confirmed_at: { type: string, format: date-time, description: 通过确认门槛的时刻；缺省视为当下，按保守处理 }
+        class:
+          type: string
+          enum: [control, status, key_fact, ambient]
+          default: key_fact
+        has_pending_replacement: { type: boolean, default: false }
+        expires_in_seconds: { type: integer, minimum: 0, description: 缺省按 class 的时效预算 }
+    EligibilityEvaluateResponse:
+      type: object
+      required: [decision, reason, record_id, expires_at]
+      properties:
+        decision:
+          type: string
+          enum: [deliver, hold, silent, replace, cancel, need_user_confirmation]
+        reason: { type: string }
+        missing:
+          type: array
+          items: { type: string }
+        record_id: { type: integer }
+        expires_at: { type: string, format: date-time }
+
     CreateSessionRequest:
       type: object
       required: [match_id]
@@ -1155,11 +1215,16 @@ components:
         quiet: { type: boolean }
         text_only: { type: boolean }
         low_motion: { type: boolean }
+        spoiler_mode:
+          type: string
+          enum: [strict, balanced, fast]
+          description: 防剧透档位。默认 strict；非法值返回 400 invalid_spoiler_mode。
         expected_version: { type: integer, minimum: 1 }
       anyOf:
         - required: [quiet]
         - required: [text_only]
         - required: [low_motion]
+        - required: [spoiler_mode]
     EnvironmentUpdate:
       type: object
       properties:
@@ -1183,6 +1248,7 @@ components:
         - quiet
         - text_only
         - low_motion
+        - spoiler_mode
         - control_version
         - started_at
         - expires_at
@@ -1205,6 +1271,9 @@ components:
         quiet: { type: boolean }
         text_only: { type: boolean }
         low_motion: { type: boolean }
+        spoiler_mode:
+          type: string
+          enum: [strict, balanced, fast]
         control_version: { type: integer, minimum: 1 }
         started_at: { type: string, format: date-time }
         ended_at:

@@ -1,0 +1,113 @@
+// Package source 从 gateway 与 facts 读取判定输入。
+//
+// 只取现有接口已经暴露的字段，不跨域读表（施工设计 E1-D7）：
+//   - gateway：会话档位、控制版本、静音与结束状态；最近一次显式观察的时间
+//   - facts：公开快照的版本与完整性
+//
+// 本包不缓存、不推断观看进度；取不到观察时调用方按"未知"处理。
+package source
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+)
+
+// Client 是本机服务的最小读客户端。
+type Client struct {
+	GatewayBase string
+	FactsBase   string
+	HTTP        *http.Client
+}
+
+// New 建立读客户端；两个地址都必须是本机开发地址。
+func New(gatewayBase, factsBase string) *Client {
+	return &Client{
+		GatewayBase: gatewayBase,
+		FactsBase:   factsBase,
+		HTTP:        &http.Client{Timeout: 5 * time.Second},
+	}
+}
+
+// Session 是判定需要的会话字段子集。
+type Session struct {
+	SessionID      string `json:"session_id"`
+	MatchID        string `json:"match_id"`
+	State          string `json:"state"`
+	Quiet          bool   `json:"quiet"`
+	SpoilerMode    string `json:"spoiler_mode"`
+	ControlVersion int    `json:"control_version"`
+}
+
+// Snapshot 是判定需要的公开事实字段子集。
+type Snapshot struct {
+	MatchID      string `json:"match_id"`
+	Version      int    `json:"version"`
+	State        string `json:"state"`
+	Completeness string `json:"completeness"`
+}
+
+type observation struct {
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type observationList struct {
+	Observations []observation `json:"observations"`
+}
+
+// Session 读取本场会话；watchSession 用于私人接口的会话头。
+func (c *Client) Session(ctx context.Context, sessionID, watchSession string) (*Session, error) {
+	var sess Session
+	if err := c.get(ctx, c.GatewayBase+"/v1/watch-sessions/"+sessionID, watchSession, &sess); err != nil {
+		return nil, err
+	}
+	return &sess, nil
+}
+
+// Snapshot 读取公开快照。
+func (c *Client) Snapshot(ctx context.Context, matchID string) (*Snapshot, error) {
+	var sn Snapshot
+	if err := c.get(ctx, c.FactsBase+"/v1/matches/"+matchID+"/snapshot", "", &sn); err != nil {
+		return nil, err
+	}
+	return &sn, nil
+}
+
+// LatestObservationAt 返回最近一次显式观察的时间。
+//
+// 观察只让本会话的前沿单向前移，所以取最大值；没有观察时 ok 为 false，
+// 调用方必须按"未知"处理，不得推断。
+func (c *Client) LatestObservationAt(ctx context.Context, sessionID, watchSession string) (time.Time, bool, error) {
+	var list observationList
+	if err := c.get(ctx, c.GatewayBase+"/v1/watch-sessions/"+sessionID+"/observations", watchSession, &list); err != nil {
+		return time.Time{}, false, err
+	}
+	var latest time.Time
+	for _, o := range list.Observations {
+		if o.CreatedAt.After(latest) {
+			latest = o.CreatedAt
+		}
+	}
+	return latest, !latest.IsZero(), nil
+}
+
+func (c *Client) get(ctx context.Context, url, watchSession string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	if watchSession != "" {
+		req.Header.Set("X-Watch-Session", watchSession)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("请求 %s 失败: %w", url, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("请求 %s 返回 %d", url, resp.StatusCode)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
