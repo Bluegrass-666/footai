@@ -537,12 +537,23 @@ class _RoomPageState extends State<RoomPage> {
                     onChanged:
                         _session.ended || _busy ? null : (v) => _setQuiet(v),
                   ),
-                  const SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('仅文字'),
-                    subtitle: Text('本版本没有声音输出，已固定开启'),
-                    value: true,
-                    onChanged: null,
+                  // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
+                  // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('仅文字', style: theme.textTheme.bodyLarge),
+                        const SizedBox(height: 2),
+                        Text(
+                          '本版本没有声音输出，已固定开启',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: const Color(0xFF626A73),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const Divider(height: 32),
                   if (_session.ended) ...[

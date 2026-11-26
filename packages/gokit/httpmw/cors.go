@@ -24,7 +24,7 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 				h := w.Header()
 				h.Set("Access-Control-Allow-Origin", origin)
 				h.Set("Vary", "Origin")
-				h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+				h.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
 				h.Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id, Idempotency-Key")
 				h.Set("Access-Control-Max-Age", "600")
 			}
