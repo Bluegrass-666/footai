@@ -28,11 +28,15 @@ type Match struct {
 
 // Snapshot 是当前公开最小状态。
 type Snapshot struct {
-	MatchID   string `json:"match_id"`
-	Version   int    `json:"version"`
-	State     string `json:"state"`
-	ScoreHome *int   `json:"score_home"`
-	ScoreAway *int   `json:"score_away"`
+	MatchID        string    `json:"match_id"`
+	Version        int       `json:"version"`
+	State          string    `json:"state"`
+	LedgerPosition int64     `json:"ledger_position"`
+	Completeness   string    `json:"completeness"`
+	Note           *string   `json:"note"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	ScoreHome      *int      `json:"score_home"`
+	ScoreAway      *int      `json:"score_away"`
 }
 
 // Store 持有连接池。
@@ -85,11 +89,14 @@ func (s *Store) ListMatches(ctx context.Context) ([]Match, error) {
 func (s *Store) LatestSnapshot(ctx context.Context, matchID string) (*Snapshot, error) {
 	var sn Snapshot
 	err := s.pool.QueryRow(ctx, `
-		select match_id, version, state, score_home, score_away
+		select match_id, version, state, ledger_position, completeness, note,
+		       updated_at, score_home, score_away
 		from app.match_snapshots
 		where match_id = $1
 		order by version desc
-		limit 1`, matchID).Scan(&sn.MatchID, &sn.Version, &sn.State, &sn.ScoreHome, &sn.ScoreAway)
+		limit 1`, matchID).Scan(&sn.MatchID, &sn.Version, &sn.State,
+		&sn.LedgerPosition, &sn.Completeness, &sn.Note, &sn.UpdatedAt,
+		&sn.ScoreHome, &sn.ScoreAway)
 	if err != nil {
 		return nil, err
 	}

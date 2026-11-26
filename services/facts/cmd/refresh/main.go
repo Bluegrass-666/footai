@@ -87,10 +87,10 @@ func main() {
 		os.Exit(1)
 	}
 	out := map[string]any{
-		"source":        fx.SourceID,
+		"source":         fx.SourceID,
 		"source_version": fx.SourceVersion,
-		"dry_run":       *dryRun,
-		"result":        res,
+		"dry_run":        *dryRun,
+		"result":         res,
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")

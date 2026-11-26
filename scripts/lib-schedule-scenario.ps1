@@ -38,8 +38,10 @@ function Check {
 }
 
 function Invoke-Api {
-    param([string]$Base, [string]$Method = 'GET', [string]$Path = '/', [object]$Body = $null)
+    param([string]$Base, [string]$Method = 'GET', [string]$Path = '/', [object]$Body = $null,
+        [hashtable]$Headers = @{})
     $params = @{ Uri = ($Base + $Path); Method = $Method; SkipHttpErrorCheck = $true; TimeoutSec = 10 }
+    if ($Headers.Count -gt 0) { $params['Headers'] = $Headers }
     if ($null -ne $Body) {
         $params['ContentType'] = 'application/json'
         $params['Body'] = ($Body | ConvertTo-Json -Compress -Depth 6)
@@ -115,8 +117,112 @@ function Reset-SourceHealth {
 }
 
 function Reset-FixtureData {
+    Invoke-Sql "delete from app.match_snapshots where match_id in (select match_id from app.matches where source_id='demo-fixture')" | Out-Null
     Invoke-Sql "delete from app.matches where source_id='demo-fixture'" | Out-Null
     Reset-SourceHealth
+}
+
+function Reset-LedgerForMatch {
+    param([string]$ExternalID)
+    $id = Get-MatchID $ExternalID
+    if ([string]::IsNullOrWhiteSpace($id)) { return }
+    Invoke-Sql ("delete from app.conflict_members where cluster_id in (select cluster_id from app.conflict_clusters where match_id='$id')") | Out-Null
+    Invoke-Sql ("delete from app.conflict_clusters where match_id='$id'") | Out-Null
+    Invoke-Sql ("delete from app.fact_ledger_entries where match_id='$id'") | Out-Null
+    Invoke-Sql ("delete from app.match_snapshots where match_id='$id'") | Out-Null
+}
+
+function Invoke-Candidate {
+    param([string]$Fixture, [switch]$DryRun)
+    $script = Join-Path $script:RepoRoot 'scripts/apply-candidate.ps1'
+    $argv = @('-Fixture', $Fixture)
+    if ($DryRun) { $argv += '-DryRun' }
+    & pwsh -NoProfile -File $script @argv | Out-Null
+    return $LASTEXITCODE
+}
+
+function Invoke-Replay {
+    param([string]$Match, [int64]$Position = 0, [switch]$Write)
+    # 子进程输出是 UTF-8；Windows 默认按控制台代码页解码会把中文截断，导致 JSON 解析失败。
+    $prevOut = [Console]::OutputEncoding
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+    Push-Location (Join-Path $script:RepoRoot 'services/facts')
+    try {
+        $argv = @('run', './cmd/ledger-replay', '-match', $Match)
+        if ($Position -gt 0) { $argv += @('-position', "$Position") }
+        if ($Write) { $argv += '-write' }
+        $out = & go @argv 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        Pop-Location
+        [Console]::OutputEncoding = $prevOut
+    }
+    if ($code -ne 0) { return $null }
+    try { return ($out | Out-String | ConvertFrom-Json) } catch { return $null }
+}
+
+function Set-AdminToken {    # 本机演练令牌；.env.local 有值时以它为准。
+    if ([string]::IsNullOrWhiteSpace($env:LEDGER_ADMIN_TOKEN)) {
+        $env:LEDGER_ADMIN_TOKEN = 'local-ledger-token'
+    }
+    return $env:LEDGER_ADMIN_TOKEN
+}
+
+function Invoke-Admin {
+    param(
+        [string]$Base,
+        [string]$Method = 'GET',
+        [string]$Path = '/',
+        [object]$Body = $null,
+        [string]$IdempotencyKey,
+        [string]$Token
+    )
+    if ([string]::IsNullOrWhiteSpace($Token)) { $Token = Set-AdminToken }
+    $headers = @{ 'X-Admin-Token' = $Token }
+    if (-not [string]::IsNullOrWhiteSpace($IdempotencyKey)) { $headers['Idempotency-Key'] = $IdempotencyKey }
+    $params = @{ Uri = ($Base + $Path); Method = $Method; Headers = $headers; SkipHttpErrorCheck = $true; TimeoutSec = 15 }
+    if ($null -ne $Body) {
+        $params['ContentType'] = 'application/json; charset=utf-8'
+        $params['Body'] = ($Body | ConvertTo-Json -Compress -Depth 6)
+    }
+    $resp = Invoke-WebRequest @params
+    $json = $null
+    try { $json = $resp.Content | ConvertFrom-Json } catch { }
+    return [pscustomobject]@{ Status = [int]$resp.StatusCode; Json = $json; Raw = $resp.Content }
+}
+
+function Invoke-Resolve {
+    param(
+        [string]$ClusterID,
+        [string]$Decision = 'accept',
+        [string]$EntryID,
+        [string]$Reason = '',
+        [string]$IdempotencyKey,
+        [string]$Base
+    )
+    $script = Join-Path $script:RepoRoot 'scripts/ledger-resolve.ps1'
+    $argv = @('-ClusterID', $ClusterID, '-Decision', $Decision)
+    if (-not [string]::IsNullOrWhiteSpace($EntryID)) { $argv += @('-EntryID', $EntryID) }
+    if (-not [string]::IsNullOrWhiteSpace($Reason)) { $argv += @('-Reason', $Reason) }
+    if (-not [string]::IsNullOrWhiteSpace($IdempotencyKey)) { $argv += @('-IdempotencyKey', $IdempotencyKey) }
+    if (-not [string]::IsNullOrWhiteSpace($Base)) { $argv += @('-Base', $Base) }
+    & pwsh -NoProfile -File $script @argv | Out-Null
+    return $LASTEXITCODE
+}
+
+function Get-OpenCluster {
+    param([string]$MatchID, [string]$Slot = 'goal_event')
+    return (Invoke-Sql ("select cluster_id from app.conflict_clusters where match_id='{0}' and slot='{1}' and status in ('collecting','waiting') order by created_at desc limit 1" -f $MatchID, $Slot))
+}
+
+function Get-ClusterCandidate {
+    param([string]$ClusterID)
+    return (Invoke-Sql ("select entry_id from app.conflict_members where cluster_id='{0}' and role='candidate' order by entry_id limit 1" -f $ClusterID))
+}
+
+function Get-SnapshotField {
+    param([string]$MatchID, [string]$Column)
+    return (Invoke-Sql ("select coalesce({0}::text,'') from app.match_snapshots where match_id='{1}' order by version desc limit 1" -f $Column, $MatchID))
 }
 
 function Find-Match {

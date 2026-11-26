@@ -1,0 +1,244 @@
+// Package ledger 定义事实账本的条目、候选校验与投影规则。
+//
+// 47 号 §2/§5：只追加；候选不投影；比分只来自有效进球；冲突冻结槽位。
+// 本包不访问数据库，便于单测与回放验证。
+package ledger
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"time"
+)
+
+// Slot 是事实槽位。
+type Slot string
+
+const (
+	SlotMatchStage Slot = "match_stage"
+	SlotGoalEvent  Slot = "goal_event"
+	SlotMatchEnd   Slot = "match_end"
+)
+
+// EntryType 是账本条目类别。
+type EntryType string
+
+const (
+	TypeCandidate EntryType = "candidate"
+	TypeConfirmed EntryType = "confirmed"
+	TypeRejected  EntryType = "rejected"
+	TypeCorrected EntryType = "corrected"
+	TypeRetracted EntryType = "retracted"
+	TypeDecision  EntryType = "decision"
+)
+
+// Entry 是一条只追加的账本记录。
+type Entry struct {
+	ID             string          `json:"entry_id"`
+	MatchID        string          `json:"match_id"`
+	Position       int64           `json:"position"`
+	Type           EntryType       `json:"entry_type"`
+	Slot           Slot            `json:"slot"`
+	Payload        json.RawMessage `json:"payload"`
+	SourceID       *string         `json:"source_id"`
+	SourceVersion  *string         `json:"source_version"`
+	OperationID    string          `json:"operation_id"`
+	RelatedEntryID *string         `json:"related_entry_id"`
+	Actor          string          `json:"actor"`
+	Reason         *string         `json:"reason"`
+	CreatedAt      time.Time       `json:"created_at"`
+}
+
+// GoalPayload 是进球槽位的载荷。
+type GoalPayload struct {
+	Team     string `json:"team"`
+	Minute   int    `json:"minute"`
+	Player   string `json:"player,omitempty"`
+	EventKey string `json:"event_key"`
+}
+
+// StagePayload 是比赛阶段载荷。
+type StagePayload struct {
+	Stage string `json:"stage"`
+}
+
+// EndPayload 是终场/取消载荷。
+type EndPayload struct {
+	Result string `json:"result"`
+}
+
+var stageValues = map[string]bool{
+	"first_half": true, "half_time": true, "second_half": true,
+	"finished": true, "interrupted": true,
+}
+var endValues = map[string]bool{"finished": true, "cancelled": true, "postponed": true}
+
+// ValidatePayload 校验槽位载荷；未知槽位或字段缺失返回错误。
+func ValidatePayload(slot Slot, raw json.RawMessage) error {
+	switch slot {
+	case SlotGoalEvent:
+		var p GoalPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("进球载荷非法: %w", err)
+		}
+		if p.Team != "home" && p.Team != "away" {
+			return fmt.Errorf("进球队伍必须是 home 或 away")
+		}
+		if p.Minute < 0 || p.Minute > 130 {
+			return fmt.Errorf("进球分钟超出范围")
+		}
+		if p.EventKey == "" {
+			return fmt.Errorf("进球缺少 event_key")
+		}
+		return nil
+	case SlotMatchStage:
+		var p StagePayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("阶段载荷非法: %w", err)
+		}
+		if !stageValues[p.Stage] {
+			return fmt.Errorf("阶段取值未知: %s", p.Stage)
+		}
+		return nil
+	case SlotMatchEnd:
+		var p EndPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("终场载荷非法: %w", err)
+		}
+		if !endValues[p.Result] {
+			return fmt.Errorf("终场取值未知: %s", p.Result)
+		}
+		return nil
+	default:
+		return fmt.Errorf("未知事实槽位: %s", slot)
+	}
+}
+
+// Snapshot 是投影结果。
+type Snapshot struct {
+	MatchID      string
+	Version      int
+	LedgerPos    int64
+	State        string
+	Completeness string
+	Note         string
+	ScoreHome    *int
+	ScoreAway    *int
+}
+
+// OpenConflict 描述一个未关闭的冲突簇。
+type OpenConflict struct {
+	Slot Slot
+}
+
+// Project 从条目与 open 冲突重放快照；纯函数。
+func Project(matchID string, entries []Entry, open map[Slot]bool) Snapshot {
+	sorted := append([]Entry(nil), entries...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Position < sorted[j].Position })
+
+	active := map[string]*Entry{} // 当前有效确认，按 entry_id
+	scoreHome, scoreAway := 0, 0
+	seenGoals := map[string]bool{}
+	stage := ""
+	end := ""
+	maxPos := int64(0)
+	lastType := EntryType("")
+
+	for i := range sorted {
+		e := &sorted[i]
+		if e.Position > maxPos {
+			maxPos = e.Position
+		}
+		lastType = e.Type
+		switch e.Type {
+		case TypeConfirmed:
+			active[e.ID] = e
+		case TypeCorrected:
+			if e.RelatedEntryID != nil {
+				if base, ok := active[*e.RelatedEntryID]; ok {
+					base.Payload = e.Payload
+				}
+			}
+		case TypeRetracted:
+			if e.RelatedEntryID != nil {
+				delete(active, *e.RelatedEntryID)
+			}
+		}
+	}
+
+	// 按位置排序后再取值，避免 map 遍历顺序影响阶段/终场结果。
+	ordered := make([]*Entry, 0, len(active))
+	for _, e := range active {
+		ordered = append(ordered, e)
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Position < ordered[j].Position })
+
+	for _, e := range ordered {
+		switch e.Slot {
+		case SlotGoalEvent:
+			var p GoalPayload
+			if json.Unmarshal(e.Payload, &p) != nil || seenGoals[p.EventKey] {
+				continue
+			}
+			seenGoals[p.EventKey] = true
+			if p.Team == "home" {
+				scoreHome++
+			} else if p.Team == "away" {
+				scoreAway++
+			}
+		case SlotMatchStage:
+			var p StagePayload
+			if json.Unmarshal(e.Payload, &p) == nil {
+				stage = p.Stage
+			}
+		case SlotMatchEnd:
+			var p EndPayload
+			if json.Unmarshal(e.Payload, &p) == nil {
+				end = p.Result
+			}
+		}
+	}
+	_ = stage
+	_ = end
+
+	// 完整性只看最后一条条目的类型；旧影响是否消失由 active 推导，不用累计标记。
+	// 拒绝只在没有任何有效确认时才算"确认中"，否则被拒绝的候选不影响已确认比分。
+	completeness := "confirmed"
+	switch {
+	case len(open) > 0:
+		completeness = "conflicted"
+	case lastType == TypeRetracted:
+		completeness = "retracted"
+	case lastType == TypeCorrected:
+		completeness = "corrected"
+	case lastType == TypeCandidate || lastType == TypeDecision || lastType == "":
+		completeness = "waiting"
+	case lastType == TypeRejected && len(active) == 0:
+		completeness = "waiting"
+	}
+
+	state := "confirmed"
+	if completeness == "conflicted" {
+		state = "conflicted"
+	} else if completeness == "waiting" {
+		state = "waiting"
+	}
+
+	h, a := scoreHome, scoreAway
+	note := ""
+	switch completeness {
+	case "conflicted":
+		note = "比分确认中"
+	case "corrected":
+		note = "已更正"
+	case "retracted":
+		note = "此前事件已撤回"
+	case "waiting":
+		note = "比分确认中"
+	}
+	return Snapshot{
+		MatchID: matchID, LedgerPos: maxPos, State: state,
+		Completeness: completeness, Note: note,
+		ScoreHome: &h, ScoreAway: &a,
+	}
+}

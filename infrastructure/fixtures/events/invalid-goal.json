@@ -1,0 +1,16 @@
+{
+  "source_id": "demo-events",
+  "source_version": "2026-11-26T21:42:00Z",
+  "operations": [
+    {
+      "operation_id": "op-invalid-goal",
+      "match_external_id": "match-demo-001",
+      "slot": "goal_event",
+      "payload": {
+        "team": "middle",
+        "minute": 70,
+        "event_key": "evt-invalid"
+      }
+    }
+  ]
+}

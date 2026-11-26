@@ -1,0 +1,17 @@
+{
+  "source_id": "demo-events-alt",
+  "source_version": "2026-11-26T21:41:00Z",
+  "operations": [
+    {
+      "operation_id": "op-goal-away-conflict",
+      "match_external_id": "match-demo-001",
+      "slot": "goal_event",
+      "payload": {
+        "team": "away",
+        "minute": 63,
+        "player": "测试客队前锋",
+        "event_key": "evt-goal-1"
+      }
+    }
+  ]
+}
