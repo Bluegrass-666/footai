@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -59,6 +60,18 @@ func main() {
 
 	mux.HandleFunc("GET /v1/matches", handleListMatches(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/snapshot", handleSnapshot(st, logger))
+
+	// 管理端点只在 local 环境注册；非 local 连路由都不存在。
+	if cfg.AppEnv == config.EnvLocal {
+		adminToken := strings.TrimSpace(os.Getenv("LEDGER_ADMIN_TOKEN"))
+		mux.HandleFunc("GET /v1/admin/fact-conflicts/{id}",
+			adminOnly(adminToken, handleGetConflict(st, logger)))
+		mux.HandleFunc("POST /v1/admin/fact-conflicts/{id}/decisions",
+			adminOnly(adminToken, handleDecideConflict(st, logger)))
+		if adminToken == "" {
+			logger.Warn("LEDGER_ADMIN_TOKEN 未设置，管理端点将一律返回 404")
+		}
+	}
 
 	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
 	srv := httpserver.New(cfg.Addr, chain)
