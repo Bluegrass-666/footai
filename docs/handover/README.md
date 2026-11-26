@@ -8,7 +8,7 @@
 
 ## 合同
 
-每个提交点一份 `S0.md` / `S1.md` / `S2.md`，另存 `environment-baseline.txt`（实测版本）。字段：
+每个提交点一份 `S0.md` / `S1.md` / `S2.md` / `D1.md` … `D7.md`，另存 `environment-baseline.txt`（实测版本）。字段：
 
 | 字段 | 记录方式 | 禁止记录 |
 |---|---|---|
@@ -32,4 +32,4 @@
 
 ## 运行入口
 
-由 `scripts/acceptance.ps1` 生成草稿；结论需人工补"未完成"栏。
+验收报告由 `scripts/acceptance.ps1` 生成；交接记录按本文件字段人工填写，"未完成与不确定"栏必须写满。

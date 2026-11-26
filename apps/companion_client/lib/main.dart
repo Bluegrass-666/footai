@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'profile_page.dart';
 import 'session_url.dart';
 
 const String kAppVersion = '0.1.0-dev';
@@ -114,6 +115,10 @@ class SessionInfo {
     this.quiet = true,
     this.textOnly = true,
     this.lowMotion = false,
+    this.endedReason,
+    this.retainedUntil,
+    this.displayMode = 'personal',
+    this.visibilityProfile = 'private',
   });
 
   final String id;
@@ -124,8 +129,14 @@ class SessionInfo {
   final bool quiet;
   final bool textOnly;
   final bool lowMotion;
+  final String? endedReason;
+  final DateTime? retainedUntil;
+  final String displayMode;
+  final String visibilityProfile;
 
   bool get ended => state == 'ended';
+  bool get paused => state == 'paused';
+  bool get expired => ended && endedReason == 'expired';
 
   factory SessionInfo.fromJson(Map<String, dynamic> json) => SessionInfo(
         id: json['session_id'] as String,
@@ -136,6 +147,11 @@ class SessionInfo {
         quiet: json['quiet'] as bool? ?? true,
         textOnly: json['text_only'] as bool? ?? true,
         lowMotion: json['low_motion'] as bool? ?? false,
+        endedReason: json['ended_reason'] as String?,
+        retainedUntil:
+            DateTime.tryParse(json['retained_until'] as String? ?? ''),
+        displayMode: json['display_mode'] as String? ?? 'personal',
+        visibilityProfile: json['visibility_profile'] as String? ?? 'private',
       );
 }
 
@@ -594,6 +610,8 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                   const Text('除非你主动开口，它不会主动出声。'),
                   const SizedBox(height: 16),
                   const Text('随时可以结束本场，结束不会被追问原因。'),
+                  const SizedBox(height: 8),
+                  const Text('本场有明确期限：长时间无互动或到达上限后会结束，不会重放内容。'),
                   const Spacer(),
                   if (_status != null) ...[
                     Text(_status!, textAlign: TextAlign.center),
@@ -771,6 +789,86 @@ class _RoomPageState extends State<RoomPage> {
 
   Future<void> _setLowMotion(bool value) => _patchControls({'low_motion': value});
 
+  /// 切换共享显示。共享下服务端只返回公开字段；界面不承诺私人内容。
+  Future<void> _setSharedDisplay(bool shared) async {
+    if (_busy || _session.ended) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final response = await http
+          .patch(
+            Uri.parse(
+                '$kGatewayBase/v1/watch-sessions/${_session.id}/environment'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(
+                {'display_mode': shared ? 'shared' : 'personal'}),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final updated = SessionInfo.fromJson(
+            jsonDecode(response.body) as Map<String, dynamic>);
+        if (!mounted) return;
+        setState(() {
+          _session = updated;
+          _status = shared
+              ? '已切到共享显示：私人资料不会在这台设备显示。'
+              : '已切回个人显示。';
+        });
+        return;
+      }
+      setState(() => _status = '暂时无法切换显示方式，请稍后再试。');
+    } catch (_) {
+      setState(() => _status = '暂时无法切换显示方式，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 暂停/恢复本场。暂停不产生后台累积；恢复后重新读取的是同一份最新状态。
+  Future<void> _setPaused(bool paused) async {
+    if (_busy || _session.ended) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final action = paused ? 'pause' : 'resume';
+      final response = await http
+          .post(Uri.parse(
+              '$kGatewayBase/v1/watch-sessions/${_session.id}/$action'))
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final updated = SessionInfo.fromJson(
+            jsonDecode(response.body) as Map<String, dynamic>);
+        if (!mounted) return;
+        setState(() => _session = updated);
+        return;
+      }
+      if (response.statusCode == 409) {
+        setState(() => _status = '本场已结束或已到期，不能再暂停或恢复。');
+        await _reloadSession();
+        return;
+      }
+      setState(() => _status = '暂时无法更新本场状态，请稍后再试。');
+    } catch (_) {
+      setState(() => _status = '暂时无法更新本场状态，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 只显示到分钟：用户需要知道"保留到何时"，不需要秒级精度。
+  String _clock(DateTime? time) {
+    if (time == null) return '';
+    final local = time.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$hh:$mm';
+  }
+
   Future<void> _endSession() async {
     if (_busy || _session.ended) return;
     setState(() {
@@ -864,12 +962,30 @@ class _RoomPageState extends State<RoomPage> {
                         const Text('本场模式：安静看球'),
                         const SizedBox(height: 4),
                         Text('控制版本：v${_session.controlVersion}'),
+                        if (!_session.ended && _session.retainedUntil != null) ...[
+                          const SizedBox(height: 4),
+                          Text('本场保留到 ${_clock(_session.retainedUntil)}'),
+                          const SizedBox(height: 2),
+                          Text(
+                            '长时间无互动或到达期限会结束，不会重放旧内容。',
+                            style: theme.textTheme.bodySmall
+                                ?.copyWith(color: const Color(0xFF626A73)),
+                          ),
+                        ],
                         if (widget.resumed) ...[
                           const SizedBox(height: 8),
                           Text(
                             '已恢复本场；不会重放之前的内容。',
                             style: theme.textTheme.bodyMedium
                                 ?.copyWith(color: const Color(0xFF16794B)),
+                          ),
+                        ],
+                        if (_session.paused) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            '已暂停本场；不会继续回应，恢复后也不会重放之前的内容。',
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(color: const Color(0xFF8A5A00)),
                           ),
                         ],
                         const SizedBox(height: 8),
@@ -894,6 +1010,16 @@ class _RoomPageState extends State<RoomPage> {
                               ? null
                               : (v) => _setLowMotion(v),
                         ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('共享显示'),
+                          subtitle: const Text(
+                              '投到大屏时只显示公开信息；偏好、提醒与共同记录不会返回'),
+                          value: _session.displayMode == 'shared',
+                          onChanged: _session.ended || _busy
+                              ? null
+                              : (v) => _setSharedDisplay(v),
+                        ),
                         // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
                         // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
                         Padding(
@@ -913,12 +1039,28 @@ class _RoomPageState extends State<RoomPage> {
                           ),
                         ),
                         const Divider(height: 32),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ProfilePage(
+                                sessionId: _session.id,
+                                baseUrl: kGatewayBase,
+                                banner: const EnvBanner(),
+                              ),
+                            ),
+                          ),
+                          child: const Text('资料与偏好'),
+                        ),
+                        const Divider(height: 32),
                         if (_deleted) ...[
                           Text('本场数据已删除', style: theme.textTheme.titleMedium),
                           const SizedBox(height: 8),
                           const Text('不会再被引用，也无法恢复。你可以返回列表重新选一场。'),
                         ] else if (_session.ended) ...[
-                          Text('本场已结束', style: theme.textTheme.titleMedium),
+                          Text(
+                            _session.expired ? '本场已到期结束' : '本场已结束',
+                            style: theme.textTheme.titleMedium,
+                          ),
                           const SizedBox(height: 8),
                           const Text('不会继续主动回应，也不会保存这场的内容。'),
                           const SizedBox(height: 16),
@@ -946,6 +1088,19 @@ class _RoomPageState extends State<RoomPage> {
                       if (_status != null) ...[
                         Text(_status!, textAlign: TextAlign.center),
                         const SizedBox(height: 12),
+                      ],
+                      if (!_session.ended) ...[
+                        SizedBox(
+                          height: 48,
+                          child: OutlinedButton(
+                            onPressed: _busy || _deleted
+                                ? null
+                                : () => _setPaused(!_session.paused),
+                            child: Text(
+                                _session.paused ? '继续本场' : '暂时离开（暂停本场）'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                       ],
                       SizedBox(
                         height: 48,

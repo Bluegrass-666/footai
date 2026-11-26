@@ -56,9 +56,11 @@ void main() {
 
     final switches =
         tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
-    expect(switches.length, 2, reason: '安静与低动态各一个开关，仅文字用只读行');
+    expect(switches.length, 3, reason: '安静、低动态、共享显示各一个开关');
     expect(switches[0].onChanged, isNotNull, reason: '安静应可切换');
     expect(switches[1].onChanged, isNotNull, reason: '低动态应可切换');
+    expect(switches[2].onChanged, isNotNull, reason: '共享显示应可切换');
+    expect(find.text('共享显示'), findsOneWidget);
 
     // 仅文字是只读事实说明，不提供可点击控件，避免"看起来能打开"
     expect(find.text('仅文字'), findsOneWidget);
@@ -131,5 +133,74 @@ void main() {
     expect(find.textContaining('随时可以结束本场'), findsOneWidget);
     expect(find.text('进入陪看'), findsOneWidget);
     expect(find.text('返回比赛列表'), findsOneWidget);
+  });
+
+  testWidgets('房间页：显示本场保留到何时', (tester) async {
+    final session = SessionInfo(
+      id: 's1',
+      state: 'active',
+      mode: 'quiet',
+      controlVersion: 1,
+      retainedUntil: DateTime(2026, 11, 26, 21, 30),
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    expect(find.text('本场保留到 21:30'), findsOneWidget);
+    expect(find.textContaining('长时间无互动'), findsOneWidget);
+  });
+
+  testWidgets('房间页：暂停态显示继续入口，结束仍可用', (tester) async {
+    const session =
+        SessionInfo(id: 's1', state: 'paused', mode: 'quiet', controlVersion: 2);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    expect(find.textContaining('已暂停本场'), findsOneWidget);
+    expect(find.text('继续本场'), findsOneWidget);
+
+    final endButton =
+        tester.widget<FilledButton>(find.widgetWithText(FilledButton, '结束本场'));
+    expect(endButton.onPressed, isNotNull, reason: '暂停不是结束，用户仍可结束本场');
+  });
+
+  testWidgets('房间页：到期结束时使用到期文案', (tester) async {
+    const session = SessionInfo(
+      id: 's1',
+      state: 'ended',
+      mode: 'quiet',
+      controlVersion: 2,
+      endedReason: 'expired',
+    );
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    expect(find.text('本场已到期结束'), findsOneWidget);
+    expect(find.text('本场已结束'), findsNothing);
+  });
+
+  testWidgets('房间页：共享显示开关反映当前环境', (tester) async {
+    const session = SessionInfo(
+      id: 's1',
+      state: 'active',
+      mode: 'quiet',
+      controlVersion: 3,
+      displayMode: 'shared',
+      visibilityProfile: 'shared',
+    );
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session),
+    ));
+
+    final switches =
+        tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
+    expect(switches.last.value, isTrue, reason: '共享显示开关应反映服务端状态');
   });
 }

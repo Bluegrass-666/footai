@@ -8,8 +8,11 @@
 
       1. packages/contracts/openapi/openapi.yaml
          · 声明 openapi: 3.x
-         · info.version 存在
+         · info.version = 1.1.0（D6 增量）
          · 三个健康端点路径齐全：/healthz、/readyz、/version
+         · 业务路径齐全：会话、观察、偏好、主体、删除
+         · 私人资料头 X-Watch-Session 与幂等键 Idempotency-Key 已登记
+         · 关键错误码与身份开关已登记
          · components 下存在 Error schema
 
       2. packages/contracts/events/events.md
@@ -17,7 +20,7 @@
          · 每个事件所在表格行至少四列（含义 / 用户后果 / 附带状态 / 失败行为）
 
       3. packages/contracts/domain/glossary.md
-         · 16 条契约术语齐全
+         · 22 条契约术语齐全（S2 首批 16 条 + D1 增补 6 条）
          · 每条必须出现在表格行中，且带"不是什么"一列
 
     只回答"关键状态与事件有没有位置、能不能被解释"，不回答 OpenAPI 是否合法。
@@ -75,6 +78,9 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.1\.0\s*$'
+    Add-Check -Name '契约版本 1.1.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.1.0'
+
     $paths = @('/healthz', '/readyz', '/version')
     $missingPaths = @()
     foreach ($p in $paths) {
@@ -85,6 +91,42 @@ if ($null -eq $openapi) {
 
     $hasError = $openapi -match '(?m)^\s+Error:\s*$'
     Add-Check -Name '统一错误结构 Error' -Ok $hasError -Detail 'components.schemas.Error'
+
+    $businessPaths = @(
+        '/v1/watch-sessions:',
+        '/v1/watch-sessions/{id}/observations:',
+        '/v1/watch-sessions/{id}/recovery/start:',
+        '/v1/preferences:',
+        '/v1/subjects/me:',
+        '/v1/subjects/me/recovery/codes:',
+        '/v1/privacy/deletions:'
+    )
+    $missingBusiness = @()
+    foreach ($p in $businessPaths) {
+        if ($openapi -notmatch [regex]::Escape($p)) { $missingBusiness += $p.TrimEnd(':') }
+    }
+    Add-Check -Name '业务路径已登记' -Ok ($missingBusiness.Count -eq 0) `
+        -Detail $(if ($missingBusiness.Count -eq 0) { ('{0} 组路径' -f $businessPaths.Count) } else { '缺: ' + ($missingBusiness -join ', ') })
+
+    $hasSessionHeader = $openapi -match 'X-Watch-Session'
+    Add-Check -Name '私人资料头 X-Watch-Session' -Ok $hasSessionHeader -Detail 'header parameter'
+    $hasIdemKey = $openapi -match 'Idempotency-Key'
+    Add-Check -Name '幂等键 Idempotency-Key' -Ok $hasIdemKey -Detail 'header parameter'
+
+    $requiredCodes = @(
+        'session_ended', 'identity_required', 'idempotency_conflict',
+        'unauthorized_scope', 'object_deleted', 'version_conflict',
+        'invalid_recovery_code', 'invalid_recovery_challenge'
+    )
+    $missingCodes = @()
+    foreach ($c in $requiredCodes) {
+        if ($openapi -notmatch [regex]::Escape($c)) { $missingCodes += $c }
+    }
+    Add-Check -Name '关键错误码已登记' -Ok ($missingCodes.Count -eq 0) `
+        -Detail $(if ($missingCodes.Count -eq 0) { ('{0}/{0}' -f $requiredCodes.Count) } else { '缺: ' + ($missingCodes -join ', ') })
+
+    $hasIdentityFlags = ($openapi -match 'feature_stable_identity') -and ($openapi -match 'feature_identity_recovery')
+    Add-Check -Name '身份开关已登记' -Ok $hasIdentityFlags -Detail 'features.feature_stable_identity / feature_identity_recovery'
 }
 
 # ---------------------------------------------------------------------------
@@ -145,7 +187,8 @@ if ($null -eq $events) {
 $glossaryRel = 'packages/contracts/domain/glossary.md'
 $requiredTerms = @(
     '比赛', '比赛事实', '用户观察', '待确认', '已确认', '更正', '本场会话', '用户偏好',
-    '关系许可', '共同记录', '风险事件', '运营配置', '删除', '撤回屏障', '降级', '安静'
+    '关系许可', '共同记录', '风险事件', '运营配置', '删除', '撤回屏障', '降级', '安静',
+    '身份主体', '访客主体', '观看会话', '设备环境', '授权', '删除请求'
 )
 
 $glossary = Read-ContractFile $glossaryRel
@@ -176,8 +219,8 @@ if ($null -eq $glossary) {
         }
     }
 
-    Add-Check -Name '16 条契约术语齐全' -Ok ($missingTerms.Count -eq 0) `
-        -Detail $(if ($missingTerms.Count -eq 0) { '16/16' } else { '缺: ' + ($missingTerms -join ', ') })
+    Add-Check -Name '22 条契约术语齐全' -Ok ($missingTerms.Count -eq 0) `
+        -Detail $(if ($missingTerms.Count -eq 0) { '22/22' } else { '缺: ' + ($missingTerms -join ', ') })
 
     Add-Check -Name '每条术语含"不是什么"' -Ok ($noBoundary.Count -eq 0) `
         -Detail $(if ($noBoundary.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($noBoundary -join ', ') })

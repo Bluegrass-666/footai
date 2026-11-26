@@ -6,7 +6,7 @@
 .DESCRIPTION
     阻断项（发现即失败）：
       1. 配置文件中 FEATURE_* 不是 false
-      2. 六个高风险开关未在 .env.example 显式登记
+      2. 八个高风险开关未在 .env.example 显式登记
       3. 任何文本文件出现常见真实密钥前缀
       4. 配置文件中出现指向非本机、非保留域名的服务地址（文档与决策记录不在此列）
       5. .env.local 被 git 跟踪
@@ -117,7 +117,9 @@ $requiredFeatures = @(
     'FEATURE_VOICE_TRANSCRIPT_RETENTION',
     'FEATURE_PROACTIVE_COMPANION',
     'FEATURE_LIVE2D_HIGH_INTENSITY',
-    'FEATURE_RESEARCH_RECRUITMENT'
+    'FEATURE_RESEARCH_RECRUITMENT',
+    'FEATURE_STABLE_IDENTITY',
+    'FEATURE_IDENTITY_RECOVERY'
 )
 
 $configFiles = @($textFiles | Where-Object {
@@ -273,7 +275,7 @@ Write-Host ('扫描文件: {0} 个（其中配置文件 {1} 个）' -f $textFile
 Write-Host ''
 
 $checks = @(
-    'FEATURE_* 默认关闭且六项齐全',
+    'FEATURE_* 默认关闭且八项齐全',
     '无真实密钥前缀',
     '无外部服务地址',
     '.env.local 未入库',

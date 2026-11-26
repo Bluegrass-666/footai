@@ -1,9 +1,14 @@
 // gateway —— 会话、权限与外部入口。
 //
-// S3 垂直切片只实现「进入本场」与「结束本场」两个动作：
-//   POST /v1/watch-sessions            建立访客本场会话
-//   POST /v1/watch-sessions/{id}/end   结束会话（幂等，不可逆）
-//   GET  /v1/watch-sessions/{id}       读取会话状态
+// S3 切片实现「进入本场」「结束本场」与「本场控制」；
+// D2 增补会话到期、暂停/恢复与设备环境：
+//   POST  /v1/watch-sessions              建立访客本场会话（含到期时间）
+//   GET   /v1/watch-sessions/{id}         读取会话；到期会话先结算为 ended/expired
+//   PATCH /v1/watch-sessions/{id}/controls 更新安静/仅文字/低动态
+//   POST  /v1/watch-sessions/{id}/pause   暂停本场（幂等）
+//   POST  /v1/watch-sessions/{id}/resume  恢复本场（幂等）
+//   PATCH /v1/watch-sessions/{id}/environment 设备环境（个人/共享显示）
+//   POST  /v1/watch-sessions/{id}/end     结束会话（幂等，不可逆）
 //
 // 仍不做：权限分级、稳定身份、跨设备同步、事实写入。
 package main
@@ -31,6 +36,10 @@ import (
 // 首轮只允许「安静看球」（21 号 §7.2）。
 var allowedModes = map[string]bool{"quiet": true}
 
+// 设备环境取值（D2）：显示方式与可见性档位分离，但共享可见只在共享显示下成立。
+var allowedDisplayModes = map[string]bool{"personal": true, "shared": true}
+var allowedVisibility = map[string]bool{"private": true, "shared": true}
+
 func main() {
 	cfg, err := config.Load("gateway")
 	if err != nil {
@@ -42,7 +51,7 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	st, err := store.Open(ctx, cfg.PostgresDSN)
+	st, err := store.Open(ctx, cfg.PostgresDSN, store.DefaultConfig())
 	if err != nil {
 		logger.Error("数据库连接池创建失败", "err", err.Error())
 		os.Exit(1)
@@ -65,8 +74,22 @@ func main() {
 
 	mux.HandleFunc("POST /v1/watch-sessions", handleCreateSession(st, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/end", handleEndSession(st, logger))
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/pause", handleSetPaused(st, true, logger))
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/resume", handleSetPaused(st, false, logger))
 	mux.HandleFunc("PATCH /v1/watch-sessions/{id}/controls", handleUpdateControls(st, logger))
+	mux.HandleFunc("PATCH /v1/watch-sessions/{id}/environment", handleUpdateEnvironment(st, logger))
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/observations", handleCreateObservation(st, logger))
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/observations", handleListObservations(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
+
+	// D3：身份与资料入口默认关闭；关闭时整组路由不注册，访问结果为 404。
+	if cfg.Features["feature_stable_identity"] {
+		registerProfileRoutes(mux, st, logger)
+	}
+	// D6：恢复需要身份与恢复两个开关同时打开。
+	if cfg.Features["feature_stable_identity"] && cfg.Features["feature_identity_recovery"] {
+		registerRecoveryRoutes(mux, st, logger)
+	}
 
 	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
 	srv := httpserver.New(cfg.Addr, chain)
@@ -149,6 +172,86 @@ func writeSessionError(w http.ResponseWriter, r *http.Request, err error) bool {
 	return false
 }
 
+// handleSetPaused 暂停或恢复本场。重复调用幂等，不产生副作用。
+func handleSetPaused(st *store.Store, paused bool, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess, err := st.SetPaused(r.Context(), r.PathValue("id"), paused)
+		if err != nil {
+			switch {
+			case errors.Is(err, store.ErrSessionDeleted):
+				httpx.WriteError(w, r, http.StatusGone, "session_deleted",
+					"本场数据已删除，不会再被引用")
+			case errors.Is(err, store.ErrSessionNotFound):
+				httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
+			case errors.Is(err, store.ErrSessionEnded):
+				httpx.WriteError(w, r, http.StatusConflict, "session_ended",
+					"本场已结束或已到期，不能再暂停或恢复")
+			default:
+				logger.Error("暂停/恢复会话失败", "err", err.Error())
+				httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable",
+					"暂时无法更新本场状态，请稍后再试")
+			}
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, sess)
+	}
+}
+
+type environmentRequest struct {
+	DisplayMode       *string `json:"display_mode"`
+	VisibilityProfile *string `json:"visibility_profile"`
+}
+
+// handleUpdateEnvironment 更新设备环境（个人/共享显示）。
+// 设备环境是会话属性，不改变身份，也不因此获得任何私人资料。
+func handleUpdateEnvironment(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req environmentRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
+			return
+		}
+		if req.DisplayMode == nil && req.VisibilityProfile == nil {
+			httpx.WriteError(w, r, http.StatusBadRequest, "no_change", "没有需要更新的设备环境")
+			return
+		}
+		if req.DisplayMode != nil && !allowedDisplayModes[*req.DisplayMode] {
+			httpx.WriteError(w, r, http.StatusBadRequest, "bad_environment", "显示方式只能是 personal 或 shared")
+			return
+		}
+		if req.VisibilityProfile != nil && !allowedVisibility[*req.VisibilityProfile] {
+			httpx.WriteError(w, r, http.StatusBadRequest, "bad_environment", "可见性只能是 private 或 shared")
+			return
+		}
+
+		sess, err := st.UpdateEnvironment(r.Context(), r.PathValue("id"), store.EnvironmentUpdate{
+			DisplayMode:       req.DisplayMode,
+			VisibilityProfile: req.VisibilityProfile,
+		})
+		if err != nil {
+			switch {
+			case errors.Is(err, store.ErrSessionDeleted):
+				httpx.WriteError(w, r, http.StatusGone, "session_deleted",
+					"本场数据已删除，不会再被引用")
+			case errors.Is(err, store.ErrSessionNotFound):
+				httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
+			case errors.Is(err, store.ErrSessionEnded):
+				httpx.WriteError(w, r, http.StatusConflict, "session_ended",
+					"本场已结束或已到期，不能更改显示方式")
+			case errors.Is(err, store.ErrInvalidEnvironment):
+				httpx.WriteError(w, r, http.StatusBadRequest, "invalid_environment",
+					"共享可见只在共享显示下成立；切回个人显示时请同时改回私人可见")
+			default:
+				logger.Error("更新设备环境失败", "err", err.Error())
+				httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable",
+					"暂时无法更新显示方式，请稍后再试")
+			}
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, sess)
+	}
+}
+
 type controlsRequest struct {
 	Quiet           *bool `json:"quiet"`
 	TextOnly        *bool `json:"text_only"`
@@ -216,6 +319,41 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 				"暂时无法读取本场状态")
 			return
 		}
+		// D6：共享显示只返回公开与低敏感字段；私人字段不出现在响应里。
+		if sess.DisplayMode == "shared" || sess.VisibilityProfile == "shared" {
+			httpx.WriteJSON(w, http.StatusOK, sharedSessionView{
+				SessionID:         sess.ID,
+				MatchID:           sess.MatchID,
+				State:             sess.State,
+				Mode:              sess.Mode,
+				Quiet:             sess.Quiet,
+				TextOnly:          sess.TextOnly,
+				LowMotion:         sess.LowMotion,
+				ControlVersion:    sess.ControlVersion,
+				ExpiresAt:         sess.ExpiresAt,
+				RetainedUntil:     sess.RetainedUntil,
+				DisplayMode:       sess.DisplayMode,
+				VisibilityProfile: sess.VisibilityProfile,
+			})
+			return
+		}
 		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
+}
+
+// sharedSessionView 是共享显示下的白名单投影。
+// 不包含 subject_kind、last_seen_at、开始/结束时间与任何主体信息。
+type sharedSessionView struct {
+	SessionID         string    `json:"session_id"`
+	MatchID           string    `json:"match_id"`
+	State             string    `json:"state"`
+	Mode              string    `json:"mode"`
+	Quiet             bool      `json:"quiet"`
+	TextOnly          bool      `json:"text_only"`
+	LowMotion         bool      `json:"low_motion"`
+	ControlVersion    int       `json:"control_version"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	RetainedUntil     time.Time `json:"retained_until"`
+	DisplayMode       string    `json:"display_mode"`
+	VisibilityProfile string    `json:"visibility_profile"`
 }

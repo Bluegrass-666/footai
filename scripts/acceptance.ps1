@@ -1,0 +1,396 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    D1–D7 阶段门禁汇总：执行检查、汇总结果、生成验收报告。
+
+.DESCRIPTION
+    对应 45 号施工设计 §9：
+
+      · 每个阶段先跑契约与红线两项基线检查；
+      · D1 额外检查三处词汇一致、无新增迁移、决策记录存在；
+      · D2–D6 运行该阶段的场景脚本；脚本缺失判定为“阶段未实现”，不是跳过；
+      · D7 复跑全部场景脚本与评估回归。
+
+    报告写入 docs/acceptance/<阶段>-<YYYYMMDD>.md，含执行命令、原始输出摘要与
+    **未验证项**。脚本只读：不修改业务文件、不联网、不打印密钥。
+
+.PARAMETER Stage
+    D1..D7。
+
+.PARAMETER ProductDocsRoot
+    可选。产品文档 docs 目录（含 8.附录）。也可用环境变量 FOOTBALL_PRODUCT_DOCS。
+    未提供时，三处词汇一致性检查判定为“未配置”，阶段不放行。
+
+.PARAMETER ReportPath
+    可选。默认 docs/acceptance/<阶段>-<YYYYMMDD>.md。
+
+.NOTES
+    退出码：0 = 全部通过；1 = 存在失败/未实现/未配置；2 = 工作区不完整。
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7')]
+    [string]$Stage,
+
+    [string]$ProductDocsRoot,
+
+    [string]$ReportPath
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'packages\contracts') -PathType Container)) {
+    Write-Host '[FAIL] 工作区不完整：缺少 packages/contracts' -ForegroundColor Red
+    exit 2
+}
+
+if ([string]::IsNullOrWhiteSpace($ProductDocsRoot)) {
+    $ProductDocsRoot = $env:FOOTBALL_PRODUCT_DOCS
+}
+
+$results = New-Object System.Collections.ArrayList
+$outputs = New-Object System.Collections.ArrayList
+
+function Add-Result {
+    param(
+        [string]$Name,
+        [string]$Status,
+        [string]$Detail,
+        [string]$Command
+    )
+    [void]$results.Add([pscustomobject]@{
+        Name    = $Name
+        Status  = $Status
+        Detail  = $Detail
+        Command = $Command
+    })
+}
+
+function Invoke-ChildScript {
+    param([string]$RelativePath)
+    $full = Join-Path $repoRoot ($RelativePath -replace '/', '\')
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+        return [pscustomobject]@{ Missing = $true; Ok = $false; Code = -1; Output = '' }
+    }
+    $output = & pwsh -NoProfile -File $full 2>&1
+    $code = $LASTEXITCODE
+    return [pscustomobject]@{
+        Missing = $false
+        Ok      = ($code -eq 0)
+        Code    = $code
+        Output  = (($output | Out-String).Trim())
+    }
+}
+
+function Get-TableTermNames {
+    param([string]$Path)
+    $set = @{}
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    foreach ($line in [System.IO.File]::ReadAllLines($Path, (New-Object System.Text.UTF8Encoding($false)))) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed.StartsWith('|')) { continue }
+        $cells = @($trimmed.Trim('|') -split '\|')
+        if ($cells.Count -lt 2) { continue }
+        $name = $cells[0].Trim().Trim('`')
+        if ([string]::IsNullOrWhiteSpace($name)) { continue }
+        if ($name -match '^-+$') { continue }
+        if ($name -eq '术语' -or $name -eq '中文') { continue }
+        $set[$name] = $true
+    }
+    return $set
+}
+
+function Get-AppendixTermNames {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $text = [System.IO.File]::ReadAllText($Path, (New-Object System.Text.UTF8Encoding($false)))
+    $set = @{}
+    foreach ($m in [regex]::Matches($text, '(?m)^\*\*术语：(.+?)\*\*\s*$')) {
+        $set[$m.Groups[1].Value.Trim()] = $true
+    }
+    return $set
+}
+
+function Test-VocabularyConsistency {
+    $terms = @('身份主体', '访客主体', '观看会话', '设备环境', '授权', '删除请求', '共同记录')
+    $mirrors = @(
+        [pscustomobject]@{ Label = 'CONTEXT.md'; Path = (Join-Path $repoRoot 'CONTEXT.md'); Mode = 'table' },
+        [pscustomobject]@{ Label = 'packages/contracts/domain/glossary.md'; Path = (Join-Path $repoRoot 'packages\contracts\domain\glossary.md'); Mode = 'table' }
+    )
+
+    if ([string]::IsNullOrWhiteSpace($ProductDocsRoot)) {
+        return [pscustomobject]@{
+            Status = 'NOT_CONFIGURED'
+            Detail = '未设置 -ProductDocsRoot 或 FOOTBALL_PRODUCT_DOCS，无法核对附录A'
+        }
+    }
+
+    $appendix = Join-Path $ProductDocsRoot '8.附录\附录A-领域术语与统一语言.md'
+    if (-not (Test-Path -LiteralPath $appendix -PathType Leaf)) {
+        return [pscustomobject]@{
+            Status = 'NOT_CONFIGURED'
+            Detail = '附录A 不存在于给定的产品文档根（期望 8.附录/附录A-领域术语与统一语言.md）'
+        }
+    }
+    $mirrors += [pscustomobject]@{ Label = '附录A-领域术语与统一语言.md'; Path = $appendix; Mode = 'appendix' }
+
+    $problems = @()
+    foreach ($mirror in $mirrors) {
+        $names = $null
+        if ($mirror.Mode -eq 'appendix') {
+            $names = Get-AppendixTermNames -Path $mirror.Path
+        } else {
+            $names = Get-TableTermNames -Path $mirror.Path
+        }
+        if ($null -eq $names) {
+            $problems += ('{0}: 文件缺失' -f $mirror.Label)
+            continue
+        }
+        foreach ($t in $terms) {
+            if (-not $names.ContainsKey($t)) {
+                $problems += ('{0}: 缺「{1}」' -f $mirror.Label, $t)
+            }
+        }
+    }
+
+    if ($problems.Count -eq 0) {
+        return [pscustomobject]@{ Status = 'PASS'; Detail = ('三处齐全：{0} 条词 × 3 份' -f $terms.Count) }
+    }
+    return [pscustomobject]@{ Status = 'FAIL'; Detail = ($problems -join '；') }
+}
+
+function Test-NoNewMigrations {
+    $migDir = Join-Path $repoRoot 'infrastructure\database\migrations'
+    if (-not (Test-Path -LiteralPath $migDir -PathType Container)) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = '迁移目录不存在' }
+    }
+    $files = @(Get-ChildItem -LiteralPath $migDir -Filter '*.sql' -File)
+    $over = @()
+    foreach ($f in $files) {
+        if ($f.Name -match '^(\d{4})') {
+            if ([int]$Matches[1] -gt 5) { $over += $f.Name }
+        }
+    }
+    if ($over.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('D1 不得新增迁移；超出 0005：' + ($over -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = ('迁移 {0} 个，最大 0005（D1 时点断言）' -f $files.Count) }
+}
+
+function Test-DecFiles {
+    $required = @(
+        'research\decisions\DEC-0003-identity-subjects.md',
+        'research\decisions\DEC-0004-domain-boundaries.md'
+    )
+    $missing = @()
+    foreach ($rel in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += (Split-Path -Leaf $rel)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺决策记录：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = 'DEC-0003 / DEC-0004 存在' }
+}
+
+function Test-Handovers {
+    $missing = @()
+    foreach ($d in 1..6) {
+        $rel = ('docs\handover\D{0}.md' -f $d)
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += ('D{0}.md' -f $d)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺交接记录：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = 'D1–D6 交接齐全' }
+}
+
+# ---------------------------------------------------------------------------
+# 阶段检查清单
+# ---------------------------------------------------------------------------
+$scenarioMap = @{
+    'D2' = @('scripts/scenario-guest-session.ps1')
+    'D3' = @('scripts/scenario-preference-save.ps1', 'scripts/scenario-deletion.ps1')
+    'D4' = @('scripts/scenario-observation-isolation.ps1', 'scripts/scenario-fact-correction.ps1')
+    'D5' = @('scripts/scenario-idempotency.ps1')
+    'D6' = @('scripts/scenario-shared-display.ps1', 'scripts/scenario-recovery.ps1', 'scripts/scenario-cross-device-delete.ps1')
+    'D7' = @(
+        'scripts/scenario-guest-session.ps1',
+        'scripts/scenario-preference-save.ps1',
+        'scripts/scenario-deletion.ps1',
+        'scripts/scenario-observation-isolation.ps1',
+        'scripts/scenario-fact-correction.ps1',
+        'scripts/scenario-idempotency.ps1',
+        'scripts/scenario-shared-display.ps1',
+        'scripts/scenario-recovery.ps1',
+        'scripts/scenario-cross-device-delete.ps1',
+        'scripts/run-evals.ps1'
+    )
+}
+
+$checks = New-Object System.Collections.ArrayList
+[void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = '契约术语、事件与 OpenAPI'; Path = 'scripts/check-contracts.ps1' })
+[void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = '红线默认与占位值'; Path = 'scripts/check-defaults.ps1' })
+[void]$checks.Add([pscustomobject]@{ Kind = 'vocab'; Name = '三处词汇一致（D1 七条）'; Path = '' })
+
+if ($Stage -eq 'D1') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'migrations'; Name = 'D1 无新增迁移'; Path = '' })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
+}
+
+if ($Stage -eq 'D7') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'handovers'; Name = 'D1–D6 交接记录齐全'; Path = '' })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
+}
+
+if ($scenarioMap.ContainsKey($Stage)) {
+    foreach ($s in $scenarioMap[$Stage]) {
+        [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = ('场景：' + (Split-Path -Leaf $s)); Path = $s })
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 执行
+# ---------------------------------------------------------------------------
+Write-Host ''
+Write-Host ('阶段门禁：{0}' -f $Stage) -ForegroundColor Cyan
+Write-Host ('工作区：{0}' -f (Split-Path -Leaf $repoRoot)) -ForegroundColor DarkGray
+Write-Host ''
+
+foreach ($c in $checks) {
+    switch ($c.Kind) {
+        'script' {
+            $command = ('pwsh ' + $c.Path)
+            $r = Invoke-ChildScript -RelativePath $c.Path
+            if ($r.Missing) {
+                Add-Result -Name $c.Name -Status 'NOT_IMPLEMENTED' -Detail ('脚本不存在：{0}' -f $c.Path) -Command $command
+            } elseif ($r.Ok) {
+                Add-Result -Name $c.Name -Status 'PASS' -Detail ('退出码 0') -Command $command
+            } else {
+                Add-Result -Name $c.Name -Status 'FAIL' -Detail ('退出码 {0}' -f $r.Code) -Command $command
+            }
+            if (-not [string]::IsNullOrWhiteSpace($r.Output)) {
+                [void]$outputs.Add([pscustomobject]@{ Name = $c.Name; Text = $r.Output })
+            }
+        }
+        'vocab' {
+            $r = Test-VocabularyConsistency
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'migrations' {
+            $r = Test-NoNewMigrations
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'dec' {
+            $r = Test-DecFiles
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'handovers' {
+            $r = Test-Handovers
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+    }
+}
+
+$failed = @($results | Where-Object { $_.Status -eq 'FAIL' })
+$notImplemented = @($results | Where-Object { $_.Status -eq 'NOT_IMPLEMENTED' })
+$notConfigured = @($results | Where-Object { $_.Status -eq 'NOT_CONFIGURED' })
+$passed = @($results | Where-Object { $_.Status -eq 'PASS' })
+
+$statusLabel = @{
+    'PASS'            = '通过'
+    'FAIL'            = '失败'
+    'NOT_IMPLEMENTED' = '未实现'
+    'NOT_CONFIGURED'  = '未配置'
+}
+
+foreach ($r in $results) {
+    $color = 'Green'
+    if ($r.Status -ne 'PASS') { $color = 'Red' }
+    Write-Host ('[{0}] {1}  {2}' -f $statusLabel[$r.Status], $r.Name, $r.Detail) -ForegroundColor $color
+}
+
+$blocked = ($failed.Count + $notImplemented.Count + $notConfigured.Count) -gt 0
+$conclusion = if ($blocked) { '阻断' } elseif ($passed.Count -eq $results.Count) { '通过' } else { '部分通过' }
+
+Write-Host ''
+Write-Host ('结果：通过 {0} / 失败 {1} / 未实现 {2} / 未配置 {3} → {4}' -f `
+    $passed.Count, $failed.Count, $notImplemented.Count, $notConfigured.Count, $conclusion) -ForegroundColor Cyan
+
+# ---------------------------------------------------------------------------
+# 报告
+# ---------------------------------------------------------------------------
+if ([string]::IsNullOrWhiteSpace($ReportPath)) {
+    $ReportPath = 'docs/acceptance/{0}-{1}.md' -f $Stage, (Get-Date -Format 'yyyyMMdd')
+}
+$reportFull = $ReportPath
+if (-not [System.IO.Path]::IsPathRooted($reportFull)) {
+    $reportFull = Join-Path $repoRoot ($reportFull -replace '/', '\')
+}
+$reportDir = Split-Path -Parent $reportFull
+if (-not (Test-Path -LiteralPath $reportDir -PathType Container)) {
+    New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+}
+
+$sb = New-Object System.Text.StringBuilder
+[void]$sb.AppendLine(('# 阶段验收报告：{0}' -f $Stage))
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine(('- 生成时间：{0}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')))
+[void]$sb.AppendLine(('- 阶段：{0}' -f $Stage))
+[void]$sb.AppendLine(('- 工作区：{0}' -f (Split-Path -Leaf $repoRoot)))
+[void]$sb.AppendLine(('- 结果：通过 {0} / 失败 {1} / 未实现 {2} / 未配置 {3}' -f $passed.Count, $failed.Count, $notImplemented.Count, $notConfigured.Count))
+[void]$sb.AppendLine(('- 结论：**{0}**' -f $conclusion))
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('## 检查结果')
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('| 检查 | 结果 | 说明 |')
+[void]$sb.AppendLine('| --- | --- | --- |')
+foreach ($r in $results) {
+    [void]$sb.AppendLine(('| {0} | {1} | {2} |' -f $r.Name, $statusLabel[$r.Status], $r.Detail.Replace('|', '\|')))
+}
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('## 执行命令')
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('| 检查 | 命令 |')
+[void]$sb.AppendLine('| --- | --- |')
+foreach ($r in $results) {
+    [void]$sb.AppendLine(('| {0} | `{1}` |' -f $r.Name, $r.Command))
+}
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('## 原始输出摘要')
+[void]$sb.AppendLine('')
+if ($outputs.Count -eq 0) {
+    [void]$sb.AppendLine('（本阶段无子脚本输出）')
+} else {
+    foreach ($o in $outputs) {
+        [void]$sb.AppendLine(('### {0}' -f $o.Name))
+        [void]$sb.AppendLine('')
+        [void]$sb.AppendLine('```text')
+        [void]$sb.AppendLine($o.Text)
+        [void]$sb.AppendLine('```')
+        [void]$sb.AppendLine('')
+    }
+}
+[void]$sb.AppendLine('## 未验证项')
+[void]$sb.AppendLine('')
+$unverified = @($results | Where-Object { $_.Status -ne 'PASS' })
+if ($unverified.Count -eq 0) {
+    [void]$sb.AppendLine('无。')
+} else {
+    foreach ($r in $unverified) {
+        [void]$sb.AppendLine(('- [{0}] {1}：{2}' -f $statusLabel[$r.Status], $r.Name, $r.Detail))
+    }
+}
+[void]$sb.AppendLine('')
+[void]$sb.AppendLine('> 报告只证明所列检查在执行时点成立；不证明用户价值、生产可靠性或未列出的语境。')
+
+[System.IO.File]::WriteAllText($reportFull, $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+Write-Host ('报告已写入：{0}' -f ($reportFull.Substring($repoRoot.Length + 1))) -ForegroundColor DarkGray
+
+if ($blocked) { exit 1 }
+exit 0
