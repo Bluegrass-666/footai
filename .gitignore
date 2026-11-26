@@ -24,6 +24,9 @@ build/
 tmp/
 temp/
 
+# 代码图谱生成物（可重跑，不入库）
+graphify-out/
+
 # 编辑器与系统
 .idea/
 .vscode/
