@@ -278,3 +278,64 @@ func TestOpenUsesControlVersionFromGateway(t *testing.T) {
 
 // 保证未使用变量被引用，避免误删接口方法。
 var _ = errors.Is
+
+func TestBrokerKeepsLastEvent(t *testing.T) {
+	b := newBroker()
+	b.publish("ct-1", EventReplyPlanned, map[string]any{"turn_id": "ct-1"})
+	b.publish("ct-1", EventReplyReady, map[string]any{"turn_id": "ct-1", "text": "这条信息还在核对。"})
+
+	ev, ok := b.lastEvent("ct-1")
+	if !ok {
+		t.Fatal("订阅前的最后一条事件应被保留")
+	}
+	if ev.name != EventReplyReady {
+		t.Fatalf("应保留最后一条 reply.ready，得到 %s", ev.name)
+	}
+	if _, ok := b.lastEvent("ct-missing"); ok {
+		t.Fatal("没有发布过的回合不应有保留事件")
+	}
+}
+
+// 固定文案类回合在订阅建立前就已呈现；迟到订阅必须拿到正文，而不是被说成已取消。
+func TestEventsReplaysRetainedReplyForPresentedTurn(t *testing.T) {
+	fs := newFakeStore()
+	fs.turns["ct-late"] = &store.Turn{
+		TurnID: "ct-late", SessionID: "s-1", State: string(turn.StatePresented),
+		PresentationPolicy: "text_only", OpenedAt: time.Now(),
+	}
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	s.broker.publish("ct-late", EventReplyReady, map[string]any{
+		"turn_id": "ct-late", "state": "presented", "class": "fact_pending",
+		"text": "这条信息还在核对，我先不把它当作结论。",
+	})
+
+	rec := do(s, "GET", "/v1/companion-turns/ct-late/events", "", nil)
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: "+EventReplyReady) {
+		t.Fatalf("迟到订阅应补发 reply.ready，得到: %s", body)
+	}
+	if strings.Contains(body, EventReplyCancelled) {
+		t.Fatalf("已呈现的回合不得被说成已取消: %s", body)
+	}
+	if !strings.Contains(body, "这条信息还在核对") {
+		t.Fatalf("补发事件应带正文: %s", body)
+	}
+}
+
+func TestEventsTerminalWithoutRetentionUsesRealState(t *testing.T) {
+	fs := newFakeStore()
+	fs.turns["ct-gone"] = &store.Turn{
+		TurnID: "ct-gone", SessionID: "s-1", State: string(turn.StateCancelled),
+		PresentationPolicy: "text_only", OpenedAt: time.Now(),
+	}
+	s := testServer(t, fs, activeSession, http.StatusOK)
+
+	rec := do(s, "GET", "/v1/companion-turns/ct-gone/events", "", nil)
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: "+EventReplyCancelled) {
+		t.Fatalf("取消终态应发 reply.cancelled，得到: %s", body)
+	}
+	if strings.Contains(body, EventReplyReady) {
+		t.Fatalf("已取消的回合不得发 reply.ready: %s", body)
+	}
+}

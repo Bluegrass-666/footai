@@ -235,13 +235,28 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	if turn.IsTerminal(turn.State(t.State)) {
-		writeEvent(w, flusher, EventReplyCancelled, map[string]any{"turn_id": turnID, "state": t.State})
-		return
-	}
-
 	ch, cancel := s.broker.subscribe(turnID)
 	defer cancel()
+
+	// 订阅建立后先看保留事件：回合可能在建立到订阅之间就已呈现。
+	if ev, ok := s.broker.lastEvent(turnID); ok {
+		writeEvent(w, flusher, ev.name, ev.data)
+		if ev.name == EventReplyReady || ev.name == EventReplyCancelled {
+			return
+		}
+	}
+
+	if turn.IsTerminal(turn.State(t.State)) {
+		// 终态却还没有保留事件：发布可能正在路上，给一个很短的窗口，
+		// 超时再按真实终态回一条，绝不把 presented 说成 cancelled。
+		select {
+		case ev := <-ch:
+			writeEvent(w, flusher, ev.name, ev.data)
+		case <-time.After(100 * time.Millisecond):
+			writeEvent(w, flusher, terminalEventName(t.State), map[string]any{"turn_id": turnID, "state": t.State})
+		}
+		return
+	}
 
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
@@ -265,6 +280,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// terminalEventName 把终态映射成对应事件；presented/rejected/degraded 都是"有话说"。
+func terminalEventName(state string) string {
+	if state == string(turn.StateCancelled) {
+		return EventReplyCancelled
+	}
+	return EventReplyReady
+}
+
 func writeEvent(w http.ResponseWriter, f http.Flusher, name string, data any) {
 	payload, err := json.Marshal(data)
 	if err != nil {
@@ -281,9 +304,15 @@ func digest(text string) (int, string) {
 }
 
 // broker 是进程内的事件分发。第一版不需要跨进程可靠投递（属 55 号）。
+// retainedTTL 是 broker 为每个回合保留最后一条事件的时长。
+// 客户端在回合建立后才订阅 SSE，固定文案类回合可能在订阅前就已呈现；
+// 让迟到订阅拿到当条事件，而不是被迫猜一个终态。
+const retainedTTL = 60 * time.Second
+
 type broker struct {
 	mu   sync.Mutex
 	subs map[string]map[chan event]struct{}
+	last map[string]retained
 }
 
 type event struct {
@@ -291,7 +320,28 @@ type event struct {
 	data any
 }
 
-func newBroker() *broker { return &broker{subs: map[string]map[chan event]struct{}{}} }
+type retained struct {
+	ev event
+	at time.Time
+}
+
+func newBroker() *broker {
+	return &broker{
+		subs: map[string]map[chan event]struct{}{},
+		last: map[string]retained{},
+	}
+}
+
+// lastEvent 返回回合最近一条事件（未过期时）。
+func (b *broker) lastEvent(turnID string) (event, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r, ok := b.last[turnID]
+	if !ok || time.Since(r.at) > retainedTTL {
+		return event{}, false
+	}
+	return r.ev, true
+}
 
 func (b *broker) subscribe(turnID string) (<-chan event, func()) {
 	ch := make(chan event, 8)
@@ -317,6 +367,14 @@ func (b *broker) subscribe(turnID string) (<-chan event, func()) {
 func (b *broker) publish(turnID, name string, data any) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	ev := event{name: name, data: data}
+	b.last[turnID] = retained{ev: ev, at: time.Now()}
+	// 过期条目只在发布时顺手清理：回合量小，不值得为它单开清扫协程。
+	for id, r := range b.last {
+		if time.Since(r.at) > retainedTTL {
+			delete(b.last, id)
+		}
+	}
 	for ch := range b.subs[turnID] {
 		select {
 		case ch <- event{name: name, data: data}:
