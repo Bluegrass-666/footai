@@ -1,0 +1,176 @@
+// 文字提问面板的边界测试：不连网，用假客户端驱动等待、回复与错误。
+//
+// 对应需求：
+//   · 空输入不发请求，只提示先写一句
+//   · 等待显示"正在整理"，reply.ready 后显示服务端正文
+//   · 本场已结束时按 code 显示固定说明
+//   · 本场结束后整块面板不可用
+import 'dart:async';
+
+import 'package:companion_client/ask/ask_api.dart';
+import 'package:companion_client/ask/ask_panel.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// 可注入的假客户端。事件流由测试手动推送。
+class _FakeAskApi implements AskApi {
+  final StreamController<AskEvent> _events =
+      StreamController<AskEvent>.broadcast();
+
+  int openCalls = 0;
+  int cancelCalls = 0;
+  Object? openError;
+  final List<String?> sourceVoiceTurnIds = <String?>[];
+
+  void close() => _events.close();
+
+  void emit(String name, Map<String, dynamic> data) {
+    _events.add(AskEvent(name, data));
+  }
+
+  @override
+  Future<CompanionTurn> openTurn({
+    required String sessionId,
+    required String text,
+    String? sourceVoiceTurnId,
+  }) async {
+    openCalls += 1;
+    sourceVoiceTurnIds.add(sourceVoiceTurnId);
+    final error = openError;
+    if (error != null) throw error;
+    return const CompanionTurn(turnId: 'ct_test', state: 'received');
+  }
+
+  @override
+  Future<void> cancel(String turnId) async {
+    cancelCalls += 1;
+  }
+
+  @override
+  Future<CompanionTurn> fetch(String turnId) async {
+    return const CompanionTurn(turnId: 'ct_test', state: 'presented');
+  }
+
+  @override
+  Stream<AskEvent> events(String turnId) => _events.stream;
+}
+
+Widget _wrap(Widget child) {
+  return MaterialApp(
+    home: Scaffold(body: SingleChildScrollView(child: child)),
+  );
+}
+
+AskPanel _panel(_FakeAskApi api, {Key? key, bool sessionEnded = false}) {
+  return AskPanel(
+    key: key,
+    sessionId: 'ws_test',
+    baseUrl: 'http://127.0.0.1:1',
+    api: api,
+    sessionEnded: sessionEnded,
+  );
+}
+
+void main() {
+  testWidgets('空输入不发请求，提示先写一句', (tester) async {
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api)));
+
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+
+    expect(find.text('先写一句再发。'), findsOneWidget);
+    expect(api.openCalls, 0, reason: '没有文字就不该建立回合');
+  });
+
+  testWidgets('等待时显示正在整理，reply.ready 后显示正文', (tester) async {
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api)));
+
+    await tester.enterText(find.byType(TextField), '刚才那个球越位了吗');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('正在整理'), findsOneWidget);
+    expect(api.openCalls, 1);
+
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'state': 'presented',
+      'class': 'fact_query',
+      'text': '没有越位，进球有效。',
+    });
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('正在整理'), findsNothing);
+    expect(find.text('没有越位，进球有效。'), findsOneWidget);
+  });
+
+  testWidgets('本场已结束时显示固定说明', (tester) async {
+    final api = _FakeAskApi()
+      ..openError = AskApiException(
+        'COMPANION_SESSION_NOT_ACTIVE',
+        '本场已经结束，问答已停止',
+      );
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api)));
+
+    await tester.enterText(find.byType(TextField), '还能问吗');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('本场已经结束，问答已停止。'), findsOneWidget);
+    expect(find.text('正在整理'), findsNothing);
+  });
+
+  testWidgets('本场结束后整块面板不可用', (tester) async {
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api, sessionEnded: true)));
+    await tester.pump();
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.enabled, isFalse);
+
+    // 结束后不再提供发送/停止动作，整块面板只剩说明文字。
+    expect(find.text('发送'), findsNothing);
+    expect(find.text('停止'), findsNothing);
+    expect(find.text('本场已经结束，问答已停止。'), findsOneWidget);
+    expect(api.openCalls, 0);
+  });
+
+  testWidgets('语音采用后预填文字并带上来源回合', (tester) async {
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    final key = GlobalKey<AskPanelState>();
+    await tester.pumpWidget(_wrap(_panel(api, key: key)));
+
+    key.currentState!.prefillFromVoice(
+      text: '刚才那个球越位了吗',
+      voiceTurnId: 'vt_adopted',
+    );
+    await tester.pump();
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, '刚才那个球越位了吗');
+
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    expect(api.sourceVoiceTurnIds, <String?>['vt_adopted']);
+
+    // 收尾这一轮，避免留下等待中的计时器。
+    api.emit('reply.cancelled', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'state': 'cancelled',
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('这一轮已停止。'), findsOneWidget);
+  });
+}

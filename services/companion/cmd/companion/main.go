@@ -1,20 +1,36 @@
-// companion —— 对话编排、许可检查与降级。
+// companion —— 陪看回合运行时：回合裁决、控制优先、文字回应与降级。
 //
-// S2 阶段只实现：配置加载、日志、健康三端点、优雅退出。
-// 不生成任何内容、不保存输入、不做关系表达。
+// 本服务不保存回复原文，不做语音合成，不主动发起。语音合成与播放属 CP3（尚未实现），
+// text_only 语义不变：本版本仍无声音输出。
 package main
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"example.com/football-companion/packages/gokit/buildinfo"
 	"example.com/football-companion/packages/gokit/config"
 	"example.com/football-companion/packages/gokit/health"
+	"example.com/football-companion/packages/gokit/httpmw"
 	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/logging"
+	"example.com/football-companion/services/companion/internal/factsclient"
+	"example.com/football-companion/services/companion/internal/gatewayclient"
+	"example.com/football-companion/services/companion/internal/httpapi"
+	"example.com/football-companion/services/companion/internal/llm"
+	"example.com/football-companion/services/companion/internal/store"
+)
+
+const (
+	// staleGrace 是未呈现回合的最长寿命。超过即收敛为 cancelled，不补发。
+	staleGrace = 90 * time.Second
+	// cleanupInterval 是后台收敛的周期。
+	cleanupInterval = 30 * time.Second
 )
 
 func main() {
@@ -26,11 +42,44 @@ func main() {
 
 	logger := logging.New(cfg.Service, cfg.LogLevel)
 
-	reg := health.NewRegistry(cfg.Service)
-	reg.Add("postgres", health.TCPCheck(cfg.PostgresAddr, 2*time.Second))
-	reg.Add("redis", health.TCPCheck(cfg.RedisAddr, 2*time.Second))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	st, err := store.Open(ctx, cfg.PostgresDSN)
+	if err != nil {
+		logger.Error("数据库连接池创建失败", "err", err.Error())
+		os.Exit(1)
+	}
+	defer st.Close()
 
-	handler := health.NewHandler(reg, health.Info{
+	mode, err := llm.ParseMode(os.Getenv("COMPANION_LLM_MODE"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(2)
+	}
+	var completer llm.Completer
+	switch mode {
+	case llm.ModeStub:
+		completer = llm.Stub{Delay: envDuration("COMPANION_LLM_STUB_DELAY_MS")}
+	case llm.ModeLive:
+		base := envOr("MODEL_PROVIDER_BASE_URL", "")
+		if base == "" || strings.Contains(base, ".invalid") || strings.Contains(base, "replace-with-") {
+			fmt.Fprintln(os.Stderr, "COMPANION_LLM_MODE=live 需要 MODEL_PROVIDER_BASE_URL")
+			os.Exit(2)
+		}
+		completer = llm.NewClient(base, os.Getenv("MODEL_PROVIDER_KEY"), envOr("COMPANION_MODEL", "deepseek-chat"))
+		logger.Info("生成使用真模型", "base", base)
+	default:
+		logger.Info("生成未启用（COMPANION_LLM_MODE=off）")
+	}
+
+	gatewayURL := envOr("COMPANION_GATEWAY_URL", "http://127.0.0.1:8080")
+	factsURL := envOr("COMPANION_FACTS_URL", "http://127.0.0.1:8081")
+
+	reg := health.NewRegistry(cfg.Service)
+	reg.Add("postgres", func(ctx context.Context) error { return st.Ping(ctx) })
+
+	mux := http.NewServeMux()
+	health.NewHandler(reg, health.Info{
 		Service:         cfg.Service,
 		Version:         buildinfo.Version,
 		Commit:          buildinfo.Commit,
@@ -38,14 +87,61 @@ func main() {
 		ContractVersion: buildinfo.ContractVersion,
 		AppEnv:          cfg.AppEnv,
 		Features:        cfg.Features,
-	})
+	}).Register(mux)
 
-	mux := http.NewServeMux()
-	handler.Register(mux)
+	httpapi.New(httpapi.Config{
+		Store:    st,
+		Sessions: gatewayclient.New(gatewayURL),
+		Facts:    factsclient.New(factsURL),
+		Logger:   logger,
+		Mode:     mode,
+		LLM:      completer,
+	}).Register(mux)
 
-	srv := httpserver.New(cfg.Addr, logging.Middleware(mux, logger))
+	go staleLoop(logger, st)
+
+	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
+	srv := httpserver.New(cfg.Addr, chain)
 	if err := httpserver.Run(srv, logger); err != nil {
 		logger.Error("服务异常退出", "err", err.Error())
 		os.Exit(1)
+	}
+}
+
+// envDuration 读取毫秒级延迟，非法值按 0 处理（只用于验收模拟慢生成）。
+func envDuration(key string) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return 0
+	}
+	var ms int
+	if _, err := fmt.Sscanf(raw, "%d", &ms); err != nil || ms <= 0 {
+		return 0
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// staleLoop 周期把超时未呈现的回合收敛为 cancelled。失败只记日志。
+func staleLoop(logger *slog.Logger, st *store.Store) {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+	for range ticker.C {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		n, err := st.ExpireStale(ctx, staleGrace)
+		cancel()
+		if err != nil {
+			logger.Warn("回合收敛失败", "err", err.Error())
+			continue
+		}
+		if n > 0 {
+			logger.Info("超时回合已收敛", "turns", n)
+		}
 	}
 }

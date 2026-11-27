@@ -1,0 +1,192 @@
+package httpapi
+
+import (
+	"context"
+	"strings"
+
+	"example.com/football-companion/services/companion/internal/factsclient"
+	"example.com/football-companion/services/companion/internal/gate"
+	"example.com/football-companion/services/companion/internal/gatewayclient"
+	"example.com/football-companion/services/companion/internal/llm"
+	"example.com/football-companion/services/companion/internal/plan"
+	"example.com/football-companion/services/companion/internal/store"
+	"example.com/football-companion/services/companion/internal/turn"
+)
+
+// runTurn 把一次回合从 received 推进到终态。
+//
+// 顺序（施工设计 §4.2、§4.4、§6）：控制优先；然后取快照、分类、出计划；
+// 只有事实查询交给模型，其余用固定文案；生成后再核对一次控制版本与快照版本；
+// 正文只在 reply.ready 里下发一次，库里只留类别、字数与摘要指纹。
+func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
+	if err := s.cfg.Store.Transition(ctx, t.TurnID, turn.StateReceived, turn.StateDeciding); err != nil {
+		return
+	}
+
+	sess, err := s.cfg.Sessions.GetSession(ctx, t.SessionID)
+	if err != nil || sess.State != "active" || sess.ControlVersion != t.ControlVersion {
+		s.cancelTurn(ctx, t, "user_stop")
+		return
+	}
+
+	kind := plan.Classify(text)
+
+	// 控制命令先执行，再回确认；不做解释、不追问。
+	if kind == plan.KindControl {
+		s.applyControl(ctx, t, sess, text)
+		s.present(ctx, t, "control", plan.ControlResult(text))
+		return
+	}
+
+	snap, err := s.cfg.Facts.GetCompanionSnapshot(ctx, sess.MatchID, t.SessionID)
+	if err != nil {
+		s.publishPlan(t, plan.Build(t.TurnID, kind, "", t.ControlVersion))
+		s.present(ctx, t, "degraded", plan.CopyFactUnreach)
+		return
+	}
+	_ = s.cfg.Store.SetSnapshotVersion(ctx, t.TurnID, snap.SnapshotVersion)
+
+	// 有待确认槽位时，一律走"还在核对"，不把候选说成结论。
+	if kind == plan.KindFactPending || len(snap.PendingSlots) > 0 {
+		s.publishPlan(t, plan.Build(t.TurnID, plan.KindFactPending, snap.SnapshotVersion, t.ControlVersion))
+		copyText := plan.CopyFactPending
+		if hasReason(snap.PendingSlots, "conflict") {
+			copyText = plan.CopyFactConflict
+		}
+		s.present(ctx, t, "fact_pending", copyText)
+		return
+	}
+
+	if kind == plan.KindEmotion {
+		s.publishPlan(t, plan.Build(t.TurnID, plan.KindEmotion, snap.SnapshotVersion, t.ControlVersion))
+		s.present(ctx, t, "emotion", plan.CopyEmotion)
+		return
+	}
+	if kind == plan.KindRisk {
+		s.publishPlan(t, plan.Build(t.TurnID, plan.KindRisk, snap.SnapshotVersion, t.ControlVersion))
+		s.blocked(ctx, t, turn.StateRejected, "safety_refusal", "risk", plan.CopyRiskRefusal)
+		return
+	}
+
+	// 事实查询：出计划 → 生成 → 五道门 → 呈现。
+	p := plan.Build(t.TurnID, plan.KindFactQuery, snap.SnapshotVersion, t.ControlVersion)
+	s.publishPlan(t, p)
+	if err := s.cfg.Store.Transition(ctx, t.TurnID, turn.StateDeciding, turn.StatePlanning); err != nil {
+		return
+	}
+	_ = s.cfg.Store.Transition(ctx, t.TurnID, turn.StatePlanning, turn.StateGenerating)
+
+	raw, err := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text})
+	if err != nil {
+		s.present(ctx, t, "degraded", plan.CopyDegraded)
+		return
+	}
+	reply, err := llm.Parse(raw)
+	if err != nil {
+		s.present(ctx, t, "degraded", plan.CopyDegraded)
+		return
+	}
+
+	// 二次核对：回合自己是否已被取消（用户点了停止），以及控制/快照版本是否变化。
+	// 取消走的是本服务的取消端点，不会推进 gateway 的控制版本，所以必须单独读一次。
+	if cur, err := s.cfg.Store.Get(ctx, t.TurnID); err != nil || cur.State == string(turn.StateCancelled) {
+		return
+	}
+	sess2, err := s.cfg.Sessions.GetSession(ctx, t.SessionID)
+	if err != nil || sess2.State != "active" || sess2.ControlVersion != t.ControlVersion {
+		s.cancelTurn(ctx, t, "user_stop")
+		return
+	}
+	now, err := s.cfg.Facts.GetCompanionSnapshot(ctx, sess.MatchID, t.SessionID)
+	if err != nil || now.SnapshotVersion != snap.SnapshotVersion {
+		s.cancelTurn(ctx, t, "fact_changed")
+		return
+	}
+
+	out := gate.Evaluate(reply, p, *snap, true)
+	switch out.State {
+	case "rejected":
+		s.blocked(ctx, t, turn.StateRejected, out.Reason, "rejected", plan.CopyRiskRefusal)
+	case "degraded":
+		s.present(ctx, t, "degraded", plan.CopyDegraded)
+	default:
+		s.present(ctx, t, reply.ReplyClass, reply.ReplyText)
+	}
+}
+
+// applyControl 执行控制命令。失败时如实降级，不假定已经生效。
+func (s *Server) applyControl(ctx context.Context, t *store.Turn, sess *gatewayclient.Session, text string) {
+	switch {
+	case containsAny(text, "结束", "退出"):
+		if err := s.cfg.Sessions.EndSession(ctx, t.SessionID); err != nil {
+			s.cfg.Logger.Warn("结束本场失败", "turn", t.TurnID, "err", err.Error())
+		}
+	case containsAny(text, "安静", "静音", "别说了", "不要说了", "闭嘴"):
+		if err := s.cfg.Sessions.SetQuiet(ctx, t.SessionID, sess.ControlVersion); err != nil {
+			s.cfg.Logger.Warn("切换安静失败", "turn", t.TurnID, "err", err.Error())
+		}
+	}
+}
+
+func (s *Server) publishPlan(t *store.Turn, p plan.Plan) {
+	s.broker.publish(t.TurnID, EventReplyPlanned, map[string]any{
+		"turn_id": t.TurnID, "kind": string(p.Kind), "max_sentences": p.MaxSentences,
+		"fact_snapshot_version": p.FactSnapshotVersion, "control_version": p.ControlVersion,
+	})
+}
+
+// present 写呈现结果并发 reply.ready。degraded 与固定文案也走这里。
+func (s *Server) present(ctx context.Context, t *store.Turn, class, text string) {
+	chars, sha := digest(text)
+	if err := s.cfg.Store.MarkPresented(ctx, t.TurnID, class, chars, sha); err != nil {
+		s.cfg.Logger.Warn("写入呈现结果失败", "turn", t.TurnID, "err", err.Error())
+	}
+	s.broker.publish(t.TurnID, EventReplyReady, map[string]any{
+		"turn_id": t.TurnID, "state": string(turn.StatePresented), "class": class, "text": text,
+	})
+	// 降级要单独登记一次：用户需要知道"这一轮是保守回答"，而不是以为系统正常。
+	if class == "degraded" {
+		s.broker.publish(t.TurnID, EventSessionDegraded, map[string]any{
+			"turn_id": t.TurnID, "capability": "text_only", "reason": "generation_failed",
+		})
+	}
+}
+
+// blocked 记录被门禁拦下的终态，并把用户可见文案发出去。
+func (s *Server) blocked(ctx context.Context, t *store.Turn, to turn.State, reason, class, text string) {
+	if err := s.cfg.Store.MarkBlocked(ctx, t.TurnID, to, reason); err != nil {
+		s.cfg.Logger.Warn("写入阻断状态失败", "turn", t.TurnID, "err", err.Error())
+	}
+	s.broker.publish(t.TurnID, EventReplyReady, map[string]any{
+		"turn_id": t.TurnID, "state": string(to), "class": class, "text": text,
+	})
+}
+
+func (s *Server) cancelTurn(ctx context.Context, t *store.Turn, reason string) {
+	out, err := s.cfg.Store.Cancel(ctx, t.TurnID)
+	if err != nil {
+		s.cfg.Logger.Warn("取消回合失败", "turn", t.TurnID, "err", err.Error())
+		return
+	}
+	s.broker.publish(t.TurnID, EventReplyCancelled, map[string]any{
+		"turn_id": out.TurnID, "state": out.State, "reason": reason,
+	})
+}
+
+func hasReason(slots []factsclient.PendingSlot, reason string) bool {
+	for _, s := range slots {
+		if s.Reason == reason {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}

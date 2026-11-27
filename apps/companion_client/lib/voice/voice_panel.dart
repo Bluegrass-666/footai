@@ -4,7 +4,7 @@
 //   · 用户主动开始才请求麦克风；未开始时不出现任何上传
 //   · 八个状态各有固定文案，界面不得显示与真实行为不符的话
 //   · 文字输入、结束本场始终可用；语音只是可选入口
-//   · 本阶段没有"发送"：review 只能编辑，adopt 留到下一阶段
+//   · 采用终稿后把文字交给文字提问入口，服务端仍只记录采用这一刻
 
 import 'dart:async';
 
@@ -22,6 +22,7 @@ class VoicePanel extends StatefulWidget {
     required this.baseUrl,
     this.transport,
     this.capturePort,
+    this.onAdopted,
   });
 
   final String sessionId;
@@ -32,6 +33,9 @@ class VoicePanel extends StatefulWidget {
 
   /// 测试用注入；为空时用当前平台的采集端口。
   final VoiceCapturePort? capturePort;
+
+  /// 采用终稿后把文字与来源回合交给上层，用于预填文字提问入口。
+  final void Function(String text, String? voiceTurnId)? onAdopted;
 
   @override
   State<VoicePanel> createState() => _VoicePanelState();
@@ -138,13 +142,16 @@ class _VoicePanelState extends State<VoicePanel> {
     _setNote(_messageForState(result.state));
   }
 
-  /// 采用终稿。本轮只记录"用户确认了这段字"，提问入口还没开放。
+  /// 采用终稿。服务端只记录"用户确认了这段字"，文字随后交给上层。
   Future<void> _adopt() async {
-    final ok = await _controller.adopt(editedText: _text.text);
+    final ok = await _controller.adopt(
+      editedText: _text.text,
+      onAdopted: (text) => widget.onAdopted?.call(text, _controller.turnId),
+    );
     if (!mounted) return;
     if (ok) {
       setState(() => _state = VoiceTurnState.review);
-      _setNote('已记录你的采用。提问入口还没开放，稍后接上。');
+      _setNote('已记录你的采用，这段文字已带到上方提问框。');
     } else {
       _setNote('这次没能记录采用，可以稍后再试。');
     }
@@ -293,7 +300,7 @@ class _VoicePanelState extends State<VoicePanel> {
           ),
           const SizedBox(height: 6),
           Text(
-            '本阶段只记录采用，不会进入对话；提问入口还没开放。',
+            '采用后会把这段文字带到上方提问框，发送前仍可修改。',
             style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
           ),
         ],

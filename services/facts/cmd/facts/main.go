@@ -60,6 +60,7 @@ func main() {
 
 	mux.HandleFunc("GET /v1/matches", handleListMatches(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/snapshot", handleSnapshot(st, logger))
+	mux.HandleFunc("GET /v1/matches/{id}/companion-snapshot", handleCompanionSnapshot(st, logger))
 
 	// 管理端点只在 local 环境注册；非 local 连路由都不存在。
 	if cfg.AppEnv == config.EnvLocal {
@@ -113,5 +114,63 @@ func handleSnapshot(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, sn)
+	}
+}
+
+// handleCompanionSnapshot 返回会话范围的只读投影。
+//
+// 只投影 match_stage / goal_event / match_end 三个槽位；待确认槽位只给槽位名与原因。
+// 观看前沿（"用户已经看到第几分钟"）由 48 号的资格判定负责，本端点只保证
+// "候选与冲突不进结论"这一层，不替代防剧透判定。
+func handleCompanionSnapshot(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		matchID := r.PathValue("id")
+		sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
+		if sessionID == "" {
+			httpx.WriteError(w, r, http.StatusBadRequest, "session_required", "缺少本场会话标识")
+			return
+		}
+
+		active, err := st.SessionActive(r.Context(), sessionID)
+		if err != nil {
+			logger.Error("查询会话失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "本场状态暂时不可用，请稍后再试")
+			return
+		}
+		if !active {
+			httpx.WriteError(w, r, http.StatusConflict, "session_not_active", "本场已经结束，问答已停止")
+			return
+		}
+
+		sn, err := st.LatestSnapshot(r.Context(), matchID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				httpx.WriteError(w, r, http.StatusNotFound, "match_not_found", "没有找到这场比赛的公开状态")
+				return
+			}
+			logger.Error("查询快照失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
+			return
+		}
+
+		confirmed, corrections, err := st.ConfirmedSlots(r.Context(), matchID, sn.LedgerPosition)
+		if err != nil {
+			logger.Error("回放已确认槽位失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
+			return
+		}
+		pending, err := st.PendingSlots(r.Context(), matchID, sn.LedgerPosition)
+		if err != nil {
+			logger.Error("查询待确认槽位失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
+			return
+		}
+
+		httpx.WriteJSON(w, http.StatusOK,
+			store.BuildCompanionSnapshot(*sn, true, confirmed, pending, corrections))
 	}
 }

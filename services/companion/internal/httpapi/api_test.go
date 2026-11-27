@@ -1,0 +1,280 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/football-companion/services/companion/internal/gatewayclient"
+	"example.com/football-companion/services/companion/internal/store"
+	"example.com/football-companion/services/companion/internal/turn"
+)
+
+// fakeStore 只实现 handler 需要的分支，用来验证错误映射与幂等。
+type fakeStore struct {
+	turns    map[string]*store.Turn
+	byNonce  map[string]*store.Turn
+	nextID   string
+	createFn func(in store.CreateInput) (*store.Turn, bool, error)
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{turns: map[string]*store.Turn{}, byNonce: map[string]*store.Turn{}, nextID: "ct_test"}
+}
+
+func (f *fakeStore) Create(_ context.Context, in store.CreateInput) (*store.Turn, bool, error) {
+	if f.createFn != nil {
+		return f.createFn(in)
+	}
+	key := in.SessionID + "|" + in.ClientNonce
+	if existing, ok := f.byNonce[key]; ok {
+		return existing, false, nil
+	}
+	t := &store.Turn{
+		TurnID: f.nextID, SessionID: in.SessionID, Origin: in.Origin,
+		State: string(turn.StateReceived), InputDisposition: "accepted",
+		PresentationPolicy: "text_only", ControlVersion: in.ControlVersion,
+		OpenedAt: time.Now(),
+	}
+	f.turns[t.TurnID] = t
+	f.byNonce[key] = t
+	return t, true, nil
+}
+
+func (f *fakeStore) Get(_ context.Context, id string) (*store.Turn, error) {
+	if t, ok := f.turns[id]; ok {
+		return t, nil
+	}
+	return nil, store.ErrTurnNotFound
+}
+
+func (f *fakeStore) Cancel(_ context.Context, id string) (*store.Turn, error) {
+	t, ok := f.turns[id]
+	if !ok {
+		return nil, store.ErrTurnNotFound
+	}
+	if !turn.IsTerminal(turn.State(t.State)) {
+		t.State = string(turn.StateCancelled)
+	}
+	return t, nil
+}
+
+func (f *fakeStore) Transition(_ context.Context, _ string, _, to turn.State) error {
+	return nil
+}
+
+func (f *fakeStore) SetSnapshotVersion(_ context.Context, _ string, _ string) error { return nil }
+
+func (f *fakeStore) MarkPresented(_ context.Context, id, class string, chars int, _ string) error {
+	t, ok := f.turns[id]
+	if !ok {
+		return store.ErrTurnNotFound
+	}
+	t.State = string(turn.StatePresented)
+	t.ReplyClass = &class
+	t.ReplyChars = &chars
+	return nil
+}
+
+func (f *fakeStore) MarkBlocked(_ context.Context, id string, to turn.State, reason string) error {
+	t, ok := f.turns[id]
+	if !ok {
+		return store.ErrTurnNotFound
+	}
+	t.State = string(to)
+	t.BlockedReason = &reason
+	return nil
+}
+
+func testServer(t *testing.T, fs Store, sessionJSON string, sessionStatus int) *Server {
+	t.Helper()
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/v1/watch-sessions/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(sessionStatus)
+		_, _ = io.WriteString(w, sessionJSON)
+	}))
+	t.Cleanup(gw.Close)
+
+	return New(Config{
+		Store:    fs,
+		Sessions: gatewayclient.New(gw.URL),
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+}
+
+func do(s *Server, method, path string, body string, headers map[string]string) *httptest.ResponseRecorder {
+	mux := http.NewServeMux()
+	s.Register(mux)
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func decodeError(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var got struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("响应不是错误结构: %v", err)
+	}
+	return got.Code
+}
+
+const activeSession = `{"session_id":"s-1","match_id":"m-1","state":"active","quiet":true,"text_only":true,"spoiler_mode":"strict","control_version":7}`
+
+func TestOpenRequiresIdempotencyKey(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	rec := do(s, "POST", "/v1/companion-turns", `{"session_id":"s-1","origin":"user_text","text":"进了吗"}`, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("期望 400，得到 %d", rec.Code)
+	}
+	if code := decodeError(t, rec); code != "idempotency_key_required" {
+		t.Fatalf("错误码不对: %s", code)
+	}
+}
+
+func TestOpenRejectsNonceMismatch(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	rec := do(s, "POST", "/v1/companion-turns",
+		`{"session_id":"s-1","origin":"user_text","text":"进了吗","client_nonce":"other"}`,
+		map[string]string{"Idempotency-Key": "k-1"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("期望 409，得到 %d", rec.Code)
+	}
+	if code := decodeError(t, rec); code != "idempotency_conflict" {
+		t.Fatalf("错误码不对: %s", code)
+	}
+}
+
+func TestOpenRejectsEndedSession(t *testing.T) {
+	ended := `{"session_id":"s-1","state":"ended","control_version":9}`
+	s := testServer(t, newFakeStore(), ended, http.StatusOK)
+	rec := do(s, "POST", "/v1/companion-turns", `{"session_id":"s-1","origin":"user_text","text":"进了吗"}`,
+		map[string]string{"Idempotency-Key": "k-1"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("期望 409，得到 %d", rec.Code)
+	}
+	if code := decodeError(t, rec); code != "COMPANION_SESSION_NOT_ACTIVE" {
+		t.Fatalf("错误码不对: %s", code)
+	}
+}
+
+func TestOpenUnknownSession(t *testing.T) {
+	s := testServer(t, newFakeStore(), "", http.StatusNotFound)
+	rec := do(s, "POST", "/v1/companion-turns", `{"session_id":"gone","origin":"user_text","text":"进了吗"}`,
+		map[string]string{"Idempotency-Key": "k-1"})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("期望 404，得到 %d", rec.Code)
+	}
+}
+
+func TestOpenIsIdempotent(t *testing.T) {
+	fs := newFakeStore()
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	body := `{"session_id":"s-1","origin":"user_text","text":"进了吗"}`
+
+	first := do(s, "POST", "/v1/companion-turns", body, map[string]string{"Idempotency-Key": "k-1"})
+	if first.Code != http.StatusCreated {
+		t.Fatalf("首次期望 201，得到 %d", first.Code)
+	}
+	second := do(s, "POST", "/v1/companion-turns", body, map[string]string{"Idempotency-Key": "k-1"})
+	if second.Code != http.StatusOK {
+		t.Fatalf("重复期望 200，得到 %d", second.Code)
+	}
+
+	var a, b store.Turn
+	_ = json.NewDecoder(first.Body).Decode(&a)
+	_ = json.NewDecoder(second.Body).Decode(&b)
+	if a.TurnID != b.TurnID {
+		t.Fatalf("重复提交必须返回同一回合: %s vs %s", a.TurnID, b.TurnID)
+	}
+	if len(fs.turns) != 1 {
+		t.Fatalf("只应有一行，实际 %d", len(fs.turns))
+	}
+}
+
+func TestCancelIsIdempotent(t *testing.T) {
+	fs := newFakeStore()
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	rec := do(s, "POST", "/v1/companion-turns", `{"session_id":"s-1","origin":"user_text","text":"进了吗"}`,
+		map[string]string{"Idempotency-Key": "k-1"})
+	var created store.Turn
+	_ = json.NewDecoder(rec.Body).Decode(&created)
+
+	for i := 0; i < 2; i++ {
+		out := do(s, "POST", "/v1/companion-turns/"+created.TurnID+"/cancel",
+			`{"reason":"user_stop"}`, nil)
+		if out.Code != http.StatusOK {
+			t.Fatalf("第 %d 次取消期望 200，得到 %d", i+1, out.Code)
+		}
+		var got store.Turn
+		_ = json.NewDecoder(out.Body).Decode(&got)
+		if got.State != string(turn.StateCancelled) {
+			t.Fatalf("取消后状态应为 cancelled，得到 %s", got.State)
+		}
+	}
+}
+
+func TestCancelUnknownTurn(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	rec := do(s, "POST", "/v1/companion-turns/ct-missing/cancel", `{"reason":"user_stop"}`, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("期望 404，得到 %d", rec.Code)
+	}
+}
+
+func TestCancelRejectsUnknownReason(t *testing.T) {
+	fs := newFakeStore()
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	rec := do(s, "POST", "/v1/companion-turns", `{"session_id":"s-1","origin":"user_text","text":"进了吗"}`,
+		map[string]string{"Idempotency-Key": "k-1"})
+	var created store.Turn
+	_ = json.NewDecoder(rec.Body).Decode(&created)
+
+	bad := do(s, "POST", "/v1/companion-turns/"+created.TurnID+"/cancel", `{"reason":"bored"}`, nil)
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("期望 400，得到 %d", bad.Code)
+	}
+}
+
+func TestGetUnknownTurn(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	rec := do(s, "GET", "/v1/companion-turns/ct-missing", "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("期望 404，得到 %d", rec.Code)
+	}
+}
+
+func TestOpenUsesControlVersionFromGateway(t *testing.T) {
+	fs := newFakeStore()
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	rec := do(s, "POST", "/v1/companion-turns", `{"session_id":"s-1","origin":"user_text","text":"进了吗"}`,
+		map[string]string{"Idempotency-Key": "k-1"})
+
+	var created store.Turn
+	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ControlVersion != 7 {
+		t.Fatalf("控制版本应取 gateway 的 7，得到 %d", created.ControlVersion)
+	}
+}
+
+// 保证未使用变量被引用，避免误删接口方法。
+var _ = errors.Is

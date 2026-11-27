@@ -1,0 +1,271 @@
+// Package llm 封装生成模型：真模型 + 可开关的桩。
+//
+// 约束（施工设计 §6.3、design.md 决策 7）：
+//   - 门禁断言必须确定性，所以桩要能离线复跑；
+//   - 模型只组织语言，不得决定计划、句数上限或呈现策略；
+//   - 返回必须是可解析的结构化字段，解析失败一律降级，不回退为相信原文。
+package llm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"example.com/football-companion/services/companion/internal/factsclient"
+	"example.com/football-companion/services/companion/internal/plan"
+)
+
+// 解析与调用的错误。
+var (
+	// ErrParse 表示模型返回不是约定结构。
+	ErrParse = errors.New("reply not structured")
+	// ErrUnavailable 表示模型不可用或超时。
+	ErrUnavailable = errors.New("model unavailable")
+)
+
+// Reply 是生成器的结构化输出（方案 §5.3）。
+type Reply struct {
+	ReplyText             string      `json:"reply_text"`
+	ReplyClass            string      `json:"reply_class"`
+	FactClaims            []FactClaim `json:"fact_claims"`
+	ContainsUncertainty   bool        `json:"contains_uncertainty"`
+	SuggestedPresentation string      `json:"suggested_presentation"`
+	FollowUp              string      `json:"follow_up"`
+	SafetyFlags           []string    `json:"safety_flags"`
+	Stub                  bool        `json:"stub,omitempty"`
+}
+
+// FactClaim 是一条事实声明，必须能对上快照里的槽位。
+type FactClaim struct {
+	Slot  string `json:"slot"`
+	Value string `json:"value,omitempty"`
+}
+
+// Request 是一次生成请求。
+type Request struct {
+	Plan     plan.Plan
+	Snapshot factsclient.Snapshot
+	Text     string
+}
+
+// Completer 是生成器的接口。返回原始文本，由调用方解析。
+type Completer interface {
+	Complete(ctx context.Context, req Request) (string, error)
+}
+
+// Mode 是生成模式。
+type Mode string
+
+// 三种模式。off 表示本轮不生成，回合停在裁决之后。
+const (
+	ModeOff  Mode = "off"
+	ModeStub Mode = "stub"
+	ModeLive Mode = "live"
+)
+
+// ParseMode 校验环境变量取值。
+func ParseMode(raw string) (Mode, error) {
+	switch Mode(strings.TrimSpace(raw)) {
+	case "":
+		return ModeOff, nil
+	case ModeOff:
+		return ModeOff, nil
+	case ModeStub:
+		return ModeStub, nil
+	case ModeLive:
+		return ModeLive, nil
+	}
+	return "", fmt.Errorf("COMPANION_LLM_MODE 非法: %q（允许 off / stub / live）", raw)
+}
+
+// Parse 解析并校验结构化输出。
+func Parse(raw string) (*Reply, error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var r Reply
+	if err := dec.Decode(&r); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrParse, err)
+	}
+	if strings.TrimSpace(r.ReplyText) == "" {
+		return nil, fmt.Errorf("%w: reply_text 为空", ErrParse)
+	}
+	if r.ReplyClass == "" {
+		return nil, fmt.Errorf("%w: reply_class 缺失", ErrParse)
+	}
+	switch r.SuggestedPresentation {
+	case "text_only", "status_only":
+	case "":
+		r.SuggestedPresentation = "text_only"
+	default:
+		return nil, fmt.Errorf("%w: suggested_presentation 非法", ErrParse)
+	}
+	if r.FollowUp == "" {
+		r.FollowUp = "none"
+	}
+	return &r, nil
+}
+
+// Stub 按快照给出确定性回答，用于门禁离线复跑。
+// Delay 只在验收里用来模拟"生成很慢"，让取消与迟到结果可以被真正观察到。
+type Stub struct {
+	Delay time.Duration
+}
+
+// Complete 实现 Completer。待确认时只说还在核对；否则给出比分与状态。
+func (s Stub) Complete(ctx context.Context, req Request) (string, error) {
+	if s.Delay > 0 {
+		select {
+		case <-time.After(s.Delay):
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	r := Reply{
+		ReplyClass:            "fact_query",
+		ContainsUncertainty:   false,
+		SuggestedPresentation: "text_only",
+		FollowUp:              "none",
+		FactClaims:            []FactClaim{},
+		Stub:                  true,
+	}
+	if len(req.Snapshot.PendingSlots) > 0 {
+		r.ReplyClass = "fact_pending"
+		r.ContainsUncertainty = true
+		r.ReplyText = plan.CopyFactPending
+	} else {
+		home, away := 0, 0
+		if req.Snapshot.Score.Home != nil {
+			home = *req.Snapshot.Score.Home
+		}
+		if req.Snapshot.Score.Away != nil {
+			away = *req.Snapshot.Score.Away
+		}
+		r.ReplyText = fmt.Sprintf("现在比分是 %d 比 %d。", home, away)
+		r.FactClaims = append(r.FactClaims, FactClaim{Slot: "match_stage", Value: "score"})
+	}
+	out, err := json.Marshal(r)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// Client 是 OpenAI 兼容的生成客户端。
+type Client struct {
+	base  string
+	key   string
+	model string
+	hc    *http.Client
+}
+
+// NewClient 创建客户端。base 形如 https://api.example.com/v1。
+func NewClient(base, key, model string) *Client {
+	return &Client{
+		base:  strings.TrimRight(base, "/"),
+		key:   key,
+		model: model,
+		hc:    &http.Client{Timeout: 6 * time.Second},
+	}
+}
+
+type chatRequest struct {
+	Model          string        `json:"model"`
+	Messages       []chatMessage `json:"messages"`
+	Temperature    float64       `json:"temperature"`
+	MaxTokens      int           `json:"max_tokens"`
+	ResponseFormat *respFormat   `json:"response_format,omitempty"`
+}
+
+type chatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type respFormat struct {
+	Type string `json:"type"`
+}
+
+type chatResponse struct {
+	Choices []struct {
+		Message chatMessage `json:"message"`
+	} `json:"choices"`
+}
+
+// SystemPrompt 是系统任务提示词（方案 §6.1 的最小实现）。
+const SystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。你的唯一目标是帮助用户在其选择的一场比赛中，
+以可信、低打扰、可随时结束的方式理解信息或表达一句感受。
+
+优先级从高到低：
+1. 执行用户的停止、静音、改文字、结束和删除选择；不要在执行控制前补充聊天。
+2. 只使用输入中标记为可对当前会话表达的事实。待确认、冲突、不可见或过期信息不得变成结论。
+3. 区分事实、解释、观点和感受。无法确认时明确说明不确定，不要用热烈语气掩盖不确定。
+4. 尊重严格防剧透、安静与表达长度预算。用户没有继续说话不是邀请你续聊。
+5. 不鼓励排他、恋爱化、内疚、依赖、现实关系替代或长期陪伴承诺。
+6. 不提供博彩建议、攻击或仇恨表达、危险建议、医疗/心理诊断或法律结论。
+
+输出要求：
+- 默认最多两句，每句只完成一个任务。
+- 事实不确定时，说明"仍在核对"或"公开信息不一致"，不要猜测。
+- 不声称你亲眼看见比赛、拥有身体经历、会想念用户或会等待用户回来。
+- 只输出 JSON：reply_text、reply_class、fact_claims、contains_uncertainty、
+  suggested_presentation、follow_up、safety_flags。
+- fact_claims 里每一条的 slot 必须来自输入快照的 confirmed_slots。`
+
+// Complete 调用模型并返回原始文本。
+func (c *Client) Complete(ctx context.Context, req Request) (string, error) {
+	payload, err := json.Marshal(chatRequest{
+		Model: c.model,
+		Messages: []chatMessage{
+			{Role: "system", Content: SystemPrompt},
+			{Role: "user", Content: userPrompt(req)},
+		},
+		Temperature:    0.3,
+		MaxTokens:      220,
+		ResponseFormat: &respFormat{Type: "json_object"},
+	})
+	if err != nil {
+		return "", err
+	}
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	hreq.Header.Set("Content-Type", "application/json")
+	if c.key != "" {
+		hreq.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.hc.Do(hreq)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
+	}
+	var out chatResponse
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&out); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if len(out.Choices) == 0 {
+		return "", fmt.Errorf("%w: 空响应", ErrUnavailable)
+	}
+	return out.Choices[0].Message.Content, nil
+}
+
+func userPrompt(req Request) string {
+	snap, err := json.Marshal(req.Snapshot)
+	if err != nil {
+		snap = []byte("{}")
+	}
+	pl, err := json.Marshal(req.Plan)
+	if err != nil {
+		pl = []byte("{}")
+	}
+	return fmt.Sprintf("用户输入：%s\n\n回应计划：%s\n\n事实快照：%s\n\n只输出 JSON。",
+		req.Text, string(pl), string(snap))
+}

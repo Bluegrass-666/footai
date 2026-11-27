@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'ask/ask_panel.dart';
 import 'profile_page.dart';
 import 'session_url.dart';
 import 'voice/voice_panel.dart';
@@ -35,6 +36,11 @@ const String kPrivacyBase = String.fromEnvironment(
 const String kVoiceBase = String.fromEnvironment(
   'VOICE_BASE_URL',
   defaultValue: 'http://127.0.0.1:8086',
+);
+
+const String kCompanionBase = String.fromEnvironment(
+  'COMPANION_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8082',
 );
 
 /// 会话标识的读写见 session_url.dart（浏览器写地址栏，测试环境存内存）。
@@ -770,6 +776,9 @@ class _RoomPageState extends State<RoomPage> {
   bool _busy = false;
   bool _deleted = false;
 
+  /// 语音采用后，用这个 key 把文字送进文字提问入口。
+  final GlobalKey<AskPanelState> _askKey = GlobalKey<AskPanelState>();
+
   /// 进房只读一次公开快照；恢复时不重放旧内容，重新读的是同一份最新状态。
   Future<void> _loadSnapshot() async {
     final snapshot = await fetchSnapshot(widget.match.id);
@@ -1098,10 +1107,26 @@ class _RoomPageState extends State<RoomPage> {
                                 ?.copyWith(color: const Color(0xFF8A5A00)),
                           ),
                         ],
-                        // 语音放在开关之前：它是本场的输入入口，不该埋在页面最底部
+                        // 文字提问放在语音之前：文字始终可用，语音只是可选入口
+                        const Divider(height: 32),
+                        AskPanel(
+                          key: _askKey,
+                          sessionId: _session.id,
+                          baseUrl: kCompanionBase,
+                          sessionEnded: _session.ended,
+                        ),
                         if (!_session.ended) ...[
                           const Divider(height: 32),
-                          VoicePanel(sessionId: _session.id, baseUrl: kVoiceBase),
+                          VoicePanel(
+                            sessionId: _session.id,
+                            baseUrl: kVoiceBase,
+                            onAdopted: (text, voiceTurnId) {
+                              _askKey.currentState?.prefillFromVoice(
+                                text: text,
+                                voiceTurnId: voiceTurnId,
+                              );
+                            },
+                          ),
                         ],
                         const SizedBox(height: 8),
                         SwitchListTile(

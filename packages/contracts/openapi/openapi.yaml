@@ -1,9 +1,18 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.5.0
+  version: 1.7.0
   description: |
-    契约版本 1.5.0（P3 增量，向后兼容）：语音回合接上本地识别引擎。新增临时文字推送
+    契约版本 1.7.0（DA1–DA3 增量，向后兼容）：新增投递动作（本场会话的入队、读取、取消）
+    与会话级快照。投递动作只记呈现意图、版本与终态，不含观察原文；会话快照在事实未知时
+    比分为空，不以 0:0 冒充。
+
+    1.6.0（CP1/CP2 增量，向后兼容）：新增陪看回合（建立、读取、取消、事件流）
+    与会话范围的事实快照（companion-snapshot）。回合不保存回复正文，只保留类别、字数与
+    摘要指纹；快照只投影 match_stage / goal_event / match_end 三个槽位，候选与冲突只给
+    槽位名和原因。本版本仍无声音输出，text_only 语义不变，设置 text_only=false 仍返回 409。
+
+    1.5.0（P3 增量，向后兼容）：语音回合接上本地识别引擎。新增临时文字推送
     （SSE，`partial`，只用于显示）、采用端点（只记录采用时刻，暂不提交给问答）、
     以及回合上的术语表版本。识别在本机完成，音频不出本机、不落盘。
     1.4.0 的桩模式仍保留，通过 VOICE_ASR_MODE=stub 使用。
@@ -295,6 +304,146 @@ paths:
           $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/Gone"
+
+  /v1/watch-sessions/{id}/snapshot:
+    get:
+      tags: [sessions]
+      operationId: getSessionSnapshot
+      summary: 本会话可见的最小状态快照
+      description: |
+        只读。组合事实状态、比分、防剧透档位与投递策略。
+        比分未知时必须为空，不得用 0:0 冒充；facts 不可达时返回 unavailable。
+        事实部分来自 facts 的公开投影，不包含候选内容与来源账号。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+      responses:
+        "200":
+          description: 会话快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionSnapshot"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+
+  /v1/watch-sessions/{id}/deliveries:
+    get:
+      tags: [delivery]
+      operationId: listDeliveries
+      summary: 读取本会话的投递动作
+      description: |
+        只返回本会话的动作与终态，不含候选内容、来源账号或观看进度轨迹。
+        会话已结束或已删除时返回空列表。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+      responses:
+        "200":
+          description: 动作列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryList"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [delivery]
+      operationId: enqueueDelivery
+      summary: 把一次 deliver 判定落成投递动作
+      description: |
+        仅当资格判定为 deliver 时允许入队；其它判定返回 409，不建立动作。
+        动作携带建立时的控制版本、事实版本与绝对过期时刻，送达前必须再次核对。
+        本端点只在 local 注册，或需 X-Admin-Token。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryActionCreate"
+      responses:
+        "201":
+          description: 已入队
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryAction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/watch-sessions/{id}/deliveries/{action_id}/cancel:
+    post:
+      tags: [delivery]
+      operationId: cancelDelivery
+      summary: 取消一条未送达的动作
+      description: 幂等；已送达或已终态的动作返回当前终态，不重复收敛。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - name: action_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [user_mute, session_end, user_delete, mode_tightened, runtime_error]
+                  description: 取消来源；写入原因码，用于事后解释。
+      responses:
+        "200":
+          description: 取消后的动作
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryAction"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/watch-sessions/{id}/deliveries/{action_id}/deliver:
+    post:
+      tags: [delivery]
+      operationId: deliverAction
+      summary: 送达前核对版本并标记送达
+      description: |
+        以服务端读到的当前控制版本与事实版本为准：不一致即收敛为
+        cancelled（控制变化）或 replaced（事实推进），不带病送达；过期则 expired。
+        已是终态的动作原样返回。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - name: action_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                control_version: { type: integer }
+                fact_version: { type: integer }
+      responses:
+        "200":
+          description: 核对后的动作
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryAction"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /v1/watch-sessions/{id}/observations:
     post:
@@ -1174,6 +1323,139 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/companion-turns:
+    post:
+      tags: [companion]
+      operationId: openCompanionTurn
+      summary: 建立一次陪看回合
+      description: |
+        建立回合不等于开始生成；服务端先做控制与事实裁决。
+        同一 session_id + Idempotency-Key 重复提交返回同一回合，不新建。
+        文字来自被采用的语音时携带 source_voice_turn_id；服务端不保存语音转写文本。
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanionTurnCreate"
+      responses:
+        "201":
+          description: 回合已建立
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionTurn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/companion-turns/{id}:
+    get:
+      tags: [companion]
+      operationId: getCompanionTurn
+      summary: 读取回合状态
+      description: 只返回状态、类别与版本；不返回回复正文。
+      parameters:
+        - $ref: "#/components/parameters/CompanionTurnId"
+      responses:
+        "200":
+          description: 回合状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionTurn"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/companion-turns/{id}/cancel:
+    post:
+      tags: [companion]
+      operationId: cancelCompanionTurn
+      summary: 取消一次回合
+      description: |
+        幂等：同一回合多次取消结果相同，不产生额外文案。
+        取消后迟到结果不得呈现；已呈现内容不回滚文字，只停止后续动作。
+      parameters:
+        - $ref: "#/components/parameters/CompanionTurnId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [user_stop, quiet, session_end, mode_change, fact_changed, timeout]
+                control_version: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: 已取消
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionTurn"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/companion-turns/{id}/events:
+    get:
+      tags: [companion]
+      operationId: streamCompanionTurnEvents
+      summary: 回合事件流
+      description: |
+        SSE。推送 reply.planned、reply.ready、turn.cancelled。
+        事件只带状态与类别；回复正文随 reply.ready 一次性下发。
+      parameters:
+        - $ref: "#/components/parameters/CompanionTurnId"
+      responses:
+        "200":
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/matches/{id}/companion-snapshot:
+    get:
+      tags: [matches]
+      operationId: getCompanionSnapshot
+      summary: 会话范围内的只读事实快照
+      description: |
+        只读。只投影 match_stage、goal_event、match_end 三个槽位。
+        候选与冲突槽位只给槽位名与原因，不给候选内容，避免模型旁路推断。
+        不提供历史版本；version 与 ledger_position 来自同一次投影。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: session_id
+          in: query
+          required: true
+          description: 用于判定本会话可见资格与防剧透档位。
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: 会话快照
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanionSnapshot"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   parameters:
     AdminToken:
@@ -1204,6 +1486,12 @@ components:
       in: path
       required: true
       description: 语音回合标识（vt_ 前缀）。回合只属于一个本场会话。
+      schema: { type: string, minLength: 1 }
+    CompanionTurnId:
+      name: id
+      in: path
+      required: true
+      description: 陪看回合标识（ct_ 前缀）。与语音回合是两个对象，不复用同一 id 空间。
       schema: { type: string, minLength: 1 }
   responses:
     BadRequest:
@@ -1870,3 +2158,208 @@ components:
           properties:
             transcript:
               $ref: "#/components/schemas/VoiceTranscript"
+
+    CompanionTurnCreate:
+      type: object
+      required: [session_id, origin, text]
+      description: |
+        建立一次陪看回合。client_nonce 缺省时取 Idempotency-Key 头的值，
+        两者同时存在时必须一致，否则 409 idempotency_conflict。
+      properties:
+        session_id: { type: string, minLength: 1 }
+        origin:
+          type: string
+          enum: [user_text, user_voice]
+        text:
+          type: string
+          minLength: 1
+          maxLength: 400
+          description: 用户确认后的文字；采用语音时是用户编辑后的版本。
+        source_voice_turn_id:
+          type: [string, "null"]
+          description: 仅 origin=user_voice 时出现，指向被采用的语音回合。
+        client_nonce: { type: string, minLength: 1 }
+
+    CompanionTurn:
+      type: object
+      required: [turn_id, session_id, state, origin, control_version, presentation_policy]
+      description: 回合状态。不含回复正文，正文只在 reply.ready 事件里下发一次。
+      properties:
+        turn_id: { type: string }
+        session_id: { type: string }
+        origin:
+          type: string
+          enum: [user_text, user_voice, allowed_system]
+        state:
+          type: string
+          enum: [received, deciding, awaiting_fact, planning, generating,
+                 text_ready, presented, rejected, degraded, cancelled]
+        input_disposition:
+          type: string
+          enum: [accepted, needs_clarification, cancelled, refused]
+        presentation_policy:
+          type: string
+          enum: [text_only, voice_optional, silent, status_only]
+        control_version: { type: integer, minimum: 1 }
+        fact_snapshot_version:
+          type: [string, "null"]
+        source_voice_turn_id:
+          type: [string, "null"]
+        reply_class:
+          type: [string, "null"]
+          description: 固定类别，例如 fact_query / fact_pending / control / emotion / risk。
+        reply_chars:
+          type: [integer, "null"]
+        blocked_reason:
+          type: [string, "null"]
+        opened_at: { type: string, format: date-time }
+        presented_at:
+          type: [string, "null"]
+          format: date-time
+
+    CompanionSnapshot:
+      type: object
+      required: [match_id, snapshot_version, visibility, state, ledger_position, slot_coverage]
+      description: |
+        会话范围内的只读投影。pending_slots 只给槽位名与原因，不含候选内容。
+        slot_coverage 标明本版本能表达哪些槽位；范围外事件不出现也不能被补充。
+      properties:
+        match_id: { type: string }
+        snapshot_version: { type: string }
+        visibility:
+          type: string
+          enum: [eligible-for-this-session, ineligible-for-this-session]
+        state:
+          type: string
+          enum: [waiting, confirmed, conflicted, unavailable]
+        ledger_position: { type: integer, minimum: 0 }
+        score:
+          type: object
+          properties:
+            home: { type: [integer, "null"] }
+            away: { type: [integer, "null"] }
+        confirmed_slots:
+          type: array
+          items:
+            type: object
+            required: [slot, position]
+            properties:
+              slot:
+                type: string
+                enum: [match_stage, goal_event, match_end]
+              position: { type: integer, minimum: 1 }
+              summary: { type: string }
+              minute: { type: [integer, "null"] }
+        pending_slots:
+          type: array
+          items:
+            type: object
+            required: [slot, reason]
+            properties:
+              slot:
+                type: string
+                enum: [match_stage, goal_event, match_end]
+              reason:
+                type: string
+                enum: [conflict, pending, ineligible]
+        corrections:
+          type: array
+          items:
+            type: object
+            properties:
+              slot: { type: string }
+              position: { type: integer }
+        slot_coverage: { type: string }
+        rendering_rule: { type: string }
+
+    DeliveryAction:
+      type: object
+      required: [action_id, session_id, state, intent, fact_version, control_version, expires_at]
+      description: 一条投递动作。只表达呈现意图与终态，不含观察原文。
+      properties:
+        action_id: { type: string }
+        session_id: { type: string }
+        match_id: { type: string }
+        intent:
+          type: string
+          enum: [immediate_control, low_disturbance, key_fact, ambience]
+        level:
+          type: string
+          enum: [F0, F1, F2, F3]
+        state:
+          type: string
+          enum: [queued, delivered, cancelled, replaced, expired, silent]
+        reason_code:
+          type: [string, "null"]
+          description: 终态原因码，例如 control_version_changed / fact_superseded / expired。
+        fact_version: { type: integer, minimum: 0 }
+        control_version: { type: integer, minimum: 1 }
+        decision_record_id:
+          type: [integer, "null"]
+        expires_at: { type: string, format: date-time }
+        delivered_at:
+          type: [string, "null"]
+          format: date-time
+        created_at: { type: string, format: date-time }
+
+    DeliveryActionCreate:
+      type: object
+      required: [intent, fact_version, control_version, decision]
+      properties:
+        intent:
+          type: string
+          enum: [immediate_control, low_disturbance, key_fact, ambience]
+        level:
+          type: string
+          enum: [F0, F1, F2, F3]
+        decision:
+          type: string
+          enum: [deliver, hold, silent, replace, cancel, need_user_confirmation]
+          description: 资格判定结果。只有 deliver 会入队，其余返回 409。
+        fact_version: { type: integer, minimum: 0 }
+        control_version: { type: integer, minimum: 1 }
+        decision_record_id:
+          type: [integer, "null"]
+
+    DeliveryList:
+      type: object
+      required: [session_id, actions]
+      properties:
+        session_id: { type: string }
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeliveryAction"
+        count: { type: integer }
+
+    SessionSnapshot:
+      type: object
+      required: [session_id, match_id, state, fact_status, snapshot_version, generated_at]
+      description: |
+        本会话可见的最小快照。比分未知时为空；不得以 0:0 冒充。
+      properties:
+        session_id: { type: string }
+        match_id: { type: string }
+        state:
+          type: string
+          enum: [active, paused, ended, deleted]
+        fact_status:
+          type: string
+          enum: [confirmed, waiting, conflicted, corrected, unavailable]
+        snapshot_version: { type: integer, minimum: 0 }
+        score:
+          type: object
+          nullable: true
+          properties:
+            home: { type: [integer, "null"] }
+            away: { type: [integer, "null"] }
+        spoiler_mode:
+          type: string
+          enum: [strict, balanced, fast]
+        delivery_policy:
+          type: string
+          description: 例如 hold_key_events / deliver_confirmed_only。
+        notice:
+          type: string
+          description: 一句边界说明，不得声称与用户转播同步。
+        generated_at: { type: string, format: date-time }

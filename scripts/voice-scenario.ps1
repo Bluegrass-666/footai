@@ -151,12 +151,12 @@ function Stop-Voice {
 
 $newOp = { [guid]::NewGuid().ToString() }
 $frame = {
-    param([int]$Seq)
+    param([int]$Seq, [int]$DurMs = 20)
     [ordered]@{
         segment_id     = ('seg_{0:d4}' -f $Seq)
         sequence       = $Seq
-        audio_offset_ms = (($Seq - 1) * 20)
-        duration_ms    = 20
+        audio_offset_ms = (($Seq - 1) * $DurMs)
+        duration_ms    = $DurMs
         format_version = 'v1'
         capture_state  = 'speech_active'
     }
@@ -262,12 +262,16 @@ try {
         $create3 = Invoke-Api -Method POST -Path '/v1/voice-turns' -Body ([ordered]@{ operation_id = (& $newOp); session_id = $sessionId })
         $turn3 = $create3.Json.turn_id
         Invoke-Api -Method POST -Path ('/v1/voice-turns/{0}/start' -f $turn3) -Body ([ordered]@{ operation_id = (& $newOp) }) | Out-Null
+        # 上限按音频时间轴判断（合同 max_turn_seconds=30 秒），与帧数无关。
+        # 用 60 毫秒帧：501 段即 30.06 秒，越过上限。
         $limited = $false
-        for ($seq = 1; $seq -le 151; $seq++) {
-            $r = Invoke-Api -Method POST -Path ('/v1/voice-turns/{0}/frames' -f $turn3) -Body (& $frame $seq)
+        $sentMs = 0
+        for ($seq = 1; $seq -le 520; $seq++) {
+            $r = Invoke-Api -Method POST -Path ('/v1/voice-turns/{0}/frames' -f $turn3) -Body (& $frame $seq 60)
             if ($r.Status -eq 429) { $limited = $true; break }
+            $sentMs += 60
         }
-        Check -Name 'V9 超过分段上限被限流' -Ok $limited -Detail ('在第 {0} 段被拒' -f $seq)
+        Check -Name 'V9 超过音频时长上限被限流' -Ok $limited -Detail ('在第 {0} 段被拒，已发送 {1} 毫秒' -f $seq, $sentMs)
 
         # 不确定模式：重启服务，封口必须返回 uncertain 且没有可发送文字
         Stop-Voice -Proc $proc
@@ -281,8 +285,8 @@ try {
             -Detail ('状态 {0} text={1}' -f $unc.Json.transcript.state, $unc.Json.transcript.text)
 
         $adopt = Invoke-Api -Method POST -Path ('/v1/voice-turns/{0}/adopt' -f $turn4) -Body ([ordered]@{ operation_id = (& $newOp) })
-        Check -Name 'VP2 本阶段没有 adopt 路径' -Ok ($adopt.Status -eq 404 -or $adopt.Status -eq 405) `
-            -Detail ('状态 {0}' -f $adopt.Status)
+        Check -Name 'V7 未终稿的回合不能采用' -Ok ($adopt.Status -eq 409 -and $adopt.Json.code -eq 'TRANSCRIPT_NOT_FINAL') `
+            -Detail ('状态 {0} {1}' -f $adopt.Status, $adopt.Json.code)
     }
 } finally {
     Stop-Voice -Proc $proc

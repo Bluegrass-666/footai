@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -403,6 +403,36 @@ if ($Stage -eq 'VP3') {
     [void]$checks.Add([pscustomobject]@{
             Kind = 'script'; Name = '场景：voice-asr-scenario.ps1'
             Path = 'scripts/voice-asr-scenario.ps1'; Args = $vp3Args
+        })
+}
+
+if ($Stage -eq 'CP1') {
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：companion-scenario.ps1 -Case cp1'
+            Path = 'scripts/companion-scenario.ps1'; Args = @('-Case', 'cp1')
+        })
+}
+
+if ($Stage -eq 'CP2') {
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：companion-scenario.ps1 -Case cp2'
+            Path = 'scripts/companion-scenario.ps1'; Args = @('-Case', 'cp2')
+        })
+}
+
+if ($Stage -eq 'CP3') {
+    # 语音合成与播放尚未开工（属 CP3）；脚本不存在时按"未实现"记，不当作通过。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：companion-tts-scenario.ps1（CP3 未实现）'
+            Path = 'scripts/companion-tts-scenario.ps1'
+        })
+}
+
+if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {
+    $case = $Stage.ToLower()
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = ('场景：delivery-scenario.ps1 -Case ' + $case)
+            Path = 'scripts/delivery-scenario.ps1'; Args = @('-Case', $case)
         })
 }
 

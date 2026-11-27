@@ -195,8 +195,14 @@ class VoiceTurnController {
     return transport.subscribePartials(turnId);
   }
 
-  /// 采用当前终稿。本轮只记录采用，不提交给问答。
-  Future<bool> adopt({String? editedText}) async {
+  /// 采用当前终稿。服务端只记录采用这一刻；文字交给调用方处置。
+  ///
+  /// [onAdopted] 在服务端确认后触发，带回采用时的文字（编辑版优先），
+  /// 供房间页预填文字提问入口。控制器本身不发起问答。
+  Future<bool> adopt({
+    String? editedText,
+    void Function(String text)? onAdopted,
+  }) async {
     final turnId = _turnId;
     if (turnId == null || _state != VoiceTurnState.review) {
       return false;
@@ -206,6 +212,10 @@ class VoiceTurnController {
     try {
       await transport.adopt(turnId: turnId, operationId: _newOperationId());
       _adopted = true;
+      final adoptedText = editedText;
+      if (adoptedText != null && adoptedText.trim().isNotEmpty) {
+        onAdopted?.call(adoptedText);
+      }
       return true;
     } catch (error) {
       _lastError = error;

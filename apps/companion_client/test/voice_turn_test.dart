@@ -189,6 +189,28 @@ void main() {
     expect(transport.adoptCalls, 1);
   });
 
+  test('采用把编辑后的文字交给调用方', () async {
+    await controller.begin();
+    controller.onFrame(frame(1));
+    await controller.finish();
+    String? delivered;
+    final ok = await controller.adopt(
+      editedText: '刚才那个球越位了吗',
+      onAdopted: (text) => delivered = text,
+    );
+    expect(ok, isTrue);
+    expect(delivered, '刚才那个球越位了吗');
+
+    // 空白文字不触发交接，避免把空串送进提问框。
+    delivered = null;
+    final again = await controller.adopt(
+      editedText: '   ',
+      onAdopted: (text) => delivered = text,
+    );
+    expect(again, isTrue);
+    expect(delivered, isNull);
+  });
+
   test('未到终稿不能采用', () async {
     await controller.begin();
     final ok = await controller.adopt(editedText: 'x');

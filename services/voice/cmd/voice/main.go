@@ -97,7 +97,9 @@ func main() {
 	}).Register(mux)
 
 	httpapi.New(st, httpapi.Config{
-		Recognizer: asr.NewStub(asr.ModeFinalFixed),
+		// 桩按 VOICE_ASR_MODE 构造：uncertain/off 用于验证不确定与降级路径，
+		// engine 模式下桩不参与（见 httpapi 的引擎分支），作为引擎故障时的兜底。
+		Recognizer: asr.NewStub(mode),
 		Engine:     engine,
 		Mode:       mode,
 		Hotwords:   hotwords,
