@@ -9,4 +9,5 @@ use (
 	./services/gateway
 	./services/privacy
 	./services/realtime
+	./services/voice
 )

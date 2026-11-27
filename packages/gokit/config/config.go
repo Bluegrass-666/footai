@@ -44,6 +44,7 @@ var defaultPorts = map[string]int{
 	"realtime":  8083,
 	"privacy":   8084,
 	"director":  8085,
+	"voice":     8086,
 }
 
 // Config 是服务运行所需的全部配置。
@@ -65,7 +66,7 @@ type Config struct {
 func Load(service string) (*Config, error) {
 	port, ok := defaultPorts[service]
 	if !ok {
-		return nil, fmt.Errorf("未知服务名 %q，允许: gateway/facts/companion/realtime/privacy/director", service)
+		return nil, fmt.Errorf("未知服务名 %q，允许: gateway/facts/companion/realtime/privacy/director/voice", service)
 	}
 
 	appEnv := strings.TrimSpace(os.Getenv("APP_ENV"))

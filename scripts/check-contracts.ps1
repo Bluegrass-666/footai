@@ -8,7 +8,7 @@
 
       1. packages/contracts/openapi/openapi.yaml
          · 声明 openapi: 3.x
-         · info.version = 1.3.0（E1 防剧透档位增量）
+         · info.version = 1.4.0（VP1 语音回合增量）
          · 三个健康端点路径齐全：/healthz、/readyz、/version
          · 业务路径齐全：会话、观察、偏好、主体、删除
          · 私人资料头 X-Watch-Session 与幂等键 Idempotency-Key 已登记
@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.3\.0\s*$'
-    Add-Check -Name '契约版本 1.3.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.3.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.4\.0\s*$'
+    Add-Check -Name '契约版本 1.4.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.4.0'
 
     $hasSpoilerMode = $openapi -match 'spoiler_mode' -and $openapi -match 'enum:\s*\[strict,\s*balanced,\s*fast\]'
     Add-Check -Name '防剧透档位字段已登记' -Ok $hasSpoilerMode -Detail 'spoiler_mode: strict | balanced | fast'
@@ -103,7 +103,12 @@ if ($null -eq $openapi) {
         '/v1/subjects/me:',
         '/v1/subjects/me/recovery/codes:',
         '/v1/privacy/deletions:',
-        '/v1/admin/fact-conflicts/{id}/decisions:'
+        '/v1/admin/fact-conflicts/{id}/decisions:',
+        '/v1/voice-turns:',
+        '/v1/voice-turns/{id}/start:',
+        '/v1/voice-turns/{id}/frames:',
+        '/v1/voice-turns/{id}/seal:',
+        '/v1/voice-turns/{id}/cancel:'
     )
     $missingBusiness = @()
     foreach ($p in $businessPaths) {
@@ -154,6 +159,11 @@ $requiredEvents = @(
     'fact.conflict',
     'session.quiet',
     'voice.interrupted',
+    'voice.capture_changed',
+    'voice.transcript_final',
+    'voice.transcript_uncertain',
+    'voice.cancelled',
+    'voice.degraded',
     'memory.paused',
     'deletion.requested',
     'deletion.completed',
@@ -175,7 +185,7 @@ if ($null -eq $events) {
         $cells = @($trimmed.Trim('|') -split '\|')
         if ($cells.Count -lt 2) { continue }
         $firstCell = $cells[0].Trim().Trim('`')
-        if ($firstCell -match '^[a-z]+\.[a-z\-]+$') {
+        if ($firstCell -match '^[a-z]+\.[a-z_\-]+$') {
             $eventRows[$firstCell] = $cells
         }
     }
@@ -190,8 +200,8 @@ if ($null -eq $events) {
         }
     }
 
-    Add-Check -Name '十三个事件齐全' -Ok ($missingEvents.Count -eq 0) `
-        -Detail $(if ($missingEvents.Count -eq 0) { '13/13' } else { '缺: ' + ($missingEvents -join ', ') })
+    Add-Check -Name '十八个事件齐全' -Ok ($missingEvents.Count -eq 0) `
+        -Detail $(if ($missingEvents.Count -eq 0) { '18/18' } else { '缺: ' + ($missingEvents -join ', ') })
 
     Add-Check -Name '每个事件含用户后果与附带状态' -Ok ($thinEvents.Count -eq 0) `
         -Detail $(if ($thinEvents.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($thinEvents -join ', ') })

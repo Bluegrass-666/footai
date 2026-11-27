@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.3.0
+  version: 1.4.0
   description: |
-    契约版本 1.3.0（E1 增量，向后兼容）：本场控制新增防剧透档位 spoiler_mode，
-    与 quiet / text_only / low_motion 共用同一个 control_version。未携带该字段时
-    行为与 1.2.0 一致。覆盖 D1–D7 与 F1–F5 已实现的本场会话、身份与资料、
-    用户观察、删除、公开快照、事实账本投影与新设备恢复。
+    契约版本 1.4.0（VP1 增量，向后兼容）：新增语音回合的六条路径（创建、开始、
+    分段、封口、取消、读取），音频合同固定为单声道 16 kHz pcm_s16le、20–60 毫秒一帧，
+    识别由桩代替，不保存音频与转写文本。未使用语音接口时行为与 1.3.0 一致。
+    1.3.0 的防剧透档位与 1.2.0 的账本投影保持不变。覆盖 D1–D7、F1–F5、E1 与 VP1
+    已实现的本场会话、身份与资料、用户观察、删除、公开快照、事实账本投影、
+    延迟资格判定与语音回合。
 
     通用规则：
     - 所有服务只用于本机开发，默认监听 127.0.0.1；不包含生产网络与真实凭据。
@@ -945,6 +947,179 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/voice-turns:
+    post:
+      tags: [voice]
+      operationId: createVoiceTurn
+      summary: 为一次主动语音创建协商结果
+      description: |
+        创建回合不代表开始录音；只有调用 start 后才可以上传音频分段。
+        同一 session_id + operation_id 重复创建返回同一回合。
+        本版本不保存转写文本，携带 retain_transcript=true 时拒绝。
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceTurnCreate"
+      responses:
+        "201":
+          description: 回合与音频合同
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTurn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/voice-turns/{id}/start:
+    post:
+      tags: [voice]
+      operationId: startVoiceTurn
+      summary: 标记用户已明确开始接收
+      parameters:
+        - $ref: "#/components/parameters/TurnId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id]
+              properties:
+                operation_id: { type: string }
+      responses:
+        "200":
+          description: 回合进入可上传状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTurn"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/voice-turns/{id}/frames:
+    post:
+      tags: [voice]
+      operationId: uploadVoiceFrame
+      summary: 上传一段有序音频
+      description: 序号在回合内严格递增；跳号与取消后的帧都拒绝。
+      parameters:
+        - $ref: "#/components/parameters/TurnId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceFrame"
+      responses:
+        "200":
+          description: 已接收
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  turn_id: { type: string }
+                  segment_id: { type: string }
+                  sequence: { type: integer }
+                  received: { type: boolean }
+                  turn_state: { type: string }
+                  last_sequence: { type: integer }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          description: 分段频率或总量超出保护（VOICE_RATE_LIMITED）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/voice-turns/{id}/seal:
+    post:
+      tags: [voice]
+      operationId: sealVoiceTurn
+      summary: 封口并请求最终转写
+      description: 重复封口返回同一结论，不重新产生转写；识别期间被取消以取消为准。
+      parameters:
+        - $ref: "#/components/parameters/TurnId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id]
+              properties:
+                operation_id: { type: string }
+                last_segment_id: { type: string }
+                last_sequence: { type: integer }
+      responses:
+        "200":
+          description: 整理结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceSealResult"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/voice-turns/{id}/cancel:
+    post:
+      tags: [voice]
+      operationId: cancelVoiceTurn
+      summary: 取消本轮并清理在途内容
+      description: 取消立即生效；之后同回合的帧一律拒绝，重复取消返回同一结论。
+      parameters:
+        - $ref: "#/components/parameters/TurnId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id]
+              properties:
+                operation_id: { type: string }
+                reason: { type: string }
+      responses:
+        "200":
+          description: 取消后的回合状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTurn"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/voice-turns/{id}:
+    get:
+      tags: [voice]
+      operationId: getVoiceTurn
+      summary: 读取当前回合状态
+      description: 只返回状态；不含原始音频，也不含转写文本。
+      parameters:
+        - $ref: "#/components/parameters/TurnId"
+      responses:
+        "200":
+          description: 回合状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTurn"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
   parameters:
     AdminToken:
@@ -969,6 +1144,12 @@ components:
       in: header
       required: true
       description: 幂等键；同键同请求返回首次结果，同键不同请求 409。
+      schema: { type: string, minLength: 1 }
+    TurnId:
+      name: id
+      in: path
+      required: true
+      description: 语音回合标识（vt_ 前缀）。回合只属于一个本场会话。
       schema: { type: string, minLength: 1 }
   responses:
     BadRequest:
@@ -1527,3 +1708,99 @@ components:
           type: [string, "null"]
           format: date-time
         user_notice: { type: string }
+
+    # ---- 语音回合（VP1）----
+    VoiceTurnCreate:
+      type: object
+      required: [operation_id, session_id]
+      description: 创建回合的请求。retain_transcript 为 true 时本版本拒绝。
+      properties:
+        operation_id: { type: string, minLength: 1 }
+        session_id:
+          type: string
+          description: 本场会话标识；字段名是 session_id，路径仍是 /v1/watch-sessions。
+        language_hint: { type: string, examples: [zh-CN] }
+        mode:
+          type: string
+          enum: [push_to_talk]
+          default: push_to_talk
+        retain_transcript:
+          type: boolean
+          default: false
+          description: 本版本固定不接受 true；转写文本不落库。
+    VoiceAudioContract:
+      type: object
+      required: [format_version, channels, sample_rate_hz, encoding, frame_ms, max_turn_seconds, max_silence_ms]
+      properties:
+        format_version: { type: string, examples: [v1] }
+        channels: { type: integer, enum: [1] }
+        sample_rate_hz: { type: integer, enum: [16000] }
+        encoding: { type: string, enum: [pcm_s16le] }
+        frame_ms: { type: integer, minimum: 20, maximum: 60, default: 20 }
+        max_turn_seconds: { type: integer, default: 30 }
+        max_silence_ms: { type: integer, default: 1800 }
+        max_inflight_frames: { type: integer, default: 150 }
+        capture_permission:
+          type: string
+          enum: [user_initiated]
+    VoiceFrame:
+      type: object
+      required: [segment_id, sequence, duration_ms, format_version]
+      properties:
+        segment_id: { type: string, minLength: 1 }
+        sequence: { type: integer, minimum: 1 }
+        audio_offset_ms: { type: integer, minimum: 0, default: 0 }
+        duration_ms: { type: integer, minimum: 20, maximum: 60 }
+        format_version: { type: string, examples: [v1] }
+        capture_state:
+          type: string
+          enum: [silence, speech_candidate, speech_active, end_candidate, uncertain]
+        audio_b64:
+          type: string
+          description: base64 编码的 pcm_s16le 帧；允许省略（元数据帧）。
+    VoiceTurn:
+      type: object
+      required: [turn_id, session_id, state, capture_state, created_at, expires_at]
+      properties:
+        turn_id: { type: string }
+        session_id: { type: string }
+        state:
+          type: string
+          enum: [created, active, sealing, review, uncertain, cancelled, failed, expired]
+        capture_state:
+          type: string
+          enum: [requesting, preparing, capturing, sealing, review, uncertain, failed]
+        contract_version: { type: string, examples: [1.4.0] }
+        audio_contract:
+          $ref: "#/components/schemas/VoiceAudioContract"
+        last_sequence: { type: integer }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        sealed_at:
+          type: [string, "null"]
+          format: date-time
+        cancelled_at:
+          type: [string, "null"]
+          format: date-time
+        plain_user_notice: { type: string }
+        asr_stub: { type: boolean }
+    VoiceTranscript:
+      type: object
+      required: [state, stub]
+      description: 转写候选。stub=true 表示来自桩，不是真识别结果。
+      properties:
+        state:
+          type: string
+          enum: [review, uncertain, failed]
+        text:
+          type: string
+          description: 仅在 review 时出现；不落库、不长期保存。
+        reason: { type: string }
+        stub: { type: boolean }
+    VoiceSealResult:
+      allOf:
+        - $ref: "#/components/schemas/VoiceTurn"
+        - type: object
+          properties:
+            transcript:
+              $ref: "#/components/schemas/VoiceTranscript"

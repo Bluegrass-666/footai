@@ -5,7 +5,7 @@
 //   · 进入前先确认：哪一场、什么模式、事实可能待确认、随时可结束
 //   · 结束不追问原因、不连续确认、不做角色化挽留
 //   · 状态用文字表达，不只靠颜色；关闭动效/声音仍可完成全部任务
-//   · 不请求麦克风/通知/定位，不写本地存储
+//   · 不请求通知与定位，不写本地存储；麦克风只在用户点"开始说话"后请求，且只在那一轮内
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'profile_page.dart';
 import 'session_url.dart';
+import 'voice/voice_panel.dart';
 
 const String kAppVersion = '0.1.0-dev';
 const String kContractVersion = '0.1.0';
@@ -29,6 +30,11 @@ const String kGatewayBase = String.fromEnvironment(
 const String kPrivacyBase = String.fromEnvironment(
   'PRIVACY_BASE_URL',
   defaultValue: 'http://127.0.0.1:8084',
+);
+
+const String kVoiceBase = String.fromEnvironment(
+  'VOICE_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8086',
 );
 
 /// 会话标识的读写见 session_url.dart（浏览器写地址栏，测试环境存内存）。
@@ -1051,7 +1057,7 @@ class _RoomPageState extends State<RoomPage> {
               children: [
                 Expanded(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1089,6 +1095,11 @@ class _RoomPageState extends State<RoomPage> {
                             style: theme.textTheme.bodyMedium
                                 ?.copyWith(color: const Color(0xFF8A5A00)),
                           ),
+                        ],
+                        // 语音放在开关之前：它是本场的输入入口，不该埋在页面最底部
+                        if (!_session.ended) ...[
+                          const Divider(height: 32),
+                          VoicePanel(sessionId: _session.id, baseUrl: kVoiceBase),
                         ],
                         const SizedBox(height: 8),
                         SwitchListTile(

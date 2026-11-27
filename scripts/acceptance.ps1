@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -69,12 +69,12 @@ function Add-Result {
 }
 
 function Invoke-ChildScript {
-    param([string]$RelativePath)
+    param([string]$RelativePath, [string[]]$ScriptArgs = @())
     $full = Join-Path $repoRoot ($RelativePath -replace '/', '\')
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
         return [pscustomobject]@{ Missing = $true; Ok = $false; Code = -1; Output = '' }
     }
-    $output = & pwsh -NoProfile -File $full 2>&1
+    $output = & pwsh -NoProfile -File $full @ScriptArgs 2>&1
     $code = $LASTEXITCODE
     return [pscustomobject]@{
         Missing = $false
@@ -377,6 +377,20 @@ if ($Stage -eq 'F5') {
     [void]$checks.Add([pscustomobject]@{ Kind = 'fact-handovers'; Name = 'F1–F4 交接记录齐全'; Path = '' })
 }
 
+if ($Stage -eq 'VP1') {
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：voice-scenario.ps1 -Case vp1'
+            Path = 'scripts/voice-scenario.ps1'; Args = @('-Case', 'vp1')
+        })
+}
+
+if ($Stage -eq 'VP2') {
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：voice-scenario.ps1 -Case vp2'
+            Path = 'scripts/voice-scenario.ps1'; Args = @('-Case', 'vp2')
+        })
+}
+
 if ($scenarioMap.ContainsKey($Stage)) {    foreach ($s in $scenarioMap[$Stage]) {
         [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = ('场景：' + (Split-Path -Leaf $s)); Path = $s })
     }
@@ -393,8 +407,10 @@ Write-Host ''
 foreach ($c in $checks) {
     switch ($c.Kind) {
         'script' {
-            $command = ('pwsh ' + $c.Path)
-            $r = Invoke-ChildScript -RelativePath $c.Path
+            $argList = @()
+            if ($null -ne $c.PSObject.Properties['Args'] -and $null -ne $c.Args) { $argList = @($c.Args) }
+            $command = (@('pwsh', $c.Path) + $argList) -join ' '
+            $r = Invoke-ChildScript -RelativePath $c.Path -ScriptArgs $argList
             if ($r.Missing) {
                 Add-Result -Name $c.Name -Status 'NOT_IMPLEMENTED' -Detail ('脚本不存在：{0}' -f $c.Path) -Command $command
             } elseif ($r.Ok) {
