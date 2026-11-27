@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"example.com/football-companion/packages/gokit/health"
 	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/logging"
+	"example.com/football-companion/services/director/internal/delivery"
 	"example.com/football-companion/services/director/internal/eligibility"
 	"example.com/football-companion/services/director/internal/source"
 	"example.com/football-companion/services/director/internal/store"
@@ -53,8 +55,22 @@ func main() {
 		Features:        cfg.Features,
 	})
 
+	dst, err := delivery.Open(ctx, cfg.PostgresDSN)
+	if err != nil {
+		logger.Error("投递存储连接池创建失败", "err", err.Error())
+		os.Exit(1)
+	}
+	defer dst.Close()
+
 	mux := http.NewServeMux()
 	handler.Register(mux)
+
+	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, logger))
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/cancel", handleCancel(dst, logger))
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/deliver", handleDeliver(dst, src2(cfg), logger))
+
+	go expireLoop(logger, dst)
 
 	// 管理端点只在本机开发环境注册；非 local 环境对外不存在。
 	if cfg.AppEnv == config.EnvLocal {
@@ -65,6 +81,8 @@ func main() {
 		)
 		mux.HandleFunc("POST /v1/admin/eligibility/evaluate",
 			adminOnly(adminToken, handleEvaluate(st, src, eligibility.DefaultConfig(), logger)))
+		mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries",
+			adminOnly(adminToken, handleEnqueue(dst, src, eligibility.DefaultConfig(), logger)))
 		if adminToken == "" {
 			logger.Warn("LEDGER_ADMIN_TOKEN 未设置，判定端点将一律返回 404")
 		}
@@ -74,6 +92,32 @@ func main() {
 	if err := httpserver.Run(srv, logger); err != nil {
 		logger.Error("服务异常退出", "err", err.Error())
 		os.Exit(1)
+	}
+}
+
+// src2 在非 local 环境下也给送达核对提供只读来源。
+func src2(cfg *config.Config) *source.Client {
+	return source.New(
+		baseURL("GATEWAY_BASE_URL", "http://127.0.0.1:8080"),
+		baseURL("FACTS_BASE_URL", "http://127.0.0.1:8081"),
+	)
+}
+
+// expireLoop 周期把过期未送达的动作收敛为 expired。失败只记日志。
+func expireLoop(logger *slog.Logger, dst *delivery.Store) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		n, err := dst.ExpireQueued(ctx)
+		cancel()
+		if err != nil {
+			logger.Warn("投递动作清扫失败", "err", err.Error())
+			continue
+		}
+		if n > 0 {
+			logger.Info("过期投递动作已收敛", "actions", n)
+		}
 	}
 }
 

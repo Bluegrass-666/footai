@@ -30,6 +30,7 @@ import (
 	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/httpx"
 	"example.com/football-companion/packages/gokit/logging"
+	"example.com/football-companion/services/gateway/internal/factsclient"
 	"example.com/football-companion/services/gateway/internal/store"
 )
 
@@ -81,6 +82,7 @@ func main() {
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/observations", handleCreateObservation(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/observations", handleListObservations(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
 
 	// D3：身份与资料入口默认关闭；关闭时整组路由不注册，访问结果为 404。
 	if cfg.Features["feature_stable_identity"] {
