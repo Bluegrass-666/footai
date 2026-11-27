@@ -24,6 +24,7 @@ import (
 	"example.com/football-companion/services/companion/internal/httpapi"
 	"example.com/football-companion/services/companion/internal/llm"
 	"example.com/football-companion/services/companion/internal/store"
+	"example.com/football-companion/services/companion/internal/ttsclient"
 )
 
 const (
@@ -72,6 +73,13 @@ func main() {
 		logger.Info("生成未启用（COMPANION_LLM_MODE=off）")
 	}
 
+	// 合成是休眠路径：只有 COMPANION_TTS_URL 显式配置且会话 voice_optional 时才请求。
+	var speaker httpapi.Synthesizer
+	if ttsURL := strings.TrimSpace(os.Getenv("COMPANION_TTS_URL")); ttsURL != "" {
+		speaker = ttsclient.New(ttsURL)
+		logger.Info("合成已接入", "url", ttsURL)
+	}
+
 	gatewayURL := envOr("COMPANION_GATEWAY_URL", "http://127.0.0.1:8080")
 	factsURL := envOr("COMPANION_FACTS_URL", "http://127.0.0.1:8081")
 
@@ -96,6 +104,7 @@ func main() {
 		Logger:   logger,
 		Mode:     mode,
 		LLM:      completer,
+		TTS:      speaker,
 	}).Register(mux)
 
 	go staleLoop(logger, st)

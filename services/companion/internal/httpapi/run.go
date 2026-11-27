@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 
 	"example.com/football-companion/services/companion/internal/factsclient"
@@ -10,6 +12,7 @@ import (
 	"example.com/football-companion/services/companion/internal/llm"
 	"example.com/football-companion/services/companion/internal/plan"
 	"example.com/football-companion/services/companion/internal/store"
+	"example.com/football-companion/services/companion/internal/ttsclient"
 	"example.com/football-companion/services/companion/internal/turn"
 )
 
@@ -150,6 +153,8 @@ func (s *Server) present(ctx context.Context, t *store.Turn, class, text string)
 			"turn_id": t.TurnID, "capability": "text_only", "reason": "generation_failed",
 		})
 	}
+	// 文字已经在途，合成永远在它之后；失败只影响声音。
+	s.speak(ctx, t, text)
 }
 
 // blocked 记录被门禁拦下的终态，并把用户可见文案发出去。
@@ -189,4 +194,106 @@ func containsAny(s string, subs ...string) bool {
 		}
 	}
 	return false
+}
+
+// maxSpeechMs 是单条回复的合成时长上限，与表达预算一致。
+const maxSpeechMs = 15000
+
+// maxSpeechFailures 是转无声前允许的连续失败次数。
+const maxSpeechFailures = 3
+
+// speak 在文字呈现之后尝试合成。它是休眠路径：只有 voice_optional 的回合才会走这里，
+// 而本版本会话的 text_only 恒为 true，真实会话不会产生 voice_optional。
+func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
+	if s.cfg.TTS == nil || t.PresentationPolicy != "voice_optional" {
+		return
+	}
+	s.mu.Lock()
+	degraded := s.degraded[t.SessionID]
+	s.mu.Unlock()
+	if degraded {
+		return
+	}
+
+	cur, err := s.cfg.Store.Get(ctx, t.TurnID)
+	if err != nil || cur.State != string(turn.StatePresented) {
+		return
+	}
+
+	sess, err := s.cfg.Sessions.GetSession(ctx, t.SessionID)
+	if err != nil || sess.State != "active" || sess.ControlVersion != t.ControlVersion {
+		return
+	}
+
+	snapshot := ""
+	if t.FactSnapshotVersion != nil {
+		snapshot = *t.FactSnapshotVersion
+	}
+	if snapshot != "" {
+		snap, err := s.cfg.Facts.GetCompanionSnapshot(ctx, sess.MatchID, t.SessionID)
+		if err != nil || snap.SnapshotVersion != snapshot {
+			return
+		}
+	}
+
+	id, err := newSpeechID()
+	if err != nil {
+		return
+	}
+	res, err := s.cfg.TTS.Synthesize(ctx, ttsclient.Request{
+		SpeechID:            id,
+		TurnID:              t.TurnID,
+		SessionID:           t.SessionID,
+		ControlVersion:      t.ControlVersion,
+		FactSnapshotVersion: snapshot,
+		VoicePolicy:         t.PresentationPolicy,
+		Text:                text,
+		MaxDurationMs:       maxSpeechMs,
+		Lang:                "ZH",
+	})
+	if err != nil {
+		s.noteSpeechFailure(t, err)
+		return
+	}
+
+	s.mu.Lock()
+	delete(s.fails, t.SessionID)
+	s.mu.Unlock()
+
+	s.broker.publish(t.TurnID, EventAudioReady, map[string]any{
+		"turn_id":             t.TurnID,
+		"speech_id":           res.SpeechID,
+		"duration_ms":         res.DurationMs,
+		"expires_at":          res.ExpiresAt,
+		"presentation_policy": t.PresentationPolicy,
+		"mode":                res.Mode,
+	})
+}
+
+// noteSpeechFailure 计数连续失败；第三次起本场转无声，不再请求合成。
+func (s *Server) noteSpeechFailure(t *store.Turn, err error) {
+	s.mu.Lock()
+	s.fails[t.SessionID]++
+	n := s.fails[t.SessionID]
+	first := n >= maxSpeechFailures && !s.degraded[t.SessionID]
+	if first {
+		s.degraded[t.SessionID] = true
+	}
+	s.mu.Unlock()
+
+	if first {
+		s.cfg.Logger.Warn("合成连续失败，本场转无声", "session", t.SessionID, "fails", n, "err", err.Error())
+		s.broker.publish(t.TurnID, EventSessionDegraded, map[string]any{
+			"turn_id": t.TurnID, "capability": "text_only", "reason": "speech_failed",
+		})
+	}
+}
+
+// newSpeechID 生成语音包标识，不需要与回合标识同源。
+func newSpeechID() (string, error) {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return "sp-" + hex.EncodeToString(buf), nil
 }

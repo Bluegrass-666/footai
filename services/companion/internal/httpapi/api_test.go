@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"example.com/football-companion/services/companion/internal/gatewayclient"
+	"example.com/football-companion/services/companion/internal/ttsclient"
 	"example.com/football-companion/services/companion/internal/store"
 	"example.com/football-companion/services/companion/internal/turn"
 )
@@ -37,10 +39,14 @@ func (f *fakeStore) Create(_ context.Context, in store.CreateInput) (*store.Turn
 	if existing, ok := f.byNonce[key]; ok {
 		return existing, false, nil
 	}
+	policy := in.PresentationPolicy
+	if policy == "" {
+		policy = "text_only"
+	}
 	t := &store.Turn{
 		TurnID: f.nextID, SessionID: in.SessionID, Origin: in.Origin,
 		State: string(turn.StateReceived), InputDisposition: "accepted",
-		PresentationPolicy: "text_only", ControlVersion: in.ControlVersion,
+		PresentationPolicy: policy, ControlVersion: in.ControlVersion,
 		OpenedAt: time.Now(),
 	}
 	f.turns[t.TurnID] = t
@@ -337,5 +343,147 @@ func TestEventsTerminalWithoutRetentionUsesRealState(t *testing.T) {
 	}
 	if strings.Contains(body, EventReplyReady) {
 		t.Fatalf("已取消的回合不得发 reply.ready: %s", body)
+	}
+}
+
+type fakeTTS struct {
+	res   *ttsclient.Result
+	err   error
+	calls int
+}
+
+func (f *fakeTTS) Synthesize(context.Context, ttsclient.Request) (*ttsclient.Result, error) {
+	f.calls++
+	return f.res, f.err
+}
+
+func collect(t *testing.T, ch <-chan event, n int) []event {
+	t.Helper()
+	out := make([]event, 0, n)
+	deadline := time.After(2 * time.Second)
+	for len(out) < n {
+		select {
+		case ev := <-ch:
+			out = append(out, ev)
+		case <-deadline:
+			t.Fatalf("等事件超时，已收到 %d 个: %+v", len(out), out)
+		}
+	}
+	return out
+}
+
+func TestPresentPublishesAudioReadyAfterReply(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	tts := &fakeTTS{res: &ttsclient.Result{SpeechID: "sp-1", Mode: "stub", DurationMs: 3080}}
+	s.cfg.TTS = tts
+
+	turnRow := &store.Turn{
+		TurnID: "ct-v", SessionID: "s-1", State: string(turn.StateReceived),
+		PresentationPolicy: "voice_optional", ControlVersion: 7, OpenedAt: time.Now(),
+	}
+	fs := s.cfg.Store.(*fakeStore)
+	fs.turns["ct-v"] = turnRow
+
+	ch, cancel := s.broker.subscribe("ct-v")
+	defer cancel()
+
+	s.present(context.Background(), turnRow, "fact_answer", "这场一比零")
+
+	events := collect(t, ch, 2)
+	if events[0].name != EventReplyReady || events[1].name != EventAudioReady {
+		t.Fatalf("应先文字后声音，得到 %s / %s", events[0].name, events[1].name)
+	}
+	if tts.calls != 1 {
+		t.Fatalf("应请求一次合成，得到 %d", tts.calls)
+	}
+}
+
+func TestTextOnlyTurnSkipsSynthesis(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	tts := &fakeTTS{res: &ttsclient.Result{SpeechID: "sp-1", Mode: "stub"}}
+	s.cfg.TTS = tts
+
+	turnRow := &store.Turn{
+		TurnID: "ct-t", SessionID: "s-1", State: string(turn.StateReceived),
+		PresentationPolicy: "text_only", ControlVersion: 7, OpenedAt: time.Now(),
+	}
+	s.cfg.Store.(*fakeStore).turns["ct-t"] = turnRow
+
+	s.present(context.Background(), turnRow, "fact_answer", "这场一比零")
+	if tts.calls != 0 {
+		t.Fatalf("仅文字回合不应请求合成，得到 %d 次", tts.calls)
+	}
+}
+
+func TestSynthesisFailuresDegradeSession(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	tts := &fakeTTS{err: errors.New("boom")}
+	s.cfg.TTS = tts
+
+	fs := s.cfg.Store.(*fakeStore)
+	for i := 0; i < maxSpeechFailures+1; i++ {
+		id := "ct-f" + strconv.Itoa(i)
+		row := &store.Turn{
+			TurnID: id, SessionID: "s-1", State: string(turn.StateReceived),
+			PresentationPolicy: "voice_optional", ControlVersion: 7, OpenedAt: time.Now(),
+		}
+		fs.turns[id] = row
+		s.present(context.Background(), row, "fact_answer", "这场一比零")
+	}
+	if tts.calls != maxSpeechFailures {
+		t.Fatalf("转无声后不应继续请求，期望 %d 次，得到 %d", maxSpeechFailures, tts.calls)
+	}
+	if !s.degraded["s-1"] {
+		t.Fatal("连续失败后本场应转无声")
+	}
+}
+
+func TestOpenUsesVoicePolicyOnlyWhenSessionAllows(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	s.cfg.TTS = &fakeTTS{}
+	rec := do(s, "POST", "/v1/companion-turns",
+		`{"session_id":"s-1","origin":"user_text","text":"问问","client_nonce":"k-1"}`,
+		map[string]string{"Idempotency-Key": "k-1"})
+	var created store.Turn
+	if err := json.NewDecoder(rec.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if created.PresentationPolicy != "text_only" {
+		t.Fatalf("仅文字会话应产出 text_only，得到 %s", created.PresentationPolicy)
+	}
+
+	voiceSession := `{"session_id":"s-1","match_id":"m-1","state":"active","quiet":true,"text_only":false,"spoiler_mode":"strict","control_version":7,"display_mode":"personal"}`
+	s2 := testServer(t, newFakeStore(), voiceSession, http.StatusOK)
+	s2.cfg.TTS = &fakeTTS{}
+	rec2 := do(s2, "POST", "/v1/companion-turns",
+		`{"session_id":"s-1","origin":"user_text","text":"问问","client_nonce":"k-2"}`,
+		map[string]string{"Idempotency-Key": "k-2"})
+	var created2 store.Turn
+	if err := json.NewDecoder(rec2.Body).Decode(&created2); err != nil {
+		t.Fatal(err)
+	}
+	if created2.PresentationPolicy != "voice_optional" {
+		t.Fatalf("允许声音的会话应产出 voice_optional，得到 %s", created2.PresentationPolicy)
+	}
+}
+
+func TestEventsReplaysRetainedAudioReady(t *testing.T) {
+	fs := newFakeStore()
+	fs.turns["ct-a"] = &store.Turn{
+		TurnID: "ct-a", SessionID: "s-1", State: string(turn.StatePresented),
+		PresentationPolicy: "voice_optional", OpenedAt: time.Now(),
+	}
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	s.broker.publish("ct-a", EventAudioReady, map[string]any{
+		"turn_id": "ct-a", "speech_id": "sp-late", "duration_ms": 3080, "mode": "stub",
+	})
+
+	rec := do(s, "GET", "/v1/companion-turns/ct-a/events", "", nil)
+	body := rec.Body.String()
+	if !strings.Contains(body, "event: "+EventAudioReady) {
+		t.Fatalf("迟到订阅应补发 audio.ready，得到: %s", body)
+	}
+	if !strings.Contains(body, "sp-late") {
+		t.Fatalf("补发事件应带语音包标识: %s", body)
 	}
 }

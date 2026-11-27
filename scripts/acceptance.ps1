@@ -421,10 +421,10 @@ if ($Stage -eq 'CP2') {
 }
 
 if ($Stage -eq 'CP3') {
-    # 语音合成与播放尚未开工（属 CP3）；脚本不存在时按"未实现"记，不当作通过。
+    # CP3a：合成合同、仅文字边界与共享显示。真声音与播放验收属 CP3b。
     [void]$checks.Add([pscustomobject]@{
-            Kind = 'script'; Name = '场景：companion-tts-scenario.ps1（CP3 未实现）'
-            Path = 'scripts/companion-tts-scenario.ps1'
+            Kind = 'script'; Name = '场景：companion-tts-scenario.ps1 -Case all'
+            Path = 'scripts/companion-tts-scenario.ps1'; Args = @('-Case', 'all')
         })
 }
 

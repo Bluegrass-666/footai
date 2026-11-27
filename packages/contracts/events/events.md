@@ -31,6 +31,8 @@
 | `deletion.completed` | 可删除内容已清理 | 不恢复旧内容 | 完成范围、最小例外说明 | 任何再出现即按事故处理 |
 | `stage.degraded` | 舞台因性能 / 控制 / 事实原因降级 | 保留文字与控制 | 降级原因、可恢复条件 | 不得用动画替代关键信息 |
 | `notification.disabled` | 用户关闭一类通知 | 该类别进入冷却 | 类别、关闭来源、冷却状态 | 不得换渠道补发 |
+| `audio.ready` | 一段已定稿回复的音频就绪且第二次资格核对通过 | 用户可能听到这句话；文字已在屏上 | 回合标识、语音包标识、时长、过期时刻、呈现策略、合成模式 | 已取消回合不得补发；不得携带正文或音频字节 |
+| `playback.changed` | 本场播放状态发生变化 | 用户知道此刻有没有声音、为什么没有 | 会话、回合、状态、原因类别 | 不得用弹窗或音效替代文字说明；不得带正文 |
 
 ## 契约评审六问
 
@@ -47,4 +49,4 @@
 
 ## 命名规则
 
-`<域>.<动作>`，域取自：`fact` / `session` / `voice` / `reply` / `delivery` / `memory` / `deletion` / `stage` / `notification`。新增域需同时更新 `../domain/glossary.md` 与 `../../../CONTEXT.md`。
+`<域>.<动作>`，域取自：`fact` / `session` / `voice` / `reply` / `delivery` / `memory` / `deletion` / `stage` / `notification` / `audio` / `playback`。新增域需同时更新 `../domain/glossary.md` 与 `../../../CONTEXT.md`。

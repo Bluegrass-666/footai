@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.7.0
+  version: 1.8.0
   description: |
+    契约版本 1.8.0（CP3a 增量，向后兼容）：新增语音合成（建立合成、读取音频）与
+    播放状态（读取、迁移）。音频只驻内存 120 秒，不落盘；回合取消、会话结束或版本变化后
+    读取返回 410。共享显示下音频返回 403。本版本 text_only 语义不变：仍无真实声音，
+    设置 text_only=false 继续返回 409。
+
     契约版本 1.7.0（DA1–DA3 增量，向后兼容）：新增投递动作（本场会话的入队、读取、取消）
     与会话级快照。投递动作只记呈现意图、版本与终态，不含观察原文；会话快照在事实未知时
     比分为空，不以 0:0 冒充。
@@ -1456,6 +1461,136 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /v1/speech:
+    post:
+      tags: [speech]
+      operationId: createSpeech
+      summary: 为已定稿的回合成一段音频
+      description: |
+        内部接口。只接受通过门禁的定稿文本与合格回合：text_only、会话已结束、
+        回合已取消、版本不一致、预计时长超限一律拒绝，且不建立任务。
+        同一 turn_id 重复请求返回同一 speech_id。音频只驻内存 120 秒，不落盘、不进日志。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpeechRequest"
+      responses:
+        "202":
+          description: 已接受合成
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpeechAccepted"
+        "409":
+          description: 不合格回合、超长或重复请求冲突（speech_not_eligible / speech_too_long）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: 合成失败或队列已满（speech_failed）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "504":
+          description: 合成超时（speech_timeout）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/speech/{id}/audio:
+    get:
+      tags: [speech]
+      operationId: getSpeechAudio
+      summary: 读取合成音频
+      description: |
+        只在音频仍有效时返回字节。过期、已作废、会话已结束返回 410；
+        共享显示下返回 403。响应不得包含任何文本内容。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+        - name: session_id
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: 音频字节
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "410":
+          description: 音频已过期或已作废
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /v1/playback/{session_id}:
+    get:
+      tags: [playback]
+      operationId: getPlayback
+      summary: 读取播放状态
+      description: |
+        返回本场当前的播放状态、所属回合与原因类别。不含正文与音频字节。
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: 播放状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybackState"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [playback]
+      operationId: transitionPlayback
+      summary: 迁移播放状态
+      description: |
+        由前端与服务端共同驱动。迁移必须携带会话、回合与当前控制版本；
+        版本过期返回 409。stopped 与 ended 不可回到 playing。
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaybackTransition"
+      responses:
+        "200":
+          description: 迁移后的状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybackState"
+        "409":
+          description: 版本过期或非法迁移
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
 components:
   parameters:
     AdminToken:
@@ -2363,3 +2498,59 @@ components:
           type: string
           description: 一句边界说明，不得声称与用户转播同步。
         generated_at: { type: string, format: date-time }
+
+    SpeechRequest:
+      type: object
+      required: [speech_id, turn_id, session_id, control_version, voice_policy, text, max_duration_ms]
+      description: |
+        合成请求。text 必须是已通过门禁的定稿，合成层不得改写。
+      properties:
+        speech_id: { type: string }
+        turn_id: { type: string }
+        session_id: { type: string }
+        control_version: { type: integer, minimum: 1 }
+        fact_snapshot_version: { type: string }
+        voice_policy:
+          type: string
+          enum: [text_only, voice_optional]
+        text: { type: string, maxLength: 200 }
+        max_duration_ms: { type: integer, minimum: 500, maximum: 30000 }
+        lang: { type: string, enum: [ZH] }
+
+    SpeechAccepted:
+      type: object
+      required: [speech_id, mode, expires_at]
+      properties:
+        speech_id: { type: string }
+        mode:
+          type: string
+          enum: [stub, local]
+          description: stub 产物为等长静音，只用于门禁与联调。
+        duration_ms: { type: integer, minimum: 0 }
+        expires_at: { type: string, format: date-time }
+
+    PlaybackState:
+      type: object
+      required: [session_id, state, updated_at]
+      properties:
+        session_id: { type: string }
+        turn_id: { type: [string, "null"] }
+        state:
+          type: string
+          enum: [idle, armed, playing, stopped, ended, blocked]
+        reason:
+          type: string
+          description: 状态原因类别；不承载正文。
+        control_version: { type: integer, minimum: 0 }
+        updated_at: { type: string, format: date-time }
+
+    PlaybackTransition:
+      type: object
+      required: [state]
+      properties:
+        turn_id: { type: string }
+        state:
+          type: string
+          enum: [armed, playing, stopped, ended, blocked]
+        reason: { type: string }
+        control_version: { type: integer, minimum: 1 }

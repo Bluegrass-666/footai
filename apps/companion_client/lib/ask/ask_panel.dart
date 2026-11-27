@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'ask_api.dart';
+import 'audio_player.dart';
 
 /// 文字提问面板。
 class AskPanel extends StatefulWidget {
@@ -20,6 +21,8 @@ class AskPanel extends StatefulWidget {
     required this.baseUrl,
     this.sessionEnded = false,
     this.api,
+    this.voiceAllowed = false,
+    this.player,
     this.replyTimeout = const Duration(seconds: 12),
   });
 
@@ -31,6 +34,12 @@ class AskPanel extends StatefulWidget {
 
   /// 测试用注入；为空时按 `baseUrl` 建 HTTP 客户端。
   final AskApi? api;
+
+  /// 本场是否允许声音。默认关闭；只有服务端不再限制仅文字时才打开。
+  final bool voiceAllowed;
+
+  /// 测试用注入的播放器；为空时按平台创建。
+  final AudioPlayer? player;
 
   /// 等待回复的上限。超时后给出可继续看球的说明。
   final Duration replyTimeout;
@@ -46,13 +55,17 @@ class AskPanelState extends State<AskPanel> {
   static const String _waitingMessage = '正在整理';
   static const String _deadlineMessage = '这次没有及时整理好，你可以继续看比赛或改用文字。';
   static const String _cancelledMessage = '这一轮已停止。';
+  static const String _speakingMessage = '正在说话';
+  static const String _mutedMessage = '已静音';
 
   late final AskApi _api = widget.api ?? AskApi(baseUrl: widget.baseUrl);
+  late final AudioPlayer _player = widget.player ?? AudioPlayer();
   final TextEditingController _text = TextEditingController();
 
   String _status = '';
   String? _answer;
   bool _inFlight = false;
+  bool _speaking = false;
   String? _turnId;
 
   /// 只有通过语音采用带进来的发送才带这个 id；用过一次即清空。
@@ -82,6 +95,7 @@ class AskPanelState extends State<AskPanel> {
 
   @override
   void dispose() {
+    _player.stop();
     _timeoutTimer?.cancel();
     _eventsSub?.cancel();
     _text.dispose();
@@ -113,6 +127,8 @@ class AskPanelState extends State<AskPanel> {
     final voiceTurnId = _sourceVoiceTurnId;
     _sourceVoiceTurnId = null;
 
+    _player.stop();
+    _speaking = false;
     final seq = ++_requestSeq;
     setState(() {
       _inFlight = true;
@@ -152,11 +168,25 @@ class AskPanelState extends State<AskPanel> {
     if (event.name == 'reply.ready') {
       final text = event.text;
       if (text == null) return;
-      _stopWaiting();
+      // 文字已经到了，不再计时；但允许声音时还要等 audio.ready，不能提前退订。
+      _timeoutTimer?.cancel();
+      _timeoutTimer = null;
       setState(() {
         _inFlight = false;
         _status = '';
         _answer = text;
+      });
+      return;
+    }
+    if (event.name == 'audio.ready') {
+      if (!widget.voiceAllowed) return;
+      final speechId = event.data['speech_id'];
+      if (speechId is! String || speechId.isEmpty) return;
+      _player.play(speechAudioUrl(speechId, widget.sessionId));
+      _stopWaiting();
+      setState(() {
+        _speaking = true;
+        _status = _speakingMessage;
       });
       return;
     }
@@ -205,7 +235,17 @@ class AskPanelState extends State<AskPanel> {
   }
 
   Future<void> _stop() async {
-    if (!_inFlight) return;
+    if (!_inFlight && !_speaking) return;
+    // 先本地静音，再上报；服务端确认与否都不改变"已停止"的显示。
+    _player.stop();
+    _speaking = false;
+    if (!_inFlight) {
+      // 正在说话时按停止：只静音，不说"这一轮已停止"。
+      setState(() {
+        _status = _mutedMessage;
+      });
+      return;
+    }
     _requestSeq += 1;
     _stopWaiting();
     final turnId = _turnId;
@@ -225,6 +265,8 @@ class AskPanelState extends State<AskPanel> {
   }
 
   void _abortForEnded() {
+    _player.stop();
+    _speaking = false;
     _requestSeq += 1;
     _stopWaiting();
     final turnId = _turnId;
@@ -274,9 +316,9 @@ class AskPanelState extends State<AskPanel> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (!_inFlight)
+              if (!_inFlight && !_speaking)
                 FilledButton(onPressed: _send, child: const Text('发送')),
-              if (_inFlight)
+              if (_inFlight || _speaking)
                 TextButton(onPressed: _stop, child: const Text('停止')),
             ],
           ),

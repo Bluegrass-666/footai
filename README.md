@@ -4,7 +4,7 @@
 
 用户可选择安静、文字、低动态或更热闹的本场体验；在需要时主动提问、查看已确认的比赛状态、管理自己明确保存的偏好与提醒，并随时自然结束。角色可以有稳定的足球审美和有限反应，但不成为事实权威、现实关系替代或需要用户照顾的主体。
 
-工作区包含 Flutter 用户端（`apps/companion_client`）、六个 Go 服务（`services/`）与共享契约（`packages/contracts`）。用户端与服务不直接共享代码，只共享合同。
+工作区包含 Flutter 用户端（`apps/companion_client`）、七个 Go 服务（`services/`，含合成服务 `tts`）与共享契约（`packages/contracts`）。用户端与服务不直接共享代码，只共享合同。
 
 ## 当前阶段
 
@@ -33,7 +33,7 @@ football-companion/
 ├─ go.work                      Go 工作区（S2 填充）
 ├─ apps/
 │  └─ companion_client/         Flutter 用户端（多端壳，协议与无障碍优先）
-├─ services/                    六个服务，各自独立模块边界
+├─ services/                    七个服务，各自独立模块边界
 │  ├─ gateway/                  会话、权限与外部入口
 │  ├─ facts/                    比赛事实、来源、确认与更正
 │  ├─ companion/                对话编排、许可检查、降级
@@ -72,7 +72,7 @@ pwsh scripts/check-defaults.ps1
 docker compose --env-file .env.local -f infrastructure/compose/compose.yaml up -d
 
 # 3. 服务（工作区根不是模块，按模块构建）
-go build ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/...
+go build ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/... ./services/voice/... ./services/tts/...
 pwsh scripts/check-services.ps1
 
 # 4. 用户端

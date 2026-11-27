@@ -20,6 +20,19 @@ const String kCompanionBaseUrl = String.fromEnvironment(
   defaultValue: 'http://127.0.0.1:8082',
 );
 
+/// 合成服务地址。音频只在合成服务上取，问答服务不转发字节。
+const String kTtsBaseUrl = String.fromEnvironment(
+  'TTS_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8087',
+);
+
+/// 一段音频的读取地址。会话参数用于服务端再核对一次资格。
+String speechAudioUrl(String speechId, String sessionId) {
+  final id = Uri.encodeComponent(speechId);
+  final sid = Uri.encodeQueryComponent(sessionId);
+  return '$kTtsBaseUrl/v1/speech/$id/audio?session_id=$sid';
+}
+
 /// 服务端返回的错误。
 class AskApiException implements Exception {
   AskApiException(this.code, this.message, {this.statusCode, this.requestId});

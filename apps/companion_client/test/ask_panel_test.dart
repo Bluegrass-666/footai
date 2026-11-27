@@ -9,6 +9,8 @@ import 'dart:async';
 
 import 'package:companion_client/ask/ask_api.dart';
 import 'package:companion_client/ask/ask_panel.dart';
+import 'package:companion_client/ask/audio_player.dart';
+import 'package:companion_client/ask/audio_sink.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -61,14 +63,33 @@ Widget _wrap(Widget child) {
   );
 }
 
-AskPanel _panel(_FakeAskApi api, {Key? key, bool sessionEnded = false}) {
+AskPanel _panel(
+  _FakeAskApi api, {
+  Key? key,
+  bool sessionEnded = false,
+  bool voiceAllowed = false,
+  AudioPlayer? player,
+}) {
   return AskPanel(
     key: key,
     sessionId: 'ws_test',
     baseUrl: 'http://127.0.0.1:1',
     api: api,
     sessionEnded: sessionEnded,
+    voiceAllowed: voiceAllowed,
+    player: player,
   );
+}
+
+class _FakeSink implements AudioSink {
+  final List<String> played = <String>[];
+  int stops = 0;
+
+  @override
+  Future<void> play(String url) async => played.add(url);
+
+  @override
+  void stop() => stops += 1;
 }
 
 void main() {
@@ -172,5 +193,66 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('这一轮已停止。'), findsOneWidget);
+  });
+
+  _audioTests();
+}
+
+void _audioTests() {
+  testWidgets('允许声音时按 audio.ready 播放，停止先本地静音', (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true, player: AudioPlayer(sink: sink))));
+
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'state': 'presented',
+      'class': 'fact_answer',
+      'text': '目前一比零。',
+    });
+    await tester.pump();
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'speech_id': 'sp-1',
+      'duration_ms': 3080,
+      'mode': 'stub',
+    });
+    await tester.pump();
+    await tester.pump();
+
+    expect(sink.played.length, 1);
+    expect(sink.played.first, contains('/v1/speech/sp-1/audio'));
+    expect(find.text('正在说话'), findsOneWidget);
+
+    final before = sink.stops;
+    await tester.tap(find.text('停止'));
+    await tester.pump();
+    expect(sink.stops, greaterThan(before), reason: '停止应先本地静音');
+  });
+
+  testWidgets('仅文字会话忽略 audio.ready', (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api, player: AudioPlayer(sink: sink))));
+
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+
+    api.emit('audio.ready', <String, dynamic>{'speech_id': 'sp-1'});
+    await tester.pump();
+
+    expect(sink.played, isEmpty);
+    expect(find.text('正在说话'), findsNothing);
   });
 }

@@ -8,7 +8,7 @@
 
       1. packages/contracts/openapi/openapi.yaml
          · 声明 openapi: 3.x
-         · info.version = 1.7.0（DA1–DA3 投递与取消链增量）
+         · info.version = 1.8.0（CP3a 合成与播放增量）
          · 三个健康端点路径齐全：/healthz、/readyz、/version
          · 业务路径齐全：会话、观察、偏好、主体、删除
          · 私人资料头 X-Watch-Session 与幂等键 Idempotency-Key 已登记
@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.7\.0\s*$'
-    Add-Check -Name '契约版本 1.7.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.7.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.8\.0\s*$'
+    Add-Check -Name '契约版本 1.8.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.8.0'
 
     $hasSpoilerMode = $openapi -match 'spoiler_mode' -and $openapi -match 'enum:\s*\[strict,\s*balanced,\s*fast\]'
     Add-Check -Name '防剧透档位字段已登记' -Ok $hasSpoilerMode -Detail 'spoiler_mode: strict | balanced | fast'
@@ -119,7 +119,10 @@ if ($null -eq $openapi) {
         '/v1/watch-sessions/{id}/snapshot:',
         '/v1/watch-sessions/{id}/deliveries:',
         '/v1/watch-sessions/{id}/deliveries/{action_id}/cancel:',
-        '/v1/watch-sessions/{id}/deliveries/{action_id}/deliver:'
+        '/v1/watch-sessions/{id}/deliveries/{action_id}/deliver:',
+        '/v1/speech:',
+        '/v1/speech/{id}/audio:',
+        '/v1/playback/{session_id}:'
     )
     $missingBusiness = @()
     foreach ($p in $businessPaths) {
@@ -136,7 +139,8 @@ if ($null -eq $openapi) {
     $requiredCodes = @(
         'session_ended', 'identity_required', 'idempotency_conflict',
         'unauthorized_scope', 'object_deleted', 'version_conflict',
-        'invalid_recovery_code', 'invalid_recovery_challenge'
+        'invalid_recovery_code', 'invalid_recovery_challenge',
+        'speech_not_eligible', 'speech_too_long', 'speech_timeout', 'speech_failed'
     )
     $missingCodes = @()
     foreach ($c in $requiredCodes) {
@@ -188,7 +192,9 @@ $requiredEvents = @(
     'deletion.requested',
     'deletion.completed',
     'stage.degraded',
-    'notification.disabled'
+    'notification.disabled',
+    'audio.ready',
+    'playback.changed'
 )
 
 $events = Read-ContractFile $eventsRel
@@ -220,8 +226,8 @@ if ($null -eq $events) {
         }
     }
 
-    Add-Check -Name '二十七个事件齐全' -Ok ($missingEvents.Count -eq 0) `
-        -Detail $(if ($missingEvents.Count -eq 0) { '27/27' } else { '缺: ' + ($missingEvents -join ', ') })
+    Add-Check -Name '二十九个事件齐全' -Ok ($missingEvents.Count -eq 0) `
+        -Detail $(if ($missingEvents.Count -eq 0) { '29/29' } else { '缺: ' + ($missingEvents -join ', ') })
 
     Add-Check -Name '每个事件含用户后果与附带状态' -Ok ($thinEvents.Count -eq 0) `
         -Detail $(if ($thinEvents.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($thinEvents -join ', ') })

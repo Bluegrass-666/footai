@@ -20,6 +20,7 @@ import (
 	"example.com/football-companion/packages/gokit/logging"
 	"example.com/football-companion/services/director/internal/delivery"
 	"example.com/football-companion/services/director/internal/eligibility"
+	"example.com/football-companion/services/director/internal/playback"
 	"example.com/football-companion/services/director/internal/source"
 	"example.com/football-companion/services/director/internal/store"
 )
@@ -64,6 +65,9 @@ func main() {
 
 	mux := http.NewServeMux()
 	handler.Register(mux)
+
+	// 播放状态只驻内存：重启回到 idle，属于失败关闭。
+	playback.Handler{Store: playback.New(playback.LogPublisher{Logger: logger})}.Register(mux)
 
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, logger))

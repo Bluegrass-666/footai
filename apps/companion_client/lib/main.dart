@@ -1114,6 +1114,8 @@ class _RoomPageState extends State<RoomPage> {
                           sessionId: _session.id,
                           baseUrl: kCompanionBase,
                           sessionEnded: _session.ended,
+                          // 会话仍限制仅文字时，前端不发起任何播放。
+                          voiceAllowed: !_session.textOnly,
                         ),
                         if (!_session.ended) ...[
                           const Divider(height: 32),

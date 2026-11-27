@@ -24,6 +24,7 @@ import (
 	"example.com/football-companion/services/companion/internal/gatewayclient"
 	"example.com/football-companion/services/companion/internal/llm"
 	"example.com/football-companion/services/companion/internal/store"
+	"example.com/football-companion/services/companion/internal/ttsclient"
 	"example.com/football-companion/services/companion/internal/turn"
 )
 
@@ -33,6 +34,7 @@ const (
 	EventReplyReady      = "reply.ready"
 	EventReplyCancelled  = "reply.cancelled"
 	EventSessionDegraded = "session.degraded"
+	EventAudioReady      = "audio.ready"
 )
 
 // Config 是 handler 的依赖。
@@ -45,6 +47,13 @@ type Config struct {
 	Mode llm.Mode
 	// LLM 是生成器；Mode=stub 时用桩，Mode=live 时用真模型。
 	LLM llm.Completer
+	// TTS 是合成器；nil 表示本进程不请求合成（默认）。
+	TTS Synthesizer
+}
+
+// Synthesizer 是本包需要的合成能力。抽成接口便于离线测试。
+type Synthesizer interface {
+	Synthesize(ctx context.Context, req ttsclient.Request) (*ttsclient.Result, error)
 }
 
 // Store 是本包需要的持久层行为。抽成接口是为了让 handler 的错误映射与
@@ -61,13 +70,21 @@ type Store interface {
 
 // Server 持有 broker 与依赖。
 type Server struct {
-	cfg    Config
-	broker *broker
+	cfg      Config
+	broker   *broker
+	mu       sync.Mutex
+	fails    map[string]int  // session_id -> 连续合成失败次数
+	degraded map[string]bool // session_id -> 已转无声
 }
 
 // New 创建并注册路由。
 func New(cfg Config) *Server {
-	return &Server{cfg: cfg, broker: newBroker()}
+	return &Server{
+		cfg:      cfg,
+		broker:   newBroker(),
+		fails:    map[string]int{},
+		degraded: map[string]bool{},
+	}
 }
 
 // Register 注册路由。
@@ -128,12 +145,18 @@ func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	policy := "text_only"
+	if !sess.TextOnly && s.cfg.TTS != nil {
+		policy = "voice_optional"
+	}
+
 	t, created, err := s.cfg.Store.Create(r.Context(), store.CreateInput{
-		SessionID:         req.SessionID,
-		ClientNonce:       nonce,
-		Origin:            req.Origin,
-		ControlVersion:    sess.ControlVersion,
-		SourceVoiceTurnID: req.SourceVoiceTurnID,
+		SessionID:          req.SessionID,
+		ClientNonce:        nonce,
+		Origin:             req.Origin,
+		ControlVersion:     sess.ControlVersion,
+		SourceVoiceTurnID:  req.SourceVoiceTurnID,
+		PresentationPolicy: policy,
 	})
 	if errors.Is(err, store.ErrSessionMissing) {
 		httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "本场会话不存在")
@@ -235,18 +258,29 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	// 允许声音的回合在 reply.ready 之后还要等 audio.ready；等待有上限。
+	voicePending := t.PresentationPolicy == "voice_optional" && s.cfg.TTS != nil
+	var audioWait <-chan time.Time
+
 	ch, cancel := s.broker.subscribe(turnID)
 	defer cancel()
 
 	// 订阅建立后先看保留事件：回合可能在建立到订阅之间就已呈现。
 	if ev, ok := s.broker.lastEvent(turnID); ok {
 		writeEvent(w, flusher, ev.name, ev.data)
-		if ev.name == EventReplyReady || ev.name == EventReplyCancelled {
+		switch {
+		case ev.name == EventReplyCancelled:
 			return
+		case ev.name == EventAudioReady:
+			return
+		case ev.name == EventReplyReady && !voicePending:
+			return
+		case ev.name == EventReplyReady:
+			audioWait = time.After(audioWaitLimit)
 		}
 	}
 
-	if turn.IsTerminal(turn.State(t.State)) {
+	if turn.IsTerminal(turn.State(t.State)) && audioWait == nil {
 		// 终态却还没有保留事件：发布可能正在路上，给一个很短的窗口，
 		// 超时再按真实终态回一条，绝不把 presented 说成 cancelled。
 		select {
@@ -265,6 +299,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-audioWait:
+			return
 		case <-heartbeat.C:
 			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
 			flusher.Flush()
@@ -273,7 +309,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeEvent(w, flusher, ev.name, ev.data)
-			if ev.name == EventReplyReady || ev.name == EventReplyCancelled {
+			switch {
+			case ev.name == EventReplyCancelled || ev.name == EventAudioReady:
+				return
+			case ev.name == EventReplyReady && !voicePending:
+				return
+			case ev.name == EventReplyReady:
+				audioWait = time.After(audioWaitLimit)
+			case ev.name == EventSessionDegraded && voicePending:
 				return
 			}
 		}
@@ -308,6 +351,9 @@ func digest(text string) (int, string) {
 // 客户端在回合建立后才订阅 SSE，固定文案类回合可能在订阅前就已呈现；
 // 让迟到订阅拿到当条事件，而不是被迫猜一个终态。
 const retainedTTL = 60 * time.Second
+
+// audioWaitLimit 是 reply.ready 之后再等声音的上限；超时即关流，前端按无声处理。
+const audioWaitLimit = 10 * time.Second
 
 type broker struct {
 	mu   sync.Mutex
