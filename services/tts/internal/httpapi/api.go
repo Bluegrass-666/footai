@@ -1,0 +1,291 @@
+// Package httpapi 暴露合成与音频读取接口。
+//
+// 约束（CP3 施工设计 §4）：
+//   - 只接受合格回合的定稿文本，不改写、不扩写；
+//   - 硬超时 3 秒、队列上限 4，满载快速失败；
+//   - 同一 turn_id 幂等，返回同一 speech_id；
+//   - 音频只在内存，读取时再核对会话状态、可见性与控制版本。
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
+	"example.com/football-companion/services/tts/internal/audiostream"
+	"example.com/football-companion/services/tts/internal/session"
+	"example.com/football-companion/services/tts/internal/synth"
+)
+
+// Config 是 handler 的依赖。
+type Config struct {
+	// Synth 为 nil 表示合成关闭（TTS_MODE=off）。
+	Synth    synth.Synth
+	Mode     synth.Mode
+	Store    *audiostream.Store
+	Sessions session.Provider
+	Logger   *slog.Logger
+	// Timeout 是单次合成的硬超时，默认 3 秒。
+	Timeout time.Duration
+	// QueueCap 是同时合成的上限，默认 4。
+	QueueCap int
+	// MaxChars 是单条文本的字数上限，默认 200。
+	MaxChars int
+}
+
+// Server 持有合成队列与会话读取。
+type Server struct {
+	cfg    Config
+	sem    chan struct{}
+	mu     sync.Mutex
+	turn   map[string]string // turn_id -> speech_id
+	fails  map[string]int    // session_id -> 连续失败次数
+	logger *slog.Logger
+}
+
+// New 创建 Server。
+func New(cfg Config) *Server {
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = 3 * time.Second
+	}
+	if cfg.QueueCap <= 0 {
+		cfg.QueueCap = 4
+	}
+	if cfg.MaxChars <= 0 {
+		cfg.MaxChars = 200
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Server{
+		cfg:    cfg,
+		sem:    make(chan struct{}, cfg.QueueCap),
+		turn:   map[string]string{},
+		fails:  map[string]int{},
+		logger: logger,
+	}
+}
+
+// Register 挂载路由。
+func (s *Server) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/speech", s.handleCreate)
+	mux.HandleFunc("GET /v1/speech/{id}/audio", s.handleAudio)
+}
+
+type speechRequest struct {
+	SpeechID            string `json:"speech_id"`
+	TurnID              string `json:"turn_id"`
+	SessionID           string `json:"session_id"`
+	ControlVersion      int    `json:"control_version"`
+	FactSnapshotVersion string `json:"fact_snapshot_version"`
+	VoicePolicy         string `json:"voice_policy"`
+	Text                string `json:"text"`
+	MaxDurationMs       int    `json:"max_duration_ms"`
+	Lang                string `json:"lang"`
+}
+
+func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Synth == nil {
+		httpx.WriteError(w, r, http.StatusConflict, "speech_not_eligible", "本场没有声音输出")
+		return
+	}
+	var req speechRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求不合法")
+		return
+	}
+	req.SpeechID = strings.TrimSpace(req.SpeechID)
+	req.TurnID = strings.TrimSpace(req.TurnID)
+	req.SessionID = strings.TrimSpace(req.SessionID)
+	req.Text = strings.TrimSpace(req.Text)
+
+	if req.SpeechID == "" || req.TurnID == "" || req.SessionID == "" || req.Text == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "缺少语音包、回合、本场或文字")
+		return
+	}
+	if req.VoicePolicy != "voice_optional" {
+		httpx.WriteError(w, r, http.StatusConflict, "speech_not_eligible", "本场没有声音输出")
+		return
+	}
+	if len([]rune(req.Text)) > s.cfg.MaxChars {
+		httpx.WriteError(w, r, http.StatusConflict, "speech_too_long", "这条回答太长，只有文字")
+		return
+	}
+	if est := synth.EstimateDuration(req.Text); req.MaxDurationMs > 0 && est > req.MaxDurationMs {
+		httpx.WriteError(w, r, http.StatusConflict, "speech_too_long", "这条回答太长，只有文字")
+		return
+	}
+
+	// 幂等：同一回合返回同一个语音包。
+	s.mu.Lock()
+	if id, ok := s.turn[req.TurnID]; ok {
+		s.mu.Unlock()
+		if it, err := s.cfg.Store.Get(id); err == nil {
+			writeAccepted(w, it)
+			return
+		}
+		s.mu.Lock()
+		delete(s.turn, req.TurnID)
+	}
+	s.mu.Unlock()
+
+	sess, err := s.cfg.Sessions.GetSession(r.Context(), req.SessionID)
+	if err != nil {
+		s.reject(w, r, err, "speech_not_eligible")
+		return
+	}
+	if sess.State != "active" || sess.ControlVersion != req.ControlVersion || sess.DisplayMode != "personal" {
+		httpx.WriteError(w, r, http.StatusConflict, "speech_not_eligible", "这个回合已经不能出声")
+		return
+	}
+
+	// 队列满时直接失败，不排队等待。
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+	default:
+		s.countFailure(req.SessionID)
+		httpx.WriteError(w, r, http.StatusBadGateway, "speech_failed", "合成暂时不可用")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
+	defer cancel()
+
+	type result struct {
+		pcm  []byte
+		dur  int
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		pcm, dur, err := s.cfg.Synth.Synthesize(ctx, req.Text, req.MaxDurationMs)
+		done <- result{pcm: pcm, dur: dur, err: err}
+	}()
+
+	var res result
+	select {
+	case res = <-done:
+	case <-ctx.Done():
+		s.countFailure(req.SessionID)
+		httpx.WriteError(w, r, http.StatusGatewayTimeout, "speech_timeout", "合成超时，先看文字")
+		return
+	}
+	if res.err != nil {
+		s.countFailure(req.SessionID)
+		httpx.WriteError(w, r, http.StatusBadGateway, "speech_failed", "合成暂时不可用")
+		return
+	}
+
+	item := &audiostream.Item{
+		ID:             req.SpeechID,
+		TurnID:         req.TurnID,
+		SessionID:      req.SessionID,
+		ControlVersion: req.ControlVersion,
+		Mode:           string(s.cfg.Mode),
+		Data:           res.pcm,
+		DurationMs:     res.dur,
+	}
+	expires := s.cfg.Store.Put(item)
+
+	s.mu.Lock()
+	s.turn[req.TurnID] = item.ID
+	delete(s.fails, req.SessionID)
+	s.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"speech_id":   item.ID,
+		"mode":        item.Mode,
+		"duration_ms": item.DurationMs,
+		"expires_at":  expires.UTC().Format(time.RFC3339Nano),
+	})
+}
+
+func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
+	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
+	if sessionID == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "session_required", "缺少本场")
+		return
+	}
+	item, err := s.cfg.Store.Get(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusGone, "speech_expired", "这段声音已失效")
+		return
+	}
+	if item.SessionID != sessionID {
+		httpx.WriteError(w, r, http.StatusNotFound, "speech_not_found", "没有这段声音")
+		return
+	}
+
+	sess, err := s.cfg.Sessions.GetSession(r.Context(), sessionID)
+	if err != nil {
+		if errors.Is(err, session.ErrNotFound) {
+			httpx.WriteError(w, r, http.StatusGone, "speech_expired", "这段声音已失效")
+			return
+		}
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "暂时无法确认本场状态")
+		return
+	}
+	if sess.DisplayMode != "personal" {
+		httpx.WriteError(w, r, http.StatusForbidden, "unauthorized_scope", "共享显示下不返回声音")
+		return
+	}
+	if sess.State != "active" || sess.ControlVersion != item.ControlVersion {
+		httpx.WriteError(w, r, http.StatusGone, "speech_expired", "这段声音已失效")
+		return
+	}
+
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(item.Data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(item.Data)
+}
+
+// reject 把会话读取失败映射成对外错误。
+func (s *Server) reject(w http.ResponseWriter, r *http.Request, err error, code string) {
+	if errors.Is(err, session.ErrNotFound) {
+		httpx.WriteError(w, r, http.StatusConflict, code, "这个回合已经不能出声")
+		return
+	}
+	httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "暂时无法确认本场状态")
+}
+
+// countFailure 记录连续失败；连续三次即由上层停止为本场请求合成。
+func (s *Server) countFailure(sessionID string) {
+	s.mu.Lock()
+	s.fails[sessionID]++
+	n := s.fails[sessionID]
+	s.mu.Unlock()
+	if n >= 3 {
+		s.logger.Warn("合成连续失败，本场应转无声", "session", sessionID, "fails", n)
+	}
+}
+
+func writeAccepted(w http.ResponseWriter, it *audiostream.Item) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"speech_id":   it.ID,
+		"mode":        it.Mode,
+		"duration_ms": it.DurationMs,
+		"expires_at":  it.ExpiresAt.UTC().Format(time.RFC3339Nano),
+	})
+}
+
+// FailureCount 返回本场连续失败次数，供测试与上层判断。
+func (s *Server) FailureCount(sessionID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fails[sessionID]
+}

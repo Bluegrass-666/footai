@@ -1,0 +1,245 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/football-companion/services/tts/internal/audiostream"
+	"example.com/football-companion/services/tts/internal/session"
+	"example.com/football-companion/services/tts/internal/synth"
+)
+
+type fakeSessions struct {
+	sess *session.Session
+	err  error
+}
+
+func (f fakeSessions) GetSession(context.Context, string) (*session.Session, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	cp := *f.sess
+	return &cp, nil
+}
+
+func activePersonal() fakeSessions {
+	return fakeSessions{sess: &session.Session{
+		SessionID: "s-1", State: "active", DisplayMode: "personal", ControlVersion: 7,
+	}}
+}
+
+func testServer(t *testing.T, fs session.Provider, syn synth.Synth, mut func(*Config)) *Server {
+	t.Helper()
+	cfg := Config{
+		Synth:    syn,
+		Mode:     synth.ModeStub,
+		Store:    audiostream.New(8, time.Minute),
+		Sessions: fs,
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Timeout:  200 * time.Millisecond,
+		QueueCap: 4,
+	}
+	if mut != nil {
+		mut(&cfg)
+	}
+	return New(cfg)
+}
+
+func do(s *Server, method, path, body string) *httptest.ResponseRecorder {
+	mux := http.NewServeMux()
+	s.Register(mux)
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func errCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var got struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("响应不是错误结构: %v", err)
+	}
+	return got.Code
+}
+
+const validBody = `{"speech_id":"sp-1","turn_id":"ct-1","session_id":"s-1","control_version":7,"voice_policy":"voice_optional","text":"这场目前一比零","max_duration_ms":15000}`
+
+func TestCreateAccepted(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	rec := do(s, "POST", "/v1/speech", validBody)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("期望 202，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	_ = json.NewDecoder(rec.Body).Decode(&out)
+	if out["speech_id"] != "sp-1" || out["mode"] != "stub" {
+		t.Fatalf("响应不对: %v", out)
+	}
+}
+
+func TestCreateRejectsTextOnly(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	body := strings.Replace(validBody, `"voice_optional"`, `"text_only"`, 1)
+	rec := do(s, "POST", "/v1/speech", body)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "speech_not_eligible" {
+		t.Fatalf("仅文字的会话应被拒绝，得到 %d", rec.Code)
+	}
+}
+
+func TestCreateRejectsEndedSession(t *testing.T) {
+	fs := activePersonal()
+	fs.sess.State = "ended"
+	s := testServer(t, fs, synth.Stub{}, nil)
+	rec := do(s, "POST", "/v1/speech", validBody)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "speech_not_eligible" {
+		t.Fatalf("已结束会话应被拒绝，得到 %d", rec.Code)
+	}
+}
+
+func TestCreateRejectsStaleControlVersion(t *testing.T) {
+	fs := activePersonal()
+	fs.sess.ControlVersion = 9
+	s := testServer(t, fs, synth.Stub{}, nil)
+	rec := do(s, "POST", "/v1/speech", validBody)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("控制版本过期应被拒绝，得到 %d", rec.Code)
+	}
+}
+
+func TestCreateRejectsTooLong(t *testing.T) {
+	fs := activePersonal()
+	fs.sess.ControlVersion = 7
+	s := testServer(t, fs, synth.Stub{}, nil)
+	body := strings.Replace(validBody, `"max_duration_ms":15000`, `"max_duration_ms":1000`, 1)
+	rec := do(s, "POST", "/v1/speech", body)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "speech_too_long" {
+		t.Fatalf("超长回答应被拒绝，得到 %d", rec.Code)
+	}
+}
+
+func TestCreateIsIdempotent(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	first := do(s, "POST", "/v1/speech", validBody)
+	second := do(s, "POST", "/v1/speech", validBody)
+	if first.Code != http.StatusAccepted || second.Code != http.StatusAccepted {
+		t.Fatalf("两次都应 202，得到 %d / %d", first.Code, second.Code)
+	}
+	var a, b map[string]any
+	_ = json.NewDecoder(first.Body).Decode(&a)
+	_ = json.NewDecoder(second.Body).Decode(&b)
+	if a["speech_id"] != b["speech_id"] {
+		t.Fatalf("同一回合应返回同一语音包: %v vs %v", a["speech_id"], b["speech_id"])
+	}
+}
+
+type blockingSynth struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingSynth) Synthesize(context.Context, string, int) ([]byte, int, error) {
+	b.started <- struct{}{}
+	<-b.release
+	return make([]byte, 480), 10, nil
+}
+
+func TestCreateQueueFullFailsFast(t *testing.T) {
+	bs := &blockingSynth{started: make(chan struct{}, 1), release: make(chan struct{})}
+	s := testServer(t, activePersonal(), bs, func(c *Config) { c.QueueCap = 1; c.Timeout = 2 * time.Second })
+
+	go func() { _ = do(s, "POST", "/v1/speech", validBody) }()
+	<-bs.started
+
+	second := do(s, "POST", "/v1/speech", validBody)
+	if second.Code != http.StatusBadGateway || errCode(t, second) != "speech_failed" {
+		t.Fatalf("队列满应快速失败，得到 %d", second.Code)
+	}
+	close(bs.release)
+}
+
+type slowSynth struct{}
+
+func (slowSynth) Synthesize(ctx context.Context, _ string, _ int) ([]byte, int, error) {
+	select {
+	case <-time.After(200 * time.Millisecond):
+		return make([]byte, 480), 10, nil
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	}
+}
+
+func TestCreateTimesOut(t *testing.T) {
+	s := testServer(t, activePersonal(), slowSynth{}, func(c *Config) { c.Timeout = 20 * time.Millisecond })
+	rec := do(s, "POST", "/v1/speech", validBody)
+	if rec.Code != http.StatusGatewayTimeout || errCode(t, rec) != "speech_timeout" {
+		t.Fatalf("应超时，得到 %d", rec.Code)
+	}
+	if s.FailureCount("s-1") != 1 {
+		t.Fatalf("应记录一次失败，得到 %d", s.FailureCount("s-1"))
+	}
+}
+
+func TestAudioForbiddenOnSharedDisplay(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	_ = do(s, "POST", "/v1/speech", validBody)
+
+	shared := fakeSessions{sess: &session.Session{SessionID: "s-1", State: "active", DisplayMode: "shared", ControlVersion: 7}}
+	s.cfg.Sessions = shared
+	rec := do(s, "GET", "/v1/speech/sp-1/audio?session_id=s-1", "")
+	if rec.Code != http.StatusForbidden || errCode(t, rec) != "unauthorized_scope" {
+		t.Fatalf("共享显示应 403，得到 %d", rec.Code)
+	}
+}
+
+func TestAudioGoneAfterEnd(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	_ = do(s, "POST", "/v1/speech", validBody)
+
+	ended := activePersonal()
+	ended.sess.State = "ended"
+	s.cfg.Sessions = ended
+	rec := do(s, "GET", "/v1/speech/sp-1/audio?session_id=s-1", "")
+	if rec.Code != http.StatusGone || errCode(t, rec) != "speech_expired" {
+		t.Fatalf("结束后应 410，得到 %d", rec.Code)
+	}
+}
+
+func TestAudioSessionMismatch(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	_ = do(s, "POST", "/v1/speech", validBody)
+	rec := do(s, "GET", "/v1/speech/sp-1/audio?session_id=other", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("会话不匹配应 404，得到 %d", rec.Code)
+	}
+}
+
+func TestAudioServed(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	_ = do(s, "POST", "/v1/speech", validBody)
+	rec := do(s, "GET", "/v1/speech/sp-1/audio?session_id=s-1", "")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "audio/wav" {
+		t.Fatalf("应返回音频，得到 %d %s", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if rec.Body.Len() == 0 {
+		t.Fatal("音频为空")
+	}
+}
+
+func TestCreateOffModeRejectsEverything(t *testing.T) {
+	s := testServer(t, activePersonal(), nil, nil)
+	rec := do(s, "POST", "/v1/speech", validBody)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "speech_not_eligible" {
+		t.Fatalf("关闭模式应拒绝，得到 %d", rec.Code)
+	}
+}
