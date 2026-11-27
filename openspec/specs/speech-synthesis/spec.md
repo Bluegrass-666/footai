@@ -1,0 +1,76 @@
+# speech-synthesis Specification
+
+## Purpose
+
+定义"把一句已定稿的文字变成一段可播放音频"的合同：谁可以请求、请求里带什么、产物活多久、失败时用户看到什么。它不定义怎么合成，只定义合成前后的边界。
+
+## Requirements
+
+### Requirement: 合成 MUST 只接受合格回合的定稿文本
+
+合成请求 MUST 绑定 `turn_id`、`session_id`、控制版本与事实快照版本。`voice_policy=text_only`、会话已结束、回合已取消或版本不一致时 MUST 返回 `409`，MUST NOT 建立合成任务。合成层 MUST NOT 改写、截断、扩写或调整情感，也 MUST NOT 接受未经门禁的文本。
+
+#### Scenario: 仅文字的会话请求合成
+
+- **WHEN** 会话 `text_only=true`，客户端或上游请求合成
+- **THEN** 返回 `409 speech_not_eligible`，不产生任务，不占用合成队列
+
+#### Scenario: 回合在合成前被取消
+
+- **WHEN** 回合已进入 `cancelled` 后收到合成请求
+- **THEN** 返回 `409`，`speech_id` 不建立，之后也不得出现任何音频事件
+
+### Requirement: 合成 MUST 有硬超时与队列上限且不无限重试
+
+单次合成 MUST 设有从请求到首段音频就绪的硬超时（默认 3000 毫秒）；超时 MUST 放弃并释放资源，计为一次失败。队列上限 MUST 明确，满载时 MUST 直接返回失败，MUST NOT 排队等待或无限重试。同一回合连续失败达三次时，本场 MUST 转为无声降级。
+
+#### Scenario: 合成超时
+
+- **WHEN** 合成在硬超时内没有产出首段音频
+- **THEN** 请求返回 `504 speech_timeout`，文字照常可读，不自动重试超过一次
+
+#### Scenario: 队列打满
+
+- **WHEN** 队列已满且新请求到达
+- **THEN** 立即返回 `502 speech_failed`，MUST NOT 把请求挂起
+
+### Requirement: 音频 MUST 只驻内存并有时效，MUST NOT 落盘
+
+合成产物 MUST 只保存在进程内存并带过期时刻（默认 120 秒）；MUST NOT 写入磁盘、对象存储或数据库，MUST NOT 出现在日志中。回合取消、会话结束、控制版本或事实快照版本变化后，音频 MUST 立即作废；读取作废或过期音频 MUST 返回 `410`。
+
+#### Scenario: 过期后读取
+
+- **WHEN** 音频已超过过期时刻再被读取
+- **THEN** 返回 `410`，响应不含任何音频字节
+
+#### Scenario: 结束后读取
+
+- **WHEN** 用户已结束本场，再请求该回合音频
+- **THEN** 返回 `410`，不返回缓存内容
+
+### Requirement: 同一回合的合成 MUST 幂等
+
+同一 `turn_id` 的重复合成请求 MUST 返回同一个 `speech_id`，MUST NOT 触发第二次合成，MUST NOT 产生第二份音频。
+
+#### Scenario: 重复请求
+
+- **WHEN** 同一 `turn_id` 连续三次请求合成
+- **THEN** 三次返回同一 `speech_id`，服务端只有一次合成记录
+
+### Requirement: 合成文本长度 MUST 受表达预算限制
+
+请求 MUST 携带 `max_duration_ms`，由回应计划的句数与字数上限换算。预计时长超限 MUST 放弃合成并返回 `409 speech_too_long`，MUST NOT 截断文本或只合成前半句。
+
+#### Scenario: 超长回答
+
+- **WHEN** 定稿文字换算时长超过 `max_duration_ms`
+- **THEN** 返回 `409`，用户只看到文字，不出现半截声音
+
+### Requirement: 桩模式 MUST 产出与文字等长的静音音频
+
+`TTS_MODE=stub` 时，服务 MUST 返回符合时长的静音 PCM，用于门禁与前端联调。桩 MUST 标记为桩（响应与事件带模式标识），MUST NOT 被当成真实合成结果参与听感验收。
+
+#### Scenario: 桩模式实测
+
+- **WHEN** `TTS_MODE=stub` 且合成一次十四个字的回答
+- **THEN** 音频时长与字数匹配（±20%），波形为静音，事件标注 `mode=stub`
