@@ -462,7 +462,9 @@ type adoptInput struct {
 	OperationID string `json:"operation_id"`
 }
 
-// handleAdopt 记录"用户确认这段字"。本轮不提交给问答：入口属 50 号。
+// handleAdopt 记录"用户确认这段字"。
+//
+// 语音服务自己不提交问答：文字由客户端带着 source_voice_turn_id 交给陪看回合（50 号）。
 func (a *API) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	var in adoptInput
 	if err := decode(w, r, 4096, &in); err != nil {
@@ -476,7 +478,7 @@ func (a *API) handleAdopt(w http.ResponseWriter, r *http.Request) {
 	}
 	a.publish(t.TurnID, "voice.transcript_adopted", fmt.Sprintf(`{"turn_id":%q,"state":%q}`, t.TurnID, t.State))
 	body := statusBody(t)
-	body["user_notice"] = "这段文字已记录为你要用的内容；下一步的提问入口还没开放。"
+	body["user_notice"] = "这段文字已记下。点发送后我会按本场可见的信息回答；不点发送就不会提交。"
 	httpx.WriteJSON(w, http.StatusOK, body)
 }
 
