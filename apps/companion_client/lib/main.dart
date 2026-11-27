@@ -302,6 +302,8 @@ class CompanionApp extends StatelessWidget {
           title: '足球陪看（本机开发）',
           debugShowCheckedModeBanner: false,
           theme: ThemeData(
+            // 中文字体随包分发，不依赖 fonts.gstatic.com 的兜底下载
+            fontFamily: 'NotoSansSC',
             colorScheme:
                 ColorScheme.fromSeed(seedColor: const Color(0xFF2047D4)),
             pageTransitionsTheme: lowMotion ? _noTransitionTheme : null,

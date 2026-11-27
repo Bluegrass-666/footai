@@ -60,6 +60,13 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # 中文字体随应用一起打包：Flutter web 默认从 fonts.gstatic.com 拉 Noto 兜底字体，
+  # 断网或 CDN 不通时整页中文会变成方框。Noto Sans SC 为 OFL 许可，可随产物分发。
+  fonts:
+    - family: NotoSansSC
+      fonts:
+        - asset: assets/fonts/NotoSansSC-VF.ttf
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

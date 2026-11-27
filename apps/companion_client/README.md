@@ -50,7 +50,9 @@ flutter run -d chrome --dart-define=APP_ENV=local
 # 静态检查与构建
 flutter analyze
 flutter test
-flutter build web
+flutter build web --no-web-resources-cdn
 ```
+
+构建必须带 `--no-web-resources-cdn`：不带时 Flutter 会从 `www.gstatic.com` 拉渲染引擎，断网或 CDN 不通的浏览器（尤其首次访问、无缓存的）会整页白屏。带上后引擎随产物一起本地托管，换浏览器也能直接打开。
 
 若本机没有模拟器或对应平台工具链，只验证浏览器目标，并在 `docs/handover/S2.md` 记录未验证的平台——不得把跨端承诺写成自动成立。
