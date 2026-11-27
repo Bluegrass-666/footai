@@ -1,0 +1,53 @@
+# Spec Delta
+
+## Purpose
+
+定义只追加的事实账本、事实槽位与候选确认规则，使每一次影响用户端的比赛变化都有来源、版本、责任与追加位置。
+
+## ADDED Requirements
+
+### Requirement: 账本 MUST 只追加且位置唯一
+
+每条记录 MUST 作为新条目加入 `fact_ledger_entries`；MUST NOT 更新或删除旧条目。每场 `position` MUST 单调递增且 `(match_id, position)` 唯一；`operation_id` MUST 全局唯一。
+
+#### Scenario: 重复写入
+
+- **WHEN** 同一 `operation_id` 再次提交
+- **THEN** 返回首次结果，不追加第二条
+
+#### Scenario: 并发追加
+
+- **WHEN** 两个请求同时追加同一场次
+- **THEN** 只有一个获得下一个 position，另一个收到状态已变化
+
+### Requirement: 事实槽位 MUST 受白名单约束
+
+本轮只接受 `match_stage`、`goal_event`、`match_end`；MUST NOT 提供可写的 `score` 槽位。载荷 MUST 按槽位校验；未知槽位 MUST 被拒绝。
+
+#### Scenario: 非法槽位
+
+- **WHEN** 候选使用白名单外的槽位
+- **THEN** 追加拒绝条目并返回可解释原因，不进入确认
+
+### Requirement: 候选确认 MUST 无冲突才自动
+
+字段完整、场次存在、来源为已登记 S3 的候选，在目标槽位没有有效确认时 MAY 自动确认；若与有效确认互斥 MUST NOT 确认，改为建立冲突簇。
+
+#### Scenario: 第一粒进球
+
+- **WHEN** 主队进球候选无冲突
+- **THEN** 追加确认条目，快照出现 1:0 与 confirmed
+
+#### Scenario: 重复进球
+
+- **WHEN** 同一 `event_key` 的候选再次出现
+- **THEN** 不重复计分，不产生第二条确认
+
+### Requirement: 比分 MUST 只由有效进球投影
+
+快照比分 MUST 由确认或更正的 `goal_event` 累加得出；MUST NOT 接受直接写比分；同一 `event_key` MUST 只贡献一次；非进球事件 MUST NOT 改比分。
+
+#### Scenario: 非进球事件
+
+- **WHEN** 确认一条 `match_stage` 变化
+- **THEN** 比分不变
