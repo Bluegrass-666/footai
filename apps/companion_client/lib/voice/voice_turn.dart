@@ -65,6 +65,12 @@ abstract class VoiceTurnTransport {
 
   /// 取消本轮。
   Future<void> cancel({required String turnId, required String operationId});
+
+  /// 记录"用户采用这段文字"。本轮不提交给问答（入口属 50 号）。
+  Future<void> adopt({required String turnId, required String operationId});
+
+  /// 订阅临时文字。实现方应以"只用于显示"的方式使用，不得触发动作。
+  Stream<String> subscribePartials(String turnId);
 }
 
 /// 生成操作去重键。
@@ -179,6 +185,41 @@ class VoiceTurnController {
       return null;
     }
   }
+
+  /// 临时文字流。这里只转发，不参与任何状态转换：临时文字不能推动回合往前走。
+  Stream<String> partials() {
+    final turnId = _turnId;
+    if (turnId == null) {
+      return const Stream<String>.empty();
+    }
+    return transport.subscribePartials(turnId);
+  }
+
+  /// 采用当前终稿。本轮只记录采用，不提交给问答。
+  Future<bool> adopt({String? editedText}) async {
+    final turnId = _turnId;
+    if (turnId == null || _state != VoiceTurnState.review) {
+      return false;
+    }
+    // 编辑后的文字以本地为准；本轮不把它发出去，只记下用户改过。
+    editedTextUsed = editedText;
+    try {
+      await transport.adopt(turnId: turnId, operationId: _newOperationId());
+      _adopted = true;
+      return true;
+    } catch (error) {
+      _lastError = error;
+      return false;
+    }
+  }
+
+  bool _adopted = false;
+
+  /// 是否已经采用过终稿。
+  bool get adopted => _adopted;
+
+  /// 用户采用时该段文字（编辑版优先）。本轮只用于本地展示与记录。
+  String? editedTextUsed;
 
   /// 取消本轮。立即生效，不等在途请求。
   Future<void> cancel() async {

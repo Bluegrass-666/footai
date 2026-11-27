@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"example.com/football-companion/packages/gokit/buildinfo"
@@ -57,8 +58,20 @@ func main() {
 
 	logger := logging.New(cfg.Service, cfg.LogLevel)
 	if mode != asr.ModeFinalFixed {
-		logger.Warn("识别桩处于非默认模式", "mode", string(mode))
+		logger.Warn("识别处于非默认模式", "mode", string(mode))
 	}
+
+	// 真识别模式才连引擎；桩模式不依赖引擎进程。
+	var engine *asr.Engine
+	if mode == asr.ModeEngine {
+		engineURL := strings.TrimSpace(os.Getenv("ASR_ENGINE_URL"))
+		if engineURL == "" {
+			engineURL = "http://127.0.0.1:8090"
+		}
+		engine = asr.NewEngine(engineURL)
+		logger.Info("识别引擎已配置", "url", engineURL)
+	}
+	hotwords := splitList(os.Getenv("VOICE_HOTWORDS"))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -83,7 +96,14 @@ func main() {
 		Features:        cfg.Features,
 	}).Register(mux)
 
-	httpapi.New(st, asr.NewStub(mode), mode, turnTTL, logger).Register(mux)
+	httpapi.New(st, httpapi.Config{
+		Recognizer: asr.NewStub(asr.ModeFinalFixed),
+		Engine:     engine,
+		Mode:       mode,
+		Hotwords:   hotwords,
+		TurnTTL:    turnTTL,
+		Logger:     logger,
+	}).Register(mux)
 
 	go cleanupLoop(logger, st)
 
@@ -93,6 +113,18 @@ func main() {
 		logger.Error("服务异常退出", "err", err.Error())
 		os.Exit(1)
 	}
+}
+
+// splitList 把逗号分隔的配置拆成切片。
+func splitList(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if v := strings.TrimSpace(p); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // cleanupLoop 周期删除过期分段与回合。失败只记日志，不影响接请求。

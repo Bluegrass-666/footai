@@ -55,6 +55,17 @@ class FakeTransport implements VoiceTurnTransport {
   Future<void> cancel({required String turnId, required String operationId}) async {
     cancelCalls += 1;
   }
+
+  int adoptCalls = 0;
+
+  @override
+  Future<void> adopt({required String turnId, required String operationId}) async {
+    adoptCalls += 1;
+  }
+
+  @override
+  Stream<String> subscribePartials(String turnId) => const Stream<String>.empty();
+
 }
 
 VoiceFrame frame(int sequence) => VoiceFrame(
@@ -165,5 +176,23 @@ void main() {
     final result = await controller.finish();
     expect(result!.state, VoiceTurnState.uncertain);
     expect(controller.state, VoiceTurnState.uncertain);
+  });
+
+  test('采用记录编辑后的文字', () async {
+    await controller.begin();
+    controller.onFrame(frame(1));
+    await controller.finish();
+    final ok = await controller.adopt(editedText: '刚才那个球越位了吗');
+    expect(ok, isTrue);
+    expect(controller.adopted, isTrue);
+    expect(controller.editedTextUsed, '刚才那个球越位了吗');
+    expect(transport.adoptCalls, 1);
+  });
+
+  test('未到终稿不能采用', () async {
+    await controller.begin();
+    final ok = await controller.adopt(editedText: 'x');
+    expect(ok, isFalse);
+    expect(transport.adoptCalls, 0);
   });
 }

@@ -6,6 +6,8 @@
 //   · 文字输入、结束本场始终可用；语音只是可选入口
 //   · 本阶段没有"发送"：review 只能编辑，adopt 留到下一阶段
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'capture.dart';
@@ -45,10 +47,13 @@ class _VoicePanelState extends State<VoicePanel> {
   VoiceTurnState _state = VoiceTurnState.idle;
   String _note = '';
   String _vad = '';
+  String _partial = '';
+  StreamSubscription<String>? _partialSub;
   final TextEditingController _text = TextEditingController();
 
   @override
   void dispose() {
+    _partialSub?.cancel();
     _capture.stop();
     _text.dispose();
     super.dispose();
@@ -76,6 +81,12 @@ class _VoicePanelState extends State<VoicePanel> {
       return;
     }
     setState(() => _state = VoiceTurnState.preparing);
+
+    // 临时文字只用于显示：订阅来的内容不会推动任何状态转换。
+    _partialSub?.cancel();
+    _partialSub = _controller.partials().listen((text) {
+      if (mounted) setState(() => _partial = text);
+    });
 
     final result = await _capture.start(
       onFrame: _controller.onFrame,
@@ -127,13 +138,27 @@ class _VoicePanelState extends State<VoicePanel> {
     _setNote(_messageForState(result.state));
   }
 
+  /// 采用终稿。本轮只记录"用户确认了这段字"，提问入口还没开放。
+  Future<void> _adopt() async {
+    final ok = await _controller.adopt(editedText: _text.text);
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _state = VoiceTurnState.review);
+      _setNote('已记录你的采用。提问入口还没开放，稍后接上。');
+    } else {
+      _setNote('这次没能记录采用，可以稍后再试。');
+    }
+  }
+
   Future<void> _cancel() async {
     _capture.stop();
+    _partialSub?.cancel();
     await _controller.cancel();
     if (!mounted) return;
     setState(() {
       _state = VoiceTurnState.cancelled;
       _vad = '';
+      _partial = '';
     });
     _setNote('这一轮已取消。');
   }
@@ -206,6 +231,17 @@ class _VoicePanelState extends State<VoicePanel> {
           const SizedBox(height: 2),
           Text('采集判断：$_vad', style: theme.textTheme.bodySmall),
         ],
+        if (listening && _partial.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            '仍在整理：$_partial',
+            style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
+          ),
+          Text(
+            '这段还不算数，停下后再确认。',
+            style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
+          ),
+        ],
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -237,6 +273,15 @@ class _VoicePanelState extends State<VoicePanel> {
           ],
         ),
         if (showText) ...[
+          const SizedBox(height: 8),
+          // 采用按钮放在输入框上方：底部有固定操作条，放下面会被挤出可视区
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: _state == VoiceTurnState.review ? _adopt : null,
+              child: const Text('采用这段文字'),
+            ),
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _text,
@@ -248,7 +293,7 @@ class _VoicePanelState extends State<VoicePanel> {
           ),
           const SizedBox(height: 6),
           Text(
-            '本阶段还没有发送功能：文字只在这里校对，不会进入对话。',
+            '本阶段只记录采用，不会进入对话；提问入口还没开放。',
             style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
           ),
         ],

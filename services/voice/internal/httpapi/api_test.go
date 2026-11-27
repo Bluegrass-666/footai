@@ -26,9 +26,10 @@ type fakeSvc struct {
 	sealErr     error
 	completeErr error
 	completeTo  string
+	adoptErr    error
 }
 
-func (f *fakeSvc) Create(_ context.Context, sessionID, _, asrMode, formatVersion, contractVersion string, ttl time.Duration) (*store.Turn, error) {
+func (f *fakeSvc) Create(_ context.Context, sessionID, _, asrMode, formatVersion, contractVersion, vocabularyVersion string, ttl time.Duration) (*store.Turn, error) {
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
@@ -82,9 +83,33 @@ func (f *fakeSvc) Cancel(_ context.Context, _ string, _ string) (*store.Turn, er
 
 func (f *fakeSvc) Get(_ context.Context, _ string) (*store.Turn, error) { return f.turn, nil }
 
+func (f *fakeSvc) MatchTeams(_ context.Context, _ string) ([]string, error) {
+	return []string{"测试主队", "测试客队"}, nil
+}
+
+func (f *fakeSvc) Adopt(_ context.Context, _ string) (*store.Turn, error) {
+	if f.adoptErr != nil {
+		return f.turn, f.adoptErr
+	}
+	if f.turn.State == turn.StateCancelled {
+		return f.turn, store.ErrTurnCancelled
+	}
+	if f.turn.State != turn.StateReview {
+		return f.turn, store.ErrNotFinal
+	}
+	now := time.Now()
+	f.turn.AdoptedAt = &now
+	return f.turn, nil
+}
+
 func newAPI(svc Service) *API {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(svc, asr.NewStub(asr.ModeFinalFixed), asr.ModeFinalFixed, 5*time.Minute, logger)
+	return New(svc, Config{
+		Recognizer: asr.NewStub(asr.ModeFinalFixed),
+		Mode:       asr.ModeFinalFixed,
+		TurnTTL:    5 * time.Minute,
+		Logger:     logger,
+	})
 }
 
 func do(t *testing.T, a *API, method, path, body string) *httptest.ResponseRecorder {
@@ -191,5 +216,32 @@ func TestSealPropagatesTransientFailure(t *testing.T) {
 		`{"operation_id":"op_seal","last_sequence":1}`)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("期望 503，得到 %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdoptRecordsReviewTurn(t *testing.T) {
+	f := &fakeSvc{turn: &store.Turn{TurnID: "vt_1", State: turn.StateReview}}
+	rec := do(t, newAPI(f), http.MethodPost, "/v1/voice-turns/vt_1/adopt", `{"operation_id":"op_adopt"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("期望 200，得到 %d %s", rec.Code, rec.Body.String())
+	}
+	if f.turn.AdoptedAt == nil {
+		t.Fatal("采用后应记录 adopted_at")
+	}
+}
+
+func TestAdoptRejectsNonFinalTranscript(t *testing.T) {
+	f := &fakeSvc{turn: &store.Turn{TurnID: "vt_1", State: turn.StateUncertain}}
+	rec := do(t, newAPI(f), http.MethodPost, "/v1/voice-turns/vt_1/adopt", `{"operation_id":"op_adopt"}`)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "TRANSCRIPT_NOT_FINAL" {
+		t.Fatalf("期望 409 TRANSCRIPT_NOT_FINAL，得到 %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdoptRejectsCancelledTurn(t *testing.T) {
+	f := &fakeSvc{turn: &store.Turn{TurnID: "vt_1", State: turn.StateCancelled}}
+	rec := do(t, newAPI(f), http.MethodPost, "/v1/voice-turns/vt_1/adopt", `{"operation_id":"op_adopt"}`)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "VOICE_TURN_CANCELLED" {
+		t.Fatalf("期望 409 VOICE_TURN_CANCELLED，得到 %d %s", rec.Code, rec.Body.String())
 	}
 }

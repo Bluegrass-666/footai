@@ -67,6 +67,30 @@ func TestValidateRejectsFrameAboveLimit(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsAudioPastTurnLimit(t *testing.T) {
+	// 帧长可以到 60 毫秒，所以保护要按时间轴算，不能按条数算
+	e := validEnvelope()
+	e.Sequence = 1
+	e.DurationMs = 60
+	e.AudioOffsetMs = MaxTurnSeconds*1000 - 30
+	if !errors.Is(e.Validate(Default(), 0), ErrTooManyFrames) {
+		t.Fatal("超过回合时长上限应被拒绝")
+	}
+}
+
+func TestValidateAllowsLongFrameWithinTurnLimit(t *testing.T) {
+	// 150 条 60 毫秒的帧只覆盖 9 秒，不该被条数上限误伤
+	e := validEnvelope()
+	e.Sequence = 151
+	e.Sequence = 151
+	e.DurationMs = 60
+	e.AudioOffsetMs = 150 * 60
+	e.AudioB64 = base64.StdEncoding.EncodeToString(make([]byte, 16000*2*60/1000))
+	if err := e.Validate(Default(), 150); err != nil {
+		t.Fatalf("9 秒处的 60 毫秒帧应被接受: %v", err)
+	}
+}
+
 func TestValidateAllowsMetadataOnlyFrame(t *testing.T) {
 	e := validEnvelope()
 	e.AudioB64 = ""

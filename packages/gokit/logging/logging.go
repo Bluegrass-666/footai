@@ -61,6 +61,13 @@ func (w *statusWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
+// Flush 透传给底层：否则 SSE 这类流式响应拿不到 http.Flusher，只能整段缓冲。
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
 // Middleware 注入 X-Request-Id 并记录一条请求日志。
 // 只记录路径，不记录查询字符串。
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {

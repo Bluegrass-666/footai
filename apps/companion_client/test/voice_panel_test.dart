@@ -1,6 +1,8 @@
 // 语音面板的边界测试：没有用户动作就不该有任何语音请求。
 //
 // 对应施工设计 §10 的 V1（不点开始无上传）与 V2（许可被拒仍可用文字）。
+import 'dart:async';
+
 import 'package:companion_client/voice/capture.dart';
 import 'package:companion_client/voice/voice_panel.dart';
 import 'package:companion_client/voice/voice_turn.dart';
@@ -8,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _RecordingTransport implements VoiceTurnTransport {
+  final StreamController<String> partials = StreamController<String>.broadcast();
+
   int createCalls = 0;
   int startCalls = 0;
   int frameCalls = 0;
@@ -44,6 +48,16 @@ class _RecordingTransport implements VoiceTurnTransport {
   Future<void> cancel({required String turnId, required String operationId}) async {
     cancelCalls += 1;
   }
+
+  int adoptCalls = 0;
+
+  @override
+  Future<void> adopt({required String turnId, required String operationId}) async {
+    adoptCalls += 1;
+  }
+
+  @override
+  Stream<String> subscribePartials(String turnId) => partials.stream;
 }
 
 class _DeniedCapture implements VoiceCapturePort {
@@ -104,4 +118,46 @@ void main() {
     expect(transport.createCalls, 1, reason: '回合已创建，但采集失败后应取消');
     expect(transport.frameCalls, 0, reason: '没有任何音频帧被提交');
   });
+
+  testWidgets('临时文字只用于显示，不触发采用', (tester) async {
+    final transport = _RecordingTransport();
+    await tester.pumpWidget(_wrap(VoicePanel(
+      sessionId: 'ws_test',
+      baseUrl: 'http://127.0.0.1:1',
+      transport: transport,
+      capturePort: _GrantingCapture(),
+    )));
+    await tester.tap(find.text('开始说话'));
+    await tester.pumpAndSettle();
+
+    transport.partials.add('刚才那个月未');
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('仍在整理'), findsOneWidget);
+    expect(find.textContaining('这段还不算数'), findsOneWidget);
+    expect(transport.adoptCalls, 0, reason: '临时文字不得触发采用');
+  });
+}
+
+class _GrantingCapture implements VoiceCapturePort {
+  @override
+  bool get isSupported => true;
+
+  @override
+  String get state => 'capturing';
+
+  @override
+  Future<CaptureStartResult> start({
+    required void Function(VoiceFrame frame) onFrame,
+    void Function(String captureState)? onCaptureState,
+    void Function(String vadState)? onVad,
+    void Function(String code, String message)? onError,
+    void Function()? onSeal,
+  }) async {
+    onCaptureState?.call('capturing');
+    return const CaptureStartResult(started: true);
+  }
+
+  @override
+  void stop() {}
 }

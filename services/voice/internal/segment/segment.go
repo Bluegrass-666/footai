@@ -21,8 +21,10 @@ const (
 	// FrameMinMs / FrameMaxMs 是允许的帧长范围。
 	FrameMinMs = 20
 	FrameMaxMs = 60
-	// MaxInflightFrames 是单回合允许的分段上限（30 秒 ÷ 20 毫秒）。
-	MaxInflightFrames = 150
+	// MaxInflightFrames 是单回合的分段条数上限，只用于防滥用。
+	// 真正的时长保护是 MaxTurnSeconds：帧长可以在 20–60 毫秒之间，
+	// 按条数卡会把 60 毫秒的帧提前掐死（150 × 60 毫秒只有 9 秒）。
+	MaxInflightFrames = 2000
 	// MaxTurnSeconds 与 MaxSilenceMs 是保护上限，不是评价用户说话方式的标准。
 	MaxTurnSeconds = 30
 	MaxSilenceMs   = 1800
@@ -91,6 +93,11 @@ func (e Envelope) Validate(c Contract, lastSequence int) error {
 	}
 	if e.Sequence > c.MaxInflight {
 		return ErrTooManyFrames
+	}
+	// 时长保护按音频时间轴判断，与帧长无关。
+	if e.AudioOffsetMs+e.DurationMs > c.MaxTurnSeconds*1000 {
+		return fmt.Errorf("%w: offset %d + duration %d exceeds %d ms",
+			ErrTooManyFrames, e.AudioOffsetMs, e.DurationMs, c.MaxTurnSeconds*1000)
 	}
 	if e.FormatVersion != c.FormatVersion {
 		return fmt.Errorf("%w: format_version %q", ErrFormatUnsupported, e.FormatVersion)

@@ -22,12 +22,16 @@ const StubText = "刚才那个判罚是怎么回事"
 type Mode string
 
 const (
-	// ModeFinalFixed 返回一段固定的最终文字。
+	// ModeFinalFixed 返回一段固定的最终文字（桩）。
 	ModeFinalFixed Mode = "final_fixed"
+	// ModeStub 是 ModeFinalFixed 的别名，语义更直白。
+	ModeStub Mode = "stub"
 	// ModeUncertain 返回"没听清"，用于验证不确定路径。
 	ModeUncertain Mode = "uncertain"
 	// ModeOff 模拟识别不可用，文字路径必须仍然可用。
 	ModeOff Mode = "off"
+	// ModeEngine 使用本地识别引擎（真识别）。
+	ModeEngine Mode = "engine"
 )
 
 // ErrUnknownMode 表示 VOICE_ASR_MODE 取值非法。
@@ -38,7 +42,10 @@ func ParseMode(raw string) (Mode, error) {
 	switch Mode(raw) {
 	case "":
 		return ModeFinalFixed, nil
-	case ModeFinalFixed, ModeUncertain, ModeOff:
+	case ModeFinalFixed, ModeStub, ModeUncertain, ModeOff, ModeEngine:
+		if Mode(raw) == ModeStub {
+			return ModeFinalFixed, nil
+		}
 		return Mode(raw), nil
 	}
 	return "", fmt.Errorf("%w: %q（允许 final_fixed / uncertain / off）", ErrUnknownMode, raw)

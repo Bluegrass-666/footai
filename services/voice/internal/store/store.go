@@ -32,10 +32,11 @@ var (
 	ErrTurnExpired      = errors.New("turn expired")
 	ErrOutOfOrder       = errors.New("segment out of order")
 	ErrTooManyFrames    = errors.New("too many frames")
+	ErrNotFinal         = errors.New("transcript not final")
 )
 
 const turnColumns = `turn_id, session_id, state, capture_state, last_sequence,
-	created_at, expires_at, sealed_at, cancelled_at`
+	created_at, expires_at, sealed_at, cancelled_at, adopted_at, vocabulary_version`
 
 // Turn 是对外可见的回合状态，不含音频与文本。
 type Turn struct {
@@ -48,6 +49,10 @@ type Turn struct {
 	ExpiresAt    time.Time  `json:"expires_at"`
 	SealedAt     *time.Time `json:"sealed_at,omitempty"`
 	CancelledAt  *time.Time `json:"cancelled_at,omitempty"`
+	// AdoptedAt 是用户采用终稿的时刻。采用只记时间，不保存文字。
+	AdoptedAt *time.Time `json:"adopted_at,omitempty"`
+	// VocabularyVersion 是本回合使用的术语表版本，便于复测对比。
+	VocabularyVersion *string `json:"vocabulary_version,omitempty"`
 }
 
 // Store 持有连接池。
@@ -73,7 +78,7 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 func scanTurn(row pgx.Row) (*Turn, error) {
 	var t Turn
 	err := row.Scan(&t.TurnID, &t.SessionID, &t.State, &t.CaptureState, &t.LastSequence,
-		&t.CreatedAt, &t.ExpiresAt, &t.SealedAt, &t.CancelledAt)
+		&t.CreatedAt, &t.ExpiresAt, &t.SealedAt, &t.CancelledAt, &t.AdoptedAt, &t.VocabularyVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +86,7 @@ func scanTurn(row pgx.Row) (*Turn, error) {
 }
 
 // Create 创建回合。同一会话同一 operation_id 重复创建返回同一回合。
-func (s *Store) Create(ctx context.Context, sessionID, operationID, asrMode, formatVersion, contractVersion string, ttl time.Duration) (*Turn, error) {
+func (s *Store) Create(ctx context.Context, sessionID, operationID, asrMode, formatVersion, contractVersion, vocabularyVersion string, ttl time.Duration) (*Turn, error) {
 	if sessionID == "" || operationID == "" {
 		return nil, errors.New("session_id 与 operation_id 必填")
 	}
@@ -105,11 +110,12 @@ func (s *Store) Create(ctx context.Context, sessionID, operationID, asrMode, for
 
 	row := s.pool.QueryRow(ctx, `
 		INSERT INTO app.voice_turns
-			(turn_id, session_id, state, capture_state, format_version, contract_version, asr_mode, operation_id, expires_at)
-		VALUES ($1, $2, 'created', 'requesting', $3, $4, $5, $6, now() + make_interval(secs => $7))
+			(turn_id, session_id, state, capture_state, format_version, contract_version,
+			 asr_mode, operation_id, vocabulary_version, expires_at)
+		VALUES ($1, $2, 'created', 'requesting', $3, $4, $5, $6, NULLIF($7, ''), now() + make_interval(secs => $8))
 		ON CONFLICT (session_id, operation_id) DO UPDATE SET session_id = EXCLUDED.session_id
 		RETURNING `+turnColumns,
-		turnID, sessionID, formatVersion, contractVersion, asrMode, operationID, ttl.Seconds())
+		turnID, sessionID, formatVersion, contractVersion, asrMode, operationID, vocabularyVersion, ttl.Seconds())
 	return scanTurn(row)
 }
 
@@ -411,6 +417,57 @@ func (s *Store) Cancel(ctx context.Context, turnID, operationID string) (*Turn, 
 		return nil, err
 	}
 	return t, tx.Commit(ctx)
+}
+
+// MatchTeams 取本场对阵的两支球队名，用于生成本场术语表。
+func (s *Store) MatchTeams(ctx context.Context, sessionID string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.home_team, m.away_team
+		FROM app.watch_sessions s
+		JOIN app.matches m ON m.match_id = s.match_id
+		WHERE s.session_id = $1`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var teams []string
+	for rows.Next() {
+		var home, away string
+		if err := rows.Scan(&home, &away); err != nil {
+			return nil, err
+		}
+		teams = append(teams, home, away)
+	}
+	return teams, rows.Err()
+}
+
+// Adopt 记录用户采用终稿的时刻。只有 review 状态可以采用；重复采用幂等。
+// 本轮不把文字提交给任何问答入口，问答入口属 50 号。
+func (s *Store) Adopt(ctx context.Context, turnID string) (*Turn, error) {
+	t, err := scanTurn(s.pool.QueryRow(ctx, `
+		UPDATE app.voice_turns
+		SET adopted_at = now()
+		WHERE turn_id = $1 AND state = 'review' AND adopted_at IS NULL
+		RETURNING `+turnColumns, turnID))
+	if err == nil {
+		return t, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+
+	cur, err := s.Get(ctx, turnID)
+	if err != nil {
+		return nil, err
+	}
+	switch cur.State {
+	case turn.StateCancelled:
+		return cur, ErrTurnCancelled
+	case turn.StateReview:
+		return cur, nil // 已经采用过
+	}
+	return cur, ErrNotFinal
 }
 
 // Get 读取回合当前状态。

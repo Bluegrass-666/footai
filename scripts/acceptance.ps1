@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -388,6 +388,21 @@ if ($Stage -eq 'VP2') {
     [void]$checks.Add([pscustomobject]@{
             Kind = 'script'; Name = '场景：voice-scenario.ps1 -Case vp2'
             Path = 'scripts/voice-scenario.ps1'; Args = @('-Case', 'vp2')
+        })
+}
+
+if ($Stage -eq 'VP3') {
+    # 测试带不进仓库（是真人录音）；路径从环境变量拿，没配就只跑降级与采用链路。
+    $vp3Args = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:VOICE_TEST_BAND)) {
+        $vp3Args += @('-Audio', $env:VOICE_TEST_BAND)
+        if (-not [string]::IsNullOrWhiteSpace($env:VOICE_TEST_BAND_TRUTH)) {
+            $vp3Args += @('-GroundTruth', $env:VOICE_TEST_BAND_TRUTH)
+        }
+    }
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：voice-asr-scenario.ps1'
+            Path = 'scripts/voice-asr-scenario.ps1'; Args = $vp3Args
         })
 }
 

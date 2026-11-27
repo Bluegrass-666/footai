@@ -180,6 +180,62 @@ class HttpVoiceTransport implements VoiceTurnTransport {
     await _decode(response);
   }
 
+  @override
+  Future<void> adopt({required String turnId, required String operationId}) async {
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/v1/voice-turns/$turnId/adopt'),
+          headers: _jsonHeaders,
+          body: jsonEncode(<String, dynamic>{'operation_id': operationId}),
+        )
+        .timeout(_timeout);
+    await _decode(response);
+  }
+
+  /// 订阅临时文字（SSE）。只转发 `voice.transcript_partial`，其它事件一律忽略。
+  @override
+  Stream<String> subscribePartials(String turnId) async* {
+    final request = http.Request('GET', Uri.parse('$baseUrl/v1/voice-turns/$turnId/events'));
+    final http.StreamedResponse response;
+    try {
+      response = await _client.send(request);
+    } catch (_) {
+      return;
+    }
+    if (response.statusCode != 200) {
+      return;
+    }
+
+    var buffer = '';
+    await for (final chunk in response.stream.transform(utf8.decoder)) {
+      buffer += chunk;
+      while (buffer.contains('\n\n')) {
+        final end = buffer.indexOf('\n\n');
+        final frame = buffer.substring(0, end);
+        buffer = buffer.substring(end + 2);
+
+        final dataLines = frame
+            .split('\n')
+            .where((line) => line.startsWith('data:'))
+            .map((line) => line.substring(5).trim())
+            .toList();
+        if (dataLines.isEmpty) {
+          continue;
+        }
+        try {
+          final decoded = jsonDecode(dataLines.join('\n'));
+          if (decoded is Map<String, dynamic> &&
+              decoded['state'] == 'partial' &&
+              decoded['text'] is String) {
+            yield decoded['text'] as String;
+          }
+        } catch (_) {
+          // 帧不合法就跳过，不打断整个订阅
+        }
+      }
+    }
+  }
+
   static VoiceTurnState _stateFromServer(String? state) {
     switch (state) {
       case 'review':

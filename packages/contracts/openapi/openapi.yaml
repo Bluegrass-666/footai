@@ -1,11 +1,15 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.4.0
+  version: 1.5.0
   description: |
-    契约版本 1.4.0（VP1 增量，向后兼容）：新增语音回合的六条路径（创建、开始、
-    分段、封口、取消、读取），音频合同固定为单声道 16 kHz pcm_s16le、20–60 毫秒一帧，
-    识别由桩代替，不保存音频与转写文本。未使用语音接口时行为与 1.3.0 一致。
+    契约版本 1.5.0（P3 增量，向后兼容）：语音回合接上本地识别引擎。新增临时文字推送
+    （SSE，`partial`，只用于显示）、采用端点（只记录采用时刻，暂不提交给问答）、
+    以及回合上的术语表版本。识别在本机完成，音频不出本机、不落盘。
+    1.4.0 的桩模式仍保留，通过 VOICE_ASR_MODE=stub 使用。
+
+    1.4.0（VP1 增量）：新增语音回合的六条路径（创建、开始、分段、封口、取消、读取），
+    音频合同固定为单声道 16 kHz pcm_s16le、20–60 毫秒一帧。未使用语音接口时与 1.3.0 一致。
     1.3.0 的防剧透档位与 1.2.0 的账本投影保持不变。覆盖 D1–D7、F1–F5、E1 与 VP1
     已实现的本场会话、身份与资料、用户观察、删除、公开快照、事实账本投影、
     延迟资格判定与语音回合。
@@ -1032,6 +1036,9 @@ paths:
                   received: { type: boolean }
                   turn_state: { type: string }
                   last_sequence: { type: integer }
+                  partial_text:
+                    type: string
+                    description: 当前临时文字（只用于显示，不可驱动动作）；无引擎时为空。
         "400":
           $ref: "#/components/responses/BadRequest"
         "409":
@@ -1101,6 +1108,53 @@ paths:
                 $ref: "#/components/schemas/VoiceTurn"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /v1/voice-turns/{id}/adopt:
+    post:
+      tags: [voice]
+      operationId: adoptVoiceTurn
+      summary: 采用终稿
+      description: |
+        只记录"用户确认了这段文字"与采用时刻，不保存文字内容，也不提交给问答。
+        文字提问入口属 50 号，届时消费 `voice.transcript_adopted` 事件即可。
+        只有 `review` 状态可以；重复采用幂等。
+      parameters:
+        - $ref: "#/components/parameters/TurnId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id]
+              properties:
+                operation_id: { type: string }
+      responses:
+        "200":
+          description: 采用后的回合状态（含 adopted_at）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTurn"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/voice-turns/{id}/events:
+    get:
+      tags: [voice]
+      operationId: streamVoiceTurn
+      summary: 订阅回合事件（SSE）
+      description: |
+        推送 `voice.transcript_partial`（临时文字，只用于显示）与
+        `voice.transcript_adopted`（用户采用）。临时文字 MUST NOT 驱动任何动作。
+      parameters:
+        - $ref: "#/components/parameters/TurnId"
+      responses:
+        "200":
+          description: text/event-stream，每条消息带 event 与 data
+          content:
+            text/event-stream:
+              schema: { type: string }
 
   /v1/voice-turns/{id}:
     get:
@@ -1770,9 +1824,19 @@ components:
         capture_state:
           type: string
           enum: [requesting, preparing, capturing, sealing, review, uncertain, failed]
-        contract_version: { type: string, examples: [1.4.0] }
+        contract_version: { type: string, examples: [1.5.0] }
         audio_contract:
           $ref: "#/components/schemas/VoiceAudioContract"
+        vocabulary_version:
+          type: string
+          description: 本回合使用的术语表版本（8 位十六进制），用于复测对比与回退。
+        asr_mode:
+          type: string
+          description: engine 为本地识别引擎；其余为桩的不同行为。
+        adopted_at:
+          type: [string, "null"]
+          format: date-time
+          description: 用户采用终稿的时刻；采用不保存文字内容。
         last_sequence: { type: integer }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
@@ -1787,11 +1851,13 @@ components:
     VoiceTranscript:
       type: object
       required: [state, stub]
-      description: 转写候选。stub=true 表示来自桩，不是真识别结果。
+      description: |
+        转写候选。stub=true 表示来自桩，不是真识别结果。
+        `partial` 是识别过程中的临时文字，只用于显示，MUST NOT 驱动任何动作。
       properties:
         state:
           type: string
-          enum: [review, uncertain, failed]
+          enum: [partial, review, uncertain, failed]
         text:
           type: string
           description: 仅在 review 时出现；不落库、不长期保存。

@@ -1,0 +1,9 @@
+# 本地识别引擎依赖。安装用国内镜像，PyPI 直连在本机只有 38 KB/s。
+#   python -m venv <venv>
+#   <venv>\Scripts\python.exe -m pip install -r asr/requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+funasr==1.4.29
+modelscope==1.40.3
+torch==2.15.0
+torchaudio==2.11.1
+numpy>=1.26
+psutil>=5.9
