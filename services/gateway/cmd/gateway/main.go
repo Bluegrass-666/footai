@@ -367,6 +367,7 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 				RetainedUntil:     sess.RetainedUntil,
 				DisplayMode:       sess.DisplayMode,
 				VisibilityProfile: sess.VisibilityProfile,
+				VoiceCapability:   sess.VoiceCapability,
 			})
 			return
 		}
@@ -376,6 +377,7 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 
 // sharedSessionView 是共享显示下的白名单投影。
 // 不包含 subject_kind、last_seen_at、开始/结束时间与任何主体信息。
+// voice_capability 是部署能力，不是私人资料；用户端需要它区分"能力关闭"与"共享显示静音"。
 type sharedSessionView struct {
 	SessionID         string    `json:"session_id"`
 	MatchID           string    `json:"match_id"`
@@ -389,4 +391,5 @@ type sharedSessionView struct {
 	RetainedUntil     time.Time `json:"retained_until"`
 	DisplayMode       string    `json:"display_mode"`
 	VisibilityProfile string    `json:"visibility_profile"`
+	VoiceCapability   string    `json:"voice_capability"`
 }

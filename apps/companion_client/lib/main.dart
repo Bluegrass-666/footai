@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'ask/ask_panel.dart';
+import 'ask/playback_reporter.dart';
 import 'profile_page.dart';
 import 'session_url.dart';
 import 'voice/voice_panel.dart';
@@ -41,6 +42,12 @@ const String kVoiceBase = String.fromEnvironment(
 const String kCompanionBase = String.fromEnvironment(
   'COMPANION_BASE_URL',
   defaultValue: 'http://127.0.0.1:8082',
+);
+
+/// director 持有播放状态；用户端在播放前后向它上报。
+const String kDirectorBase = String.fromEnvironment(
+  'DIRECTOR_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8085',
 );
 
 /// 会话标识的读写见 session_url.dart（浏览器写地址栏，测试环境存内存）。
@@ -785,6 +792,10 @@ class _RoomPageState extends State<RoomPage> {
   /// 语音采用后，用这个 key 把文字送进文字提问入口。
   final GlobalKey<AskPanelState> _askKey = GlobalKey<AskPanelState>();
 
+  /// 播放状态上报复用同一个客户端；director 不可达时播放会失败关闭。
+  late final PlaybackReporter _playbackReporter =
+      HttpPlaybackReporter(baseUrl: kDirectorBase);
+
   /// 进房只读一次公开快照；恢复时不重放旧内容，重新读的是同一份最新状态。
   Future<void> _loadSnapshot() async {
     final snapshot = await fetchSnapshot(widget.match.id);
@@ -1123,8 +1134,14 @@ class _RoomPageState extends State<RoomPage> {
                           sessionId: _session.id,
                           baseUrl: kCompanionBase,
                           sessionEnded: _session.ended,
-                          // 会话仍限制仅文字时，前端不发起任何播放。
-                          voiceAllowed: !_session.textOnly,
+                          // 共享显示或仅文字时，前端不发起任何播放。
+                          voiceAllowed:
+                              !_session.textOnly && _session.displayMode == 'personal',
+                          voiceStopReason: _session.displayMode == 'shared'
+                              ? 'shared_display'
+                              : 'voice_off',
+                          controlVersion: _session.controlVersion,
+                          playbackReporter: _playbackReporter,
                         ),
                         if (!_session.ended) ...[
                           const Divider(height: 32),
@@ -1140,7 +1157,8 @@ class _RoomPageState extends State<RoomPage> {
                           ),
                         ],
                         const SizedBox(height: 8),
-                        if (_session.voiceAvailable)
+                        if (_session.voiceAvailable &&
+                            _session.displayMode == 'personal')
                           SwitchListTile(
                             value: !_session.textOnly,
                             onChanged: _busy ? null : _setVoice,
@@ -1180,22 +1198,41 @@ class _RoomPageState extends State<RoomPage> {
                         ),
                         // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
                         // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('仅文字', style: theme.textTheme.bodyLarge),
-                              const SizedBox(height: 2),
-                              Text(
-                                '本版本没有声音输出，已固定开启',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: const Color(0xFF626A73),
+                        if (!_session.voiceAvailable)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('仅文字', style: theme.textTheme.bodyLarge),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '本版本没有声音输出，已固定开启',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: const Color(0xFF626A73),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                        if (_session.voiceAvailable &&
+                            _session.displayMode != 'personal')
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('本场声音', style: theme.textTheme.bodyLarge),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '投屏时本场不出声；回到个人显示后可再打开声音',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: const Color(0xFF626A73),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         const Divider(height: 32),
                         TextButton(
                           onPressed: () => Navigator.of(context).push(

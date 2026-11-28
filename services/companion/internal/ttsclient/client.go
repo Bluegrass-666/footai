@@ -25,6 +25,8 @@ var (
 	ErrTimeout = errors.New("speech timeout")
 	// ErrFailed 表示合成失败或队列满（502）。
 	ErrFailed = errors.New("speech failed")
+	// ErrVoiceInUse 表示另一位会话正占用声音（409 voice_in_use）。
+	ErrVoiceInUse = errors.New("voice in use")
 	// ErrUnavailable 表示合成服务不可达。
 	ErrUnavailable = errors.New("tts unavailable")
 )
@@ -107,6 +109,9 @@ func (c *Client) Synthesize(ctx context.Context, req Request) (*Result, error) {
 		_ = json.NewDecoder(resp.Body).Decode(&e)
 		if e.Code == "speech_too_long" {
 			return nil, ErrTooLong
+		}
+		if e.Code == "voice_in_use" {
+			return nil, ErrVoiceInUse
 		}
 		return nil, ErrNotEligible
 	default:

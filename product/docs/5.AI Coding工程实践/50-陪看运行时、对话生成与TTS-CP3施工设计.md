@@ -60,7 +60,7 @@ Live2D 与动效（52 号）、WebSocket 长连接（55 号）、跨场记忆与
 3. 播放中说「停」或点停止，200ms 内本地静音，服务端回合与播放状态在 3 秒内收敛为 `stopped`；
 4. 结束本场后 10 秒内没有迟到音频、没有迟到事件；
 5. 合成超时（默认 3 秒）或失败时，界面不出声、不重试超过一次，文字与输入框不受影响；
-6. `display_mode != personal` 时，`voice_policy` 恒为 `text_only`，音频端点返回 409；
+6. `display_mode != personal` 时，`voice_policy` 恒为 `text_only`；合成返回 409，读取音频返回 403，房间页不显示声音开关；
 7. 服务端不保存音频与合成文本：音频只在内存中保留 120 秒，进程重启即失；
 8. `acceptance.ps1 -Stage CP3` 产出报告并全绿，人工清单（听感、打断、共享显示）附截图。
 
@@ -94,7 +94,7 @@ Live2D 与动效（52 号）、WebSocket 长连接（55 号）、跨场记忆与
 |---|---|---|
 | `captions` 作为合成输入（§7.1） | 不新增字段；字幕即已呈现的文字正文 | 正文已经上屏，重复下发会出现两份可不同步的字幕 |
 | `playback.status`（§9.1） | `playback.changed` | 与 events.md 的过去式风格一致，CP1 已如此映射 |
-| 事件经实时通道广播 | CP3 仍走回合 SSE，`playback.changed` 只在本回合连接内送达 | 55 号未做；不做只为播放开的新长连接 |
+| 事件经实时通道广播 | CP3 内 `playback.changed` 由 director 写结构化日志；用户端以本地播放状态即时反馈，不进入回合 SSE | 55 号未做；回合 SSE 在最后一段 `audio.ready` 后收尾，延长流生命周期与新增上报端点留到 55 号 |
 
 ## 3. 术语
 
@@ -145,7 +145,7 @@ Live2D 与动效（52 号）、WebSocket 长连接（55 号）、跨场记忆与
 | 事件 | 何时发 | 用户后果 | 附带状态 | 不得怎样 |
 |---|---|---|---|---|
 | `audio.ready` | 合成完成且第二次资格核对通过 | 用户可能听到这句话 | `turn_id`、`speech_id`、时长、过期时刻、`presentation_policy` | 已取消回合不得补发；不得带正文 |
-| `playback.changed` | director 的播放状态变化 | 用户知道有没有声音、为什么没有 | `session_id`、`turn_id`、状态、原因类别 | 不得用动画或音效替代文字说明 |
+| `playback.changed` | director 的播放状态变化（CP3 写结构化日志，不进回合 SSE） | 用户端以本地状态即时知道有没有声音；日志供排障与断言 | `session_id`、`turn_id`、状态、原因类别 | 不得用动画或音效替代文字说明 |
 
 ### 4.4 错误码
 
@@ -155,6 +155,7 @@ Live2D 与动效（52 号）、WebSocket 长连接（55 号）、跨场记忆与
 | `speech_too_long` | 409 | 不提示；文字已在 |
 | `speech_timeout` | 504 | 不提示；计入降级 |
 | `speech_failed` | 502 | 不提示；连续失败三次后本场转 L1 |
+| `voice_in_use` | 409 | 状态行「另一位正在使用声音，本句只有文字」；不计失败 |
 
 ## 5. services/tts 实现要点
 
@@ -162,6 +163,7 @@ Live2D 与动效（52 号）、WebSocket 长连接（55 号）、跨场记忆与
 - `stub`：按字数生成静音 PCM（24kHz，16bit），用于门禁与前端联调，不出声。
 - `local`：加载 IndexTTS-2.5，单实例串行队列，队列上限 4；超限直接 `speech_failed`，不排队等。
 - 超时：请求到首段 PCM 的硬上限 3000ms（与开声门同值），到点即放弃并释放。
+- 单路准入：同一部署同一时刻只允许一个语音会话出声；其他会话收到 409 `voice_in_use`，文字照常，界面用状态行说明。租约 15 秒无请求后过期，MVP 单实例、只驻内存。
 - 显存：启动时检查可用显存，低于 6G 直接以 `off` 启动并记一条 `tts_disabled` 健康项，不崩溃。
 - 日志：`ts, level, service, msg, request_id, route, status, duration_ms, speech_chars`（字数，不是文本）。
 - 健康：`/healthz` 进程活着；`/readyz` 含 `model` 与 `audio_store` 两项；`/version` 照抄六服务规范。
@@ -187,8 +189,8 @@ Live2D 与动效（52 号）、WebSocket 长连接（55 号）、跨场记忆与
 |---|---|---|
 | 合成前 | companion | 不建任务，回合保持 `text_only` |
 | 合成完成后、发 `audio.ready` 前 | companion | 丢弃音频，标记 `speech_id` 作废 |
-| 开始播放前 | 前端向 director 取状态，director 复核 | `blocked`，只留文字 |
-| 播放中 | 前端本地监听停止信号；director 每 5 秒比对一次版本 | 本地静音 + `stopped`，不补播 |
+| 开始播放前 | 用户端先 GET director，再上报 `armed`；director 校验控制版本与迁移 | 不可达、`blocked` 或上报被 409 拒绝 → 不出声，只留文字。该复核只覆盖播放状态与控制版本；事实与会话资格已在合成前、发事件前与取音频时核对 |
+| 播放中 | 用户端在停止、关闭声音、切后台、结束本场时先本地静音，再上报 `stopped` | director 即时记录 `stopped`，不轮询、不补播 |
 
 **跨进程取消靠比对，不靠推送**（与 CP1 同一手法）：没有 WebSocket，前端在收到用户动作时本地先停，再上报 director；director 在版本不一致时把状态置 `stopped`。
 
@@ -270,16 +272,16 @@ idle → armed → playing → ended
 
 | 编号 | CP3 怎么验 |
 |---|---|
-| V3 播放中说停 | ct4：播放中调停止，断言 200ms 本地静音（前端）与 `stopped`（服务端） |
+| V3 播放中说停 | 用户端播放中停止：200ms 内本地静音，3 秒内 `GET /v1/playback` 为 `stopped`；证据见 `docs/acceptance/CP3-playback-interrupt-<日期>.md` |
 | V4 结束后迟到 | ct3：合成中结束本场，断言音频作废、无 `audio.ready` |
 | V9 合成异常 | ct5：`TTS_MODE=stub` 注入失败，断言转 L1、文字可读、不重试超过一次 |
-| V10 低动态 / 静音 | ct6：`display_mode=shared` 或静音开关打开，断言 `voice_policy=text_only` 且音频端点 409 |
+| V10 低动态 / 静音 | ct6：`display_mode=shared` 或静音开关打开，断言 `voice_policy=text_only`；合成 409、读取音频 403 |
 
 反向演练（不通过不放行）：
 
 1. 合成完成后把 `control_version` 推进一次，音频必须作废且不再送达；
 2. 同一 `turn_id` 连发三次合成，只产生一个 `speech_id`；
-3. 共享显示会话请求音频，必须 409，且界面不出现错误弹窗；
+3. 共享显示会话请求音频，必须 403；合成必须 409；界面不出现错误弹窗，且房间页不显示声音开关；
 4. 合成中停止，10 秒内不得出现任何 `audio.ready`。
 
 ## 11. 任务卡
@@ -313,7 +315,7 @@ idle → armed → playing → ended
 | 语音拖慢文字 | 文字呈现时间比 CP2 变慢 | 合成永远在文字呈现之后异步触发 |
 | 音频落盘变成缓存 | 进程目录出现 wav | 只允许内存 store；评审检查 |
 | 停止后仍有声音 | 200ms 后仍有播放 | 前端先本地静音，再上报；不依赖服务端往返 |
-| 共享显示出声 | 投屏出现声音 | `display_mode != personal` 强制 L1，音频端点 409 |
+| 共享显示出声 | 投屏出现声音 | `display_mode != personal` 强制 L1；合成 409、读取 403；房间页不显示声音开关 |
 | bf16 音质下降 | 人工听感不通过 | 回退 fp32 并接受更慢；不为速度牺牲可懂度 |
 | 事件名与实现不一致 | 登记了 `playback.changed` 却没有发送方 | 每个登记事件必须有发射点与场景断言 |
 
@@ -321,4 +323,4 @@ idle → armed → playing → ended
 
 CP3a 全绿后，本阶段只证明：**文字先到、声音可被停止、取消不留尾巴、共享设备不出声**。
 
-之后按顺序：开声门实测（CP3b 前置）→ 播放中打断的完整版（V3 语音部分）→ 关系人格（51 号）→ WebSocket（55 号）→ 主动表达（需单独授权）。
+之后按顺序：开声门实测（CP3b 前置）→ 播放中打断的完整版（V3 语音部分，2026-11-28 已完成）→ 关系人格（51 号）→ WebSocket（55 号）→ 主动表达（需单独授权）。

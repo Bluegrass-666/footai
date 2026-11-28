@@ -48,8 +48,15 @@ type Server struct {
 	mu     sync.Mutex
 	turn   map[string]string // turn_id -> speech_id
 	fails  map[string]int    // session_id -> 连续失败次数
-	logger *slog.Logger
+	// 部署级语音租约：同一时刻只允许一个会话出声。MVP 单实例，只驻内存。
+	leaseSession string
+	leaseUntil   time.Time
+	now          func() time.Time
+	logger       *slog.Logger
 }
+
+// voiceLeaseTTL 是语音租约的静默有效期；同一会话的每次请求都会刷新。
+const voiceLeaseTTL = 15 * time.Second
 
 // New 创建 Server。
 func New(cfg Config) *Server {
@@ -71,8 +78,22 @@ func New(cfg Config) *Server {
 		sem:    make(chan struct{}, cfg.QueueCap),
 		turn:   map[string]string{},
 		fails:  map[string]int{},
+		now:    time.Now,
 		logger: logger,
 	}
+}
+
+// acquireVoice 申请部署级语音租约；同一会话放行并刷新，其他会话在有效期内被拒。
+func (s *Server) acquireVoice(sessionID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if s.leaseSession != "" && s.leaseSession != sessionID && now.Before(s.leaseUntil) {
+		return false
+	}
+	s.leaseSession = sessionID
+	s.leaseUntil = now.Add(voiceLeaseTTL)
+	return true
 }
 
 // Register 挂载路由。
@@ -155,6 +176,12 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if sess.State != "active" || sess.ControlVersion != req.ControlVersion || sess.DisplayMode != "personal" {
 		httpx.WriteError(w, r, http.StatusConflict, "speech_not_eligible", "这个回合已经不能出声")
+		return
+	}
+
+	// 部署级单路准入：一个会话出声，其他会话本轮只留文字。
+	if !s.acquireVoice(req.SessionID) {
+		httpx.WriteError(w, r, http.StatusConflict, "voice_in_use", "另一位正在使用声音，本句只有文字")
 		return
 	}
 

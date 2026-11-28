@@ -21,11 +21,12 @@ type fakeSessions struct {
 	err  error
 }
 
-func (f fakeSessions) GetSession(context.Context, string) (*session.Session, error) {
+func (f fakeSessions) GetSession(_ context.Context, id string) (*session.Session, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	cp := *f.sess
+	cp.SessionID = id
 	return &cp, nil
 }
 
@@ -281,5 +282,40 @@ func TestSegmentIdempotencyIsPerSegment(t *testing.T) {
 	}
 	if ra["segment_index"] != float64(0) || rc["segment_index"] != float64(1) || rc["segment_count"] != float64(2) {
 		t.Fatalf("响应应带段字段: %v / %v", ra, rc)
+	}
+}
+
+// 部署级单路：一个会话出声，其他会话在租约期内只拿到 voice_in_use。
+func TestVoiceLeaseAllowsOnlyOneSession(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	base := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return base }
+
+	if rec := do(s, "POST", "/v1/speech", validBody); rec.Code != http.StatusAccepted {
+		t.Fatalf("会话 A 应可合成，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+
+	bBody := strings.NewReplacer("s-1", "s-2", "ct-1", "ct-2", "sp-1", "sp-2").Replace(validBody)
+	rec := do(s, "POST", "/v1/speech", bBody)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "voice_in_use" {
+		t.Fatalf("会话 B 应被单路准入拒绝，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, err := s.cfg.Store.Get("sp-2"); err == nil {
+		t.Fatal("被拒绝的请求不应建立语音包")
+	}
+	if s.fails["s-2"] != 0 {
+		t.Fatal("准入拒绝不应计入失败")
+	}
+
+	// 同一会话的第二段放行并刷新租约。
+	segBody := strings.TrimSuffix(validBody, "}") + `,"segment_index":1,"segment_count":2}`
+	if rec := do(s, "POST", "/v1/speech", segBody); rec.Code != http.StatusAccepted {
+		t.Fatalf("同一会话的多段应放行，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 15 秒无请求后租约过期，B 可接管。
+	base = base.Add(voiceLeaseTTL + time.Second)
+	if rec := do(s, "POST", "/v1/speech", bBody); rec.Code != http.StatusAccepted {
+		t.Fatalf("租约过期后 B 应可合成，得到 %d: %s", rec.Code, rec.Body.String())
 	}
 }

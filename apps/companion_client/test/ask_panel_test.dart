@@ -11,6 +11,7 @@ import 'package:companion_client/ask/ask_api.dart';
 import 'package:companion_client/ask/ask_panel.dart';
 import 'package:companion_client/ask/audio_player.dart';
 import 'package:companion_client/ask/audio_sink.dart';
+import 'package:companion_client/ask/playback_reporter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -69,6 +70,9 @@ AskPanel _panel(
   bool sessionEnded = false,
   bool voiceAllowed = false,
   AudioPlayer? player,
+  PlaybackReporter? reporter,
+  int controlVersion = 0,
+  String voiceStopReason = 'voice_off',
 }) {
   return AskPanel(
     key: key,
@@ -78,6 +82,9 @@ AskPanel _panel(
     sessionEnded: sessionEnded,
     voiceAllowed: voiceAllowed,
     player: player,
+    controlVersion: controlVersion,
+    playbackReporter: reporter,
+    voiceStopReason: voiceStopReason,
   );
 }
 
@@ -85,12 +92,27 @@ class _FakeSink implements AudioSink {
   final List<String> played = <String>[];
   int stops = 0;
   void Function()? lastEnded;
+  void Function()? lastPlaying;
+  void Function()? lastHidden;
 
   @override
-  Future<void> play(String url, {void Function()? onEnded}) async {
+  Future<void> play(
+    String url, {
+    void Function()? onEnded,
+    void Function()? onPlaying,
+    void Function()? onHidden,
+  }) async {
     played.add(url);
     lastEnded = onEnded;
+    lastPlaying = onPlaying;
+    lastHidden = onHidden;
   }
+
+  /// 模拟当前这段真正开始出声。
+  void startPlaying() => lastPlaying?.call();
+
+  /// 模拟页面不可见导致播放器自行停止。
+  void hide() => lastHidden?.call();
 
   /// 模拟当前这段播完。
   void endCurrent() {
@@ -101,6 +123,37 @@ class _FakeSink implements AudioSink {
 
   @override
   void stop() => stops += 1;
+}
+
+class _FakeReporter implements PlaybackReporter {
+  _FakeReporter({this.allow = true});
+
+  bool allow;
+  int beforeCalls = 0;
+  final List<String> states = <String>[];
+  final List<String> reasons = <String>[];
+
+  @override
+  Future<bool> beforePlay({
+    required String sessionId,
+    required String turnId,
+    required int controlVersion,
+  }) async {
+    beforeCalls += 1;
+    return allow;
+  }
+
+  @override
+  Future<void> report({
+    required String sessionId,
+    required String turnId,
+    required int controlVersion,
+    required String state,
+    String reason = '',
+  }) async {
+    states.add(state);
+    reasons.add(reason);
+  }
 }
 
 void main() {
@@ -209,6 +262,8 @@ void main() {
   _audioTests();
   _queueTests();
   _voiceOffTests();
+  _playbackReportTests();
+  _voiceInUseTests();
 }
 
 void _audioTests() {
@@ -357,5 +412,254 @@ void _voiceOffTests() {
     sink.endCurrent();
     await tester.pump();
     expect(sink.played.length, 1, reason: '队列已清空，不应再播');
+  });
+}
+
+void _playbackReportTests() {
+  Future<_FakeAskApi> playOne(
+    WidgetTester tester, {
+    required _FakeSink sink,
+    required _FakeReporter reporter,
+    bool voiceAllowed = true,
+  }) async {
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: voiceAllowed,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'text': '目前一比零。',
+      'class': 'fact_answer',
+    });
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'speech_id': 'sp-0',
+      'segment_index': 0,
+      'segment_count': 1,
+    });
+    await tester.pump();
+    await tester.pump();
+    return api;
+  }
+
+  testWidgets('director 不可达时不播放，文字保留', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter(allow: false);
+    await playOne(tester, sink: sink, reporter: reporter);
+
+    expect(reporter.beforeCalls, 1);
+    expect(sink.played, isEmpty, reason: '复核不通过就不出声');
+    expect(find.text('目前一比零。'), findsOneWidget);
+    expect(find.text('正在说话'), findsNothing);
+  });
+
+  testWidgets('多段只复核一次，首段出声上报 playing，最后一段播完上报 ended',
+      (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'text': '这场一比零，主队领先。',
+      'class': 'fact_answer',
+    });
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'speech_id': 'sp-0',
+      'segment_index': 0,
+      'segment_count': 2,
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(sink.played.length, 1);
+
+    sink.startPlaying();
+    await tester.pump();
+    expect(reporter.states, <String>['playing']);
+
+    api.emit('audio.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'speech_id': 'sp-1',
+      'segment_index': 1,
+      'segment_count': 2,
+    });
+    await tester.pump();
+    sink.endCurrent();
+    await tester.pump();
+    await tester.pump();
+    expect(sink.played.length, 2);
+    sink.startPlaying();
+    await tester.pump();
+    expect(reporter.states, <String>['playing'], reason: '第二段不重复上报 playing');
+
+    sink.endCurrent();
+    await tester.pump();
+    await tester.pump();
+    expect(reporter.beforeCalls, 1, reason: '同一回合只复核一次');
+    expect(reporter.states, <String>['playing', 'ended']);
+  });
+
+  testWidgets('播放中停止上报 user_stop', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    await playOne(tester, sink: sink, reporter: reporter);
+    sink.startPlaying();
+    await tester.pump();
+
+    await tester.tap(find.text('停止'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(reporter.states, <String>['playing', 'stopped']);
+    expect(reporter.reasons.last, 'user_stop');
+  });
+
+  testWidgets('停止后迟到的 audio.ready 不再播放', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    final api = await playOne(tester, sink: sink, reporter: reporter);
+    sink.startPlaying();
+    await tester.pump();
+
+    await tester.tap(find.text('停止'));
+    await tester.pump();
+    expect(sink.played.length, 1);
+
+    api.emit('audio.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'speech_id': 'sp-late',
+      'segment_index': 1,
+      'segment_count': 2,
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(sink.played.length, 1, reason: '停止后到达的音频必须丢弃');
+  });
+
+  testWidgets('切后台上报 hidden，且只上报一次', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    await playOne(tester, sink: sink, reporter: reporter);
+    sink.startPlaying();
+    await tester.pump();
+
+    sink.hide();
+    await tester.pump();
+    sink.hide();
+    await tester.pump();
+
+    expect(reporter.states, <String>['playing', 'stopped']);
+    expect(reporter.reasons.last, 'hidden');
+  });
+
+  testWidgets('关回仅文字上报 voice_off', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    final api = await playOne(tester, sink: sink, reporter: reporter);
+    sink.startPlaying();
+    await tester.pump();
+
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: false,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.pump();
+
+    expect(reporter.states, <String>['playing', 'stopped']);
+    expect(reporter.reasons.last, 'voice_off');
+  });
+
+  testWidgets('切到共享显示上报 shared_display', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    final api = await playOne(tester, sink: sink, reporter: reporter);
+    sink.startPlaying();
+    await tester.pump();
+
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: false,
+        voiceStopReason: 'shared_display',
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.pump();
+
+    expect(reporter.states, <String>['playing', 'stopped']);
+    expect(reporter.reasons.last, 'shared_display');
+  });
+
+  testWidgets('结束本场上报 session_ended', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    final api = await playOne(tester, sink: sink, reporter: reporter);
+    sink.startPlaying();
+    await tester.pump();
+
+    await tester.pumpWidget(_wrap(_panel(api,
+        sessionEnded: true,
+        voiceAllowed: true,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.pump();
+
+    expect(reporter.states, <String>['playing', 'stopped']);
+    expect(reporter.reasons.last, 'session_ended');
+  });
+}
+
+void _voiceInUseTests() {
+  testWidgets('声音被占用时显示说明，文字保留且不播放', (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'text': '目前一比零。',
+      'class': 'fact_answer',
+    });
+    await tester.pump();
+    api.emit('session.degraded', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'capability': 'text_only',
+      'reason': 'voice_in_use',
+    });
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('另一位正在使用声音，本句只有文字。'), findsOneWidget);
+    expect(find.text('目前一比零。'), findsOneWidget);
+    expect(sink.played, isEmpty);
+    expect(reporter.beforeCalls, 0);
   });
 }

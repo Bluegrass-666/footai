@@ -213,6 +213,44 @@ void main() {
     expect(switches.last.value, isTrue, reason: '共享显示开关应反映服务端状态');
   });
 
+  testWidgets('房间页：共享显示时隐藏声音开关', (tester) async {
+    const session = SessionInfo(
+      id: 's1',
+      state: 'active',
+      mode: 'quiet',
+      controlVersion: 3,
+      displayMode: 'shared',
+      visibilityProfile: 'shared',
+      voiceCapability: 'local',
+    );
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
+    ));
+
+    expect(find.text('声音'), findsNothing, reason: '共享显示下不应出现声音入口');
+    expect(find.text('本版本没有声音输出，已固定开启'), findsNothing,
+        reason: '有能力时不应再显示“固定仅文字”');
+    expect(find.text('投屏时本场不出声；回到个人显示后可再打开声音'), findsOneWidget);
+  });
+
+  testWidgets('房间页：个人显示且有语音能力时显示声音开关', (tester) async {
+    const session = SessionInfo(
+      id: 's1',
+      state: 'active',
+      mode: 'quiet',
+      controlVersion: 3,
+      voiceCapability: 'local',
+    );
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
+    ));
+
+    expect(find.text('声音'), findsOneWidget);
+    expect(find.text('本版本没有声音输出，已固定开启'), findsNothing);
+  });
+
   group('快照完整性文案', () {
     test('已确认显示比分与状态', () {
       const s = SnapshotInfo(

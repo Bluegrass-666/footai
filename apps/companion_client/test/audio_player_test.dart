@@ -8,7 +8,13 @@ class _FakeSink implements AudioSink {
   int stops = 0;
 
   @override
-  Future<void> play(String url, {void Function()? onEnded}) async => played.add(url);
+  Future<void> play(
+    String url, {
+    void Function()? onEnded,
+    void Function()? onPlaying,
+    void Function()? onHidden,
+  }) async =>
+      played.add(url);
 
   @override
   void stop() => stops += 1;

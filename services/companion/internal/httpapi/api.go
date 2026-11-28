@@ -370,7 +370,7 @@ func speechUnavailable(data any) bool {
 		return true
 	}
 	reason, _ := m["reason"].(string)
-	return reason == "speech_failed" || reason == "speech_cooldown"
+	return reason == "speech_failed" || reason == "speech_cooldown" || reason == "voice_in_use"
 }
 
 func isLastSegment(data any) bool {

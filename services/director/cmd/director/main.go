@@ -17,6 +17,7 @@ import (
 	"example.com/football-companion/packages/gokit/config"
 	"example.com/football-companion/packages/gokit/health"
 	"example.com/football-companion/packages/gokit/httpserver"
+	"example.com/football-companion/packages/gokit/httpmw"
 	"example.com/football-companion/packages/gokit/logging"
 	"example.com/football-companion/services/director/internal/delivery"
 	"example.com/football-companion/services/director/internal/eligibility"
@@ -92,7 +93,7 @@ func main() {
 		}
 	}
 
-	srv := httpserver.New(cfg.Addr, logging.Middleware(mux, logger))
+	srv := httpserver.New(cfg.Addr, logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger))
 	if err := httpserver.Run(srv, logger); err != nil {
 		logger.Error("服务异常退出", "err", err.Error())
 		os.Exit(1)

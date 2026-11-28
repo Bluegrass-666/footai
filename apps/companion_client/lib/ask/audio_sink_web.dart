@@ -11,16 +11,31 @@ AudioSink createSink() => WebAudioSink();
 class WebAudioSink implements AudioSink {
   html.AudioElement? _el;
   StreamSubscription<html.Event>? _visibility;
+  void Function()? _onHidden;
 
   @override
-  Future<void> play(String url, {void Function()? onEnded}) async {
+  Future<void> play(
+    String url, {
+    void Function()? onEnded,
+    void Function()? onPlaying,
+    void Function()? onHidden,
+  }) async {
     stop();
+    _onHidden = onHidden;
     _visibility ??= html.document.onVisibilityChange.listen((_) {
-      if (html.document.hidden == true) stop();
+      if (html.document.hidden == true && _el != null) {
+        _stopElement();
+        final hidden = _onHidden;
+        _onHidden = null;
+        hidden?.call();
+      }
     });
     final el = html.AudioElement(url);
     _el = el;
-    el.onPlaying.listen((_) => mark('playing'));
+    el.onPlaying.listen((_) {
+      mark('playing');
+      onPlaying?.call();
+    });
     el.onEnded.listen((_) {
       mark('audio_ended');
       onEnded?.call();
@@ -33,12 +48,17 @@ class WebAudioSink implements AudioSink {
     }
   }
 
-  @override
-  void stop() {
+  void _stopElement() {
     final el = _el;
     _el = null;
     if (el == null) return;
     el.pause();
     el.src = '';
+  }
+
+  @override
+  void stop() {
+    _onHidden = null;
+    _stopElement();
   }
 }

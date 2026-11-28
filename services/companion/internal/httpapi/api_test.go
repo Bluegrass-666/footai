@@ -602,11 +602,43 @@ func TestSpeechUnavailable(t *testing.T) {
 		{"生成失败仍等声音", map[string]any{"reason": "generation_failed"}, false},
 		{"合成失败", map[string]any{"reason": "speech_failed"}, true},
 		{"合成冷却", map[string]any{"reason": "speech_cooldown"}, true},
+		{"声音被占用", map[string]any{"reason": "voice_in_use"}, true},
 		{"无结构按不可用处理", "boom", true},
 	}
 	for _, c := range cases {
 		if got := speechUnavailable(c.data); got != c.want {
 			t.Fatalf("%s: got %v want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// 单路准入拒绝不是合成失败：不计失败、不进冷却，文字保留并发说明事件。
+func TestVoiceInUseKeepsTextWithoutFailure(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	s.cfg.TTS = &fakeTTS{err: ttsclient.ErrVoiceInUse}
+
+	row := &store.Turn{
+		TurnID: "ct-busy", SessionID: "s-1", State: string(turn.StateReceived),
+		PresentationPolicy: "voice_optional", ControlVersion: 7, OpenedAt: time.Now(),
+	}
+	s.cfg.Store.(*fakeStore).turns["ct-busy"] = row
+	ch, cancel := s.broker.subscribe("ct-busy")
+	defer cancel()
+
+	s.present(context.Background(), row, "fact_answer", "这场一比零")
+
+	events := collect(t, ch, 2)
+	if events[0].name != EventReplyReady || events[1].name != EventSessionDegraded {
+		t.Fatalf("应收到文字与占用说明，得到 %+v", events)
+	}
+	data, _ := events[1].data.(map[string]any)
+	if data["reason"] != "voice_in_use" {
+		t.Fatalf("原因应为 voice_in_use，得到 %v", data)
+	}
+	if s.fails["s-1"] != 0 {
+		t.Fatal("准入拒绝不应计入失败")
+	}
+	if _, ok := s.cooldown["s-1"]; ok {
+		t.Fatal("准入拒绝不应进入冷却")
 	}
 }

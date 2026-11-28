@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"time"
 
@@ -269,6 +270,11 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 			Lang:                "ZH",
 		})
 		if err != nil {
+			// 另一会话正占用声音：本轮不再尝试后续段，不计失败、不进冷却。
+			if errors.Is(err, ttsclient.ErrVoiceInUse) {
+				s.publishVoiceInUse(t)
+				return
+			}
 			// 后段失败不影响已发的段，也不整段重试。
 			s.noteSpeechFailure(t, err)
 			continue
@@ -289,6 +295,14 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 			"mode":                res.Mode,
 		})
 	}
+}
+
+// publishVoiceInUse 说明本轮没有声音是单路准入造成的，不是合成失败。
+func (s *Server) publishVoiceInUse(t *store.Turn) {
+	s.cfg.Logger.Info("声音被其他会话占用，本回合仅文字", "session", t.SessionID, "turn", t.TurnID)
+	s.broker.publish(t.TurnID, EventSessionDegraded, map[string]any{
+		"turn_id": t.TurnID, "capability": "text_only", "reason": "voice_in_use",
+	})
 }
 
 // speechCooldown 是连续失败后暂停合成的时间；到点自动恢复，不整场降级。
