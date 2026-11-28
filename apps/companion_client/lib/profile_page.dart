@@ -81,7 +81,40 @@ class ProfileConsent {
 
   String get label => scopeLabels[scope] ?? scope;
   String get purpose => scopePurposes[scope] ?? '';
-  String get expiryLabel => expiresAt == null ? '还没有设置到期，可以随时设定' : '到期：$expiresAt';
+
+  /// 到期展示：已过期要说清楚，未设置要说"可以随时设定"，不假装永久。
+  String get expiryLabel {
+    final raw = expiresAt;
+    if (raw == null) return '还没有设置到期，可以随时设定';
+    final at = DateTime.tryParse(raw);
+    if (at == null) return '到期：$raw';
+    if (!at.isAfter(DateTime.now())) return '已到期，需要重新选择';
+    return '到期：${at.toLocal().toString().split('.').first}';
+  }
+}
+
+/// 许可的保留档位。三档固定选项，写入具体时刻；不提供默认值。
+class ProfileExpiryOption {
+  const ProfileExpiryOption({required this.label, required this.days});
+  final String label;
+
+  /// 0 表示"本场"：按当天结束计算。
+  final int days;
+}
+
+const List<ProfileExpiryOption> profileExpiryOptions = [
+  ProfileExpiryOption(label: '本场', days: 0),
+  ProfileExpiryOption(label: '30 天', days: 30),
+  ProfileExpiryOption(label: '长期', days: 365),
+];
+
+/// 把档位换算成具体到期时刻（UTC RFC3339）。
+String profileExpiryAt(ProfileExpiryOption option) {
+  final now = DateTime.now();
+  final at = option.days == 0
+      ? DateTime(now.year, now.month, now.day, 23, 59, 59)
+      : now.add(Duration(days: option.days));
+  return at.toUtc().toIso8601String();
 }
 
 class ProfilePage extends StatefulWidget {
@@ -376,6 +409,46 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  /// 设置一项许可的保留档位：写入具体到期时刻，不替用户补默认值。
+  Future<void> _setConsentExpiry(
+      ProfileConsent item, ProfileExpiryOption option) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final response = await http
+          .post(
+            Uri.parse('${widget.baseUrl}/v1/consents'),
+            headers: {
+              ..._headers,
+              'Content-Type': 'application/json',
+              'Idempotency-Key': _newKey('expiry'),
+            },
+            body: jsonEncode({
+              'consent_type': item.consentType,
+              'scope': item.scope,
+              'state': 'granted',
+              'expires_at': profileExpiryAt(option),
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 201) {
+        await _loadConsents();
+        if (mounted) {
+          setState(() => _status = '已设为「${option.label}」，到期后这项会自动停止使用。');
+        }
+      } else {
+        setState(() => _status = '暂时无法保存这项选择，请稍后再试。');
+      }
+    } catch (_) {
+      setState(() => _status = '暂时无法保存这项选择，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   /// 暂停或恢复一项对象：暂停后本场与以后都不再被提起，选择本身保留。
   Future<void> _togglePreference(ProfilePreference pref) async {
     if (_busy) return;
@@ -627,7 +700,7 @@ class _ProfilePageState extends State<ProfilePage> {
         const SizedBox(height: 4),
         const Text('每一项都能单独关掉；关掉后本场与以后都不再使用，也不影响你继续看球。'),
         const SizedBox(height: 8),
-        for (final item in _consentRows())
+        for (final item in _consentRows()) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             value: item.granted,
@@ -636,6 +709,25 @@ class _ProfilePageState extends State<ProfilePage> {
             title: Text(item.label),
             subtitle: Text('${item.purpose}\n${item.expiryLabel}'),
           ),
+          if (item.granted)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8, left: 16),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  const Text('保留到：', style: TextStyle(fontSize: 12)),
+                  for (final option in profileExpiryOptions)
+                    OutlinedButton(
+                      onPressed: _busy
+                          ? null
+                          : () => _setConsentExpiry(item, option),
+                      child: Text(option.label),
+                    ),
+                ],
+              ),
+            ),
+        ],
         const SizedBox(height: 4),
         Text('当前生效：${activeLabels.isEmpty ? '没有允许任何一项' : activeLabels}'),
         if (_needsReview.isNotEmpty) ...[

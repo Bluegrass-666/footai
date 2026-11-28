@@ -584,7 +584,7 @@ class AskPanelState extends State<AskPanel> {
               for (final item in _recallItems)
                 InputChip(
                   label: Text(item.label),
-                  tooltip: item.recalledBecause,
+                  tooltip: '${item.recalledBecause}（${item.expiryLabel}）',
                   onDeleted: () => unawaited(_closeRecall(item)),
                   deleteButtonTooltipMessage: '关掉「${item.label}」',
                 ),

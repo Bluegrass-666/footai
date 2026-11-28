@@ -289,12 +289,23 @@ class RecallItem {
     required this.purpose,
     required this.recalledBecause,
     required this.needsReview,
+    this.expiresAt,
   });
 
   final String kind;
   final String purpose;
   final String recalledBecause;
   final bool needsReview;
+  final String? expiresAt;
+
+  /// 到期展示：未设置说"需复核"，不声称永久有效。
+  String get expiryLabel {
+    final raw = expiresAt;
+    if (raw == null) return '还没有设置到期';
+    final at = DateTime.tryParse(raw);
+    if (at == null) return '到期：$raw';
+    return '到期：${at.toLocal().toString().split('.').first}';
+  }
 
   /// 观赛类偏好用 match_preference，其余用 expression_preference。
   String get consentType =>
@@ -368,6 +379,7 @@ class RecallApi {
             purpose: (m['purpose'] as String?) ?? '',
             recalledBecause: (m['recalled_because'] as String?) ?? '',
             needsReview: (m['needs_review'] as bool?) ?? false,
+            expiresAt: m['expires_at'] as String?,
           );
         }).toList();
         return RecallResult(items: items);
