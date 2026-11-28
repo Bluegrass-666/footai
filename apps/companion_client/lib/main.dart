@@ -1169,6 +1169,7 @@ class _RoomPageState extends State<RoomPage> {
                         StagePlaceholder(
                           visibility: _effectiveStage,
                           state: _stage.config.state,
+                          degradation: _stage.config.degradation,
                           statusLine: _session.ended
                               ? '本场已经结束。'
                               : '这场我在，按你的节奏看。',

@@ -8,7 +8,7 @@
 
       1. packages/contracts/openapi/openapi.yaml
          · 声明 openapi: 3.x
-         · info.version = 1.15.0（CP5c 表演计划增量）
+         · info.version = 1.16.0（CP5d 舞台降级增量）
          · 三个健康端点路径齐全：/healthz、/readyz、/version
          · 业务路径齐全：会话、观察、偏好、主体、删除
          · 私人资料头 X-Watch-Session 与幂等键 Idempotency-Key 已登记
@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.15\.0\s*$'
-    Add-Check -Name '契约版本 1.15.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.15.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.16\.0\s*$'
+    Add-Check -Name '契约版本 1.16.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.16.0'
 
     $hasSpoilerMode = $openapi -match 'spoiler_mode' -and $openapi -match 'enum:\s*\[strict,\s*balanced,\s*fast\]'
     Add-Check -Name '防剧透档位字段已登记' -Ok $hasSpoilerMode -Detail 'spoiler_mode: strict | balanced | fast'
@@ -211,7 +211,8 @@ $requiredEvents = @(
     'audio.ready',
     'playback.changed',
     'presentation.plan',
-    'presentation.cancel'
+    'presentation.cancel',
+    'asset.unavailable'
 )
 
 $events = Read-ContractFile $eventsRel
@@ -243,8 +244,8 @@ if ($null -eq $events) {
         }
     }
 
-    Add-Check -Name '三十一个事件齐全' -Ok ($missingEvents.Count -eq 0) `
-        -Detail $(if ($missingEvents.Count -eq 0) { '33/33' } else { '缺: ' + ($missingEvents -join ', ') })
+    Add-Check -Name '三十二个事件齐全' -Ok ($missingEvents.Count -eq 0) `
+        -Detail $(if ($missingEvents.Count -eq 0) { '34/34' } else { '缺: ' + ($missingEvents -join ', ') })
 
     Add-Check -Name '每个事件含用户后果与附带状态' -Ok ($thinEvents.Count -eq 0) `
         -Detail $(if ($thinEvents.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($thinEvents -join ', ') })
@@ -258,7 +259,7 @@ $requiredTerms = @(
     '比赛', '比赛事实', '用户观察', '待确认', '已确认', '更正', '本场会话', '用户偏好',
     '关系许可', '共同记录', '风险事件', '运营配置', '删除', '撤回屏障', '降级', '安静',
     '身份主体', '访客主体', '观看会话', '设备环境', '授权', '删除请求',
-    '关系状态', '许可卡', '记忆对象', '召回资格', '召回版本', '舞台可见性', '占位资产', '表演状态', '动作目录', '表演计划', '呈现资格'
+    '关系状态', '许可卡', '记忆对象', '召回资格', '召回版本', '舞台可见性', '占位资产', '表演状态', '动作目录', '表演计划', '呈现资格', '舞台降级'
 )
 
 $glossary = Read-ContractFile $glossaryRel
@@ -289,8 +290,8 @@ if ($null -eq $glossary) {
         }
     }
 
-    Add-Check -Name '33 条契约术语齐全' -Ok ($missingTerms.Count -eq 0) `
-        -Detail $(if ($missingTerms.Count -eq 0) { '33/33' } else { '缺: ' + ($missingTerms -join ', ') })
+    Add-Check -Name '34 条契约术语齐全' -Ok ($missingTerms.Count -eq 0) `
+        -Detail $(if ($missingTerms.Count -eq 0) { '34/34' } else { '缺: ' + ($missingTerms -join ', ') })
 
     Add-Check -Name '每条术语含"不是什么"' -Ok ($noBoundary.Count -eq 0) `
         -Detail $(if ($noBoundary.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($noBoundary -join ', ') })

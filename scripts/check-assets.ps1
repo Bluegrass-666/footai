@@ -86,6 +86,14 @@ Add-Check '回退资产在台账内' ($badFallback.Count -eq 0) ($badFallback -j
 $thirdParty = @($assets | Where-Object { ([string]$_.rights_basis) -ne 'self-made' })
 Add-Check '只含自制资产（授权门未开）' ($thirdParty.Count -eq 0) (($thirdParty | ForEach-Object { $_.asset_id }) -join ',')
 
+# 下架资产不得被目录引用
+$withdrawn = @{}
+foreach ($a in $assets) {
+    if ($null -ne $a.PSObject.Properties['withdrawn_at'] -and -not [string]::IsNullOrWhiteSpace([string]$a.withdrawn_at)) {
+        $withdrawn[$a.asset_id] = $true
+    }
+}
+
 # 目录引用完整
 if (Test-Path -LiteralPath $ActionsPath -PathType Leaf) {
     $referenced = @()
@@ -99,6 +107,9 @@ if (Test-Path -LiteralPath $ActionsPath -PathType Leaf) {
     }
     $missing = @($referenced | Where-Object { -not $ids.ContainsKey($_) })
     Add-Check '目录引用的资产都在台账里' ($missing.Count -eq 0) (($missing | Select-Object -Unique) -join ',')
+
+    $refWithdrawn = @($referenced | Where-Object { $withdrawn.ContainsKey($_) } | Select-Object -Unique)
+    Add-Check '目录未引用已下架资产' ($refWithdrawn.Count -eq 0) ($refWithdrawn -join ',')
 } else {
     Add-Check '动作目录存在' $false $ActionsPath
 }

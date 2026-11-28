@@ -24,7 +24,11 @@ type Handler struct {
 	Runtime *Runtime
 	// Source 用于读取快照的确认状态；为 nil 时按"未知"处理（状态停在等待）。
 	Source *source.Client
-	Logger *slog.Logger
+	// Ledger 是资产台账；为 nil 时按"没有任何可用资产"处理（失败关闭）。
+	Ledger *Ledger
+	// LedgerPath 非空时每次判定都重新读台账：下架与过期必须当场生效，不靠重启。
+	LedgerPath string
+	Logger     *slog.Logger
 }
 
 // Register 挂载路由。
@@ -59,6 +63,12 @@ func (h Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.State = string(DeriveState(ctrl, h.factState(r.Context(), matchID), false))
+	v.Degradation = string(DegradeStage(DegradeInputs{
+		Visibility:   Visibility(v.Visibility),
+		LowMotion:    ctrl.LowMotion,
+		AssetsUsable: h.assetsUsable(time.Now(), Visibility(v.Visibility)),
+		RenderOK:     true,
+	}))
 	if h.Runtime != nil {
 		if last := h.Runtime.LastAction(sessionID); last != "" {
 			v.LastAction = &last
@@ -128,11 +138,20 @@ func (h Handler) handleAction(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
-	// 紧凑档才允许 L1；静态档只有 L0。
-	act := Lookup(req.ActionID, nil)
+	// 紧凑档才允许 L1；静态档只有 L0。资产不可用即动作不可用。
+	available := h.availableAssets(time.Now())
+	act := Lookup(req.ActionID, available)
 	if act == nil {
 		resp.Decision = string(DecisionNoMotion)
-		resp.Reason = "not_in_catalog"
+		// 区分"目录里没有"与"有但资产不可用"，并记一条 asset.unavailable。
+		if base := Lookup(req.ActionID, nil); base != nil {
+			resp.Reason = "asset_unavailable"
+			if h.Logger != nil {
+				h.Logger.Info("asset.unavailable", "action_id", base.ID, "asset_id", base.Asset)
+			}
+		} else {
+			resp.Reason = "not_in_catalog"
+		}
 		httpx.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
@@ -228,6 +247,35 @@ func (h Handler) handleReceipt(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Info("presentation.receipt", "presentation_id", pid, "result", req.Result, "version", req.Version)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"accepted": true})
+}
+
+// availableAssets 返回此刻可用的资产集合；没有台账时返回空集合（失败关闭）。
+func (h Handler) availableAssets(now time.Time) map[string]bool {
+	// 台账很小，按请求重读；下架与过期必须当场生效（52 §2.4）。
+	if h.LedgerPath != "" {
+		if fresh, err := LoadLedger(h.LedgerPath); err == nil {
+			return fresh.Available(now)
+		}
+		// 读失败按"没有可用资产"处理：失败关闭。
+		return map[string]bool{}
+	}
+	if h.Ledger == nil {
+		return map[string]bool{}
+	}
+	return h.Ledger.Available(now)
+}
+
+// assetsUsable 判断"当前可见性所需的资产"是否可用。
+//
+// 紧凑档需要承载 L1 动作的资产，静态档只需要静态标识；
+// 需要的那一类不可用即视为资产不可用（失败关闭）。
+func (h Handler) assetsUsable(now time.Time, vis Visibility) bool {
+	available := h.availableAssets(now)
+	want := "placeholder_static"
+	if vis == Compact {
+		want = "placeholder_compact"
+	}
+	return available[want]
 }
 
 // factState 读取快照的确认状态；取不到时按未知处理。

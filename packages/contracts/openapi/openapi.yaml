@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.15.0
+  version: 1.16.0
   description: |
+    契约版本 1.16.0（CP5d 增量，向后兼容）：舞台配置增加 degradation（D0–D3），
+    资产不可用即动作不可用并降级；新增 asset.unavailable 事件。1.15.0 的计划与
+    核对语义不变。
+
     契约版本 1.15.0（CP5c 增量，向后兼容）：动作请求改为签发表演计划。计划带
     控制版本、事实版本、时效与回退，可取消且取消永久生效；新增计划读取、取消与
     回执三条路径。客户端播放前必须逐条核对八项资格。1.14.0 的状态与目录语义不变。
@@ -2252,6 +2256,10 @@ components:
         last_action:
           type: [string, "null"]
           description: 本场最近一次执行的动作标识；没有则为 null。
+        degradation:
+          type: string
+          enum: [D0, D1, D2, D3]
+          description: 舞台降级层级。D0 正常，D3 隐藏；只向更保守方向自动前进。
     StageVisibilityUpdate:
       type: object
       required: [visibility]

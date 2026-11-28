@@ -12,7 +12,8 @@
       "modification_rule": "可裁剪、可换色；不得再分发",
       "risk_tags": [],
       "fallback_asset": "none",
-      "withdrawal_action": "从目录移除并回退到纯文字舞台"
+      "withdrawal_action": "从目录移除并回退到纯文字舞台",
+      "withdrawn_at": null
     },
     {
       "asset_id": "placeholder_compact",
@@ -24,7 +25,8 @@
       "modification_rule": "可裁剪、可换色；不得再分发",
       "risk_tags": [],
       "fallback_asset": "placeholder_static",
-      "withdrawal_action": "从目录移除并回退到静态标识"
+      "withdrawal_action": "从目录移除并回退到静态标识",
+      "withdrawn_at": null
     }
   ]
 }

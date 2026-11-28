@@ -17,6 +17,7 @@ type View struct {
 	DerivedFromSession string  `json:"derived_from_session"`
 	DegradedReason     *string `json:"degraded_reason"`
 	LastAction         *string `json:"last_action"`
+	Degradation        string  `json:"degradation"`
 }
 
 // Store 是舞台配置的持久层。

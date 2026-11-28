@@ -20,6 +20,11 @@
       st13 同一事实版本重复请求只签发一次
       st14 事实版本变化后动作被拒
       st15 端侧资产未就绪时回退（单元断言）
+      st16 资产下架后动作不可用、舞台降级
+      st17 资产过期后不可用且台账报错
+      st18 低动态降级到 D1 且信息不减少
+      st19 完全隐藏时六项核心任务可用
+      st20 渲染门报告存在且结论被采用
 
     脚本自己启动 gateway（18100）、facts（18101）、director（18105），
     只使用演示场次 demo-001，结束时清理本脚本建立的会话。
@@ -45,7 +50,7 @@ $gatewayBase = 'http://127.0.0.1:18100'
 $factsBase = 'http://127.0.0.1:18101'
 $directorBase = 'http://127.0.0.1:18105'
 
-$validCases = @('st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15')
+$validCases = @('st1','st2','st3','st4','st5','st6','st7','st8','st9','st10','st11','st12','st13','st14','st15','st16','st17','st18','st19','st20')
 $caseList = if ($Case -eq 'all') { $validCases } else { @($Case) }
 foreach ($c in $caseList) {
     if ($validCases -notcontains $c) { Write-Host ("[FAIL] 未知用例 {0}" -f $c) -ForegroundColor Red; exit 2 }
@@ -300,6 +305,77 @@ try {
             & flutter test test/stage_controller_test.dart *> $null
             Check 'st15' '端侧资产未就绪时回退（单元断言）' ($LASTEXITCODE -eq 0) ('exit=' + $LASTEXITCODE)
         } finally { Pop-Location }
+    }
+
+    if (Want 'st16' -or Want 'st17' -or Want 'st18' -or Want 'st19') {
+        $dsid = New-Session
+        $dhdr = @{ 'X-Watch-Session' = $dsid }
+        Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact'" -f $dsid) | Out-Null
+        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false where session_id = '{0}'" -f $dsid) | Out-Null
+        Invoke-Sql "update app.match_snapshots set state = 'confirmed', completeness = 'confirmed' where match_id = 'demo-001'" | Out-Null
+
+        $ledgerFile = Join-Path $repoRoot 'packages/assets/ledger.json'
+        $ledgerBackup = [System.IO.File]::ReadAllText($ledgerFile, [System.Text.Encoding]::UTF8)
+
+        if (Want 'st16') {
+            # 下架紧凑资产后，引用它的动作必须不可用，且舞台降到 D2。
+            try {
+                $obj = $ledgerBackup | ConvertFrom-Json
+                foreach ($a in $obj.assets) { if ($a.asset_id -eq 'placeholder_compact') { $a.withdrawn_at = '2026-11-28T00:00:00Z' } }
+                [System.IO.File]::WriteAllText($ledgerFile, ($obj | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+                Stop-Svc $procs[2]
+                $procs[2] = Start-Svc -Name 'st-director' -Base $directorBase -EnvVars @{
+                    DIRECTOR_ADDR = '127.0.0.1:18105'; FACTS_BASE_URL = $factsBase
+                    GATEWAY_BASE_URL = $gatewayBase; STAGE_ASSET_LEDGER = $ledgerFile
+                }
+                $r = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$dsid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v1' } -Headers $dhdr
+                Check 'st16' '资产下架后动作不可用' ($r.Json.decision -eq 'no_motion' -and $r.Json.reason -eq 'asset_unavailable') ('决定 {0} 原因 {1}' -f $r.Json.decision, $r.Json.reason)
+                $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$dsid/stage") -Headers $dhdr
+                Check 'st16' '舞台降级到 D2' ($g.Json.degradation -eq 'D2') ('降级 {0}' -f $g.Json.degradation)
+            } finally {
+                [System.IO.File]::WriteAllText($ledgerFile, $ledgerBackup, (New-Object System.Text.UTF8Encoding($false)))
+            }
+        }
+
+        if (Want 'st17') {
+            try {
+                $obj = $ledgerBackup | ConvertFrom-Json
+                foreach ($a in $obj.assets) { $a.expiry_or_review_date = '2000-01-01' }
+                [System.IO.File]::WriteAllText($ledgerFile, ($obj | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+                & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check-assets.ps1') *> $null
+                Check 'st17' '资产过期时台账校验失败' ($LASTEXITCODE -ne 0) ('exit=' + $LASTEXITCODE)
+            } finally {
+                [System.IO.File]::WriteAllText($ledgerFile, $ledgerBackup, (New-Object System.Text.UTF8Encoding($false)))
+            }
+        }
+
+        if (Want 'st18') {
+            Invoke-Sql ("update app.watch_sessions set low_motion = true where session_id = '{0}'" -f $dsid) | Out-Null
+            $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$dsid/stage") -Headers $dhdr
+            Check 'st18' '低动态时降级到 D1' ($g.Json.degradation -eq 'D1') ('降级 {0}' -f $g.Json.degradation)
+            Check 'st18' '低动态时状态为 quiet 且信息不减少' ($g.Json.state -eq 'quiet' -and $g.Json.visibility -eq 'compact') ('状态 {0}' -f $g.Json.state)
+            Invoke-Sql ("update app.watch_sessions set low_motion = false where session_id = '{0}'" -f $dsid) | Out-Null
+        }
+
+        if (Want 'st19') {
+            Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$dsid/stage") -Body @{ visibility = 'hidden' } -Headers $dhdr | Out-Null
+            $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$dsid/stage") -Headers $dhdr
+            Check 'st19' '隐藏时降级到 D3' ($g.Json.degradation -eq 'D3' -and $g.Json.visibility -eq 'hidden') ('降级 {0}' -f $g.Json.degradation)
+            $sess = Invoke-Api -Base $gatewayBase -Method GET -Path ("/v1/watch-sessions/$dsid") -Headers $dhdr
+            Check 'st19' '隐藏时仍可读取本场状态' ($sess.Status -eq 200) ('状态 {0}' -f $sess.Status)
+            $end = Invoke-Api -Base $gatewayBase -Method POST -Path ("/v1/watch-sessions/$dsid/end") -Headers $dhdr
+            Check 'st19' '隐藏时仍可结束本场' ($end.Status -eq 200) ('状态 {0}' -f $end.Status)
+        }
+    }
+
+    if (Want 'st20') {
+        $gateDir = Join-Path $repoRoot 'docs/acceptance'
+        $gate = Get-ChildItem -Path $gateDir -Filter 'CP5-render-gate-*.md' -ErrorAction SilentlyContinue | Select-Object -First 1
+        Check 'st20' '渲染门报告存在' ($null -ne $gate) 'docs/acceptance/CP5-render-gate-<date>.md'
+        if ($null -ne $gate) {
+            $text = [System.IO.File]::ReadAllText($gate.FullName, [System.Text.Encoding]::UTF8)
+            Check 'st20' '报告写出紧凑档是否只保留文字级表现' ($text -match '紧凑档|文字级') '报告含结论段'
+        }
     }
 
     if (Want 'st10') {

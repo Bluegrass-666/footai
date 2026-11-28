@@ -46,6 +46,7 @@ class StageConfig {
     required this.visibility,
     required this.version,
     this.state = 'baseline',
+    this.degradation = 'D0',
     this.derivedFromSession = 'self',
     this.degradedReason,
   });
@@ -56,6 +57,9 @@ class StageConfig {
 
   /// 表演状态。reaction/focus 在动作门放行前不会出现。
   final String state;
+
+  /// 舞台降级层级：D0 正常 → D3 隐藏。
+  final String degradation;
 
   /// self 表示这是用户选择；其它取值表示由会话边界派生。
   final String derivedFromSession;
@@ -74,6 +78,7 @@ class StageConfig {
         visibility: StageVisibility.fromWire(json['visibility'] as String?),
         version: (json['version'] as num?)?.toInt() ?? 0,
         state: (json['state'] as String?) ?? 'baseline',
+        degradation: (json['degradation'] as String?) ?? 'D0',
         derivedFromSession: (json['derived_from_session'] as String?) ?? 'self',
         degradedReason: json['degraded_reason'] as String?,
       );

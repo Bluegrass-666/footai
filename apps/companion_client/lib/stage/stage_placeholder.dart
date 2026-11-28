@@ -15,6 +15,7 @@ class StagePlaceholder extends StatelessWidget {
     super.key,
     required this.visibility,
     this.state = 'baseline',
+    this.degradation = 'D0',
     this.statusLine = '这场我在，按你的节奏看。',
   });
 
@@ -22,9 +23,24 @@ class StagePlaceholder extends StatelessWidget {
 
   /// 表演状态：只影响一句状态文字，不引入任何动画。
   final String state;
+
+  /// 降级层级：D1/D2 各给一句中性说明，D3 不渲染角色。
+  final String degradation;
   final String statusLine;
 
   /// 状态文字：说明"此刻服务在做什么"，不描述角色感受。
+  /// 降级说明：服务口径，不描述角色情绪。
+  String get _degradeLine {
+    switch (degradation) {
+      case 'D1':
+        return '本场已使用低动态呈现，文字与控制不受影响。';
+      case 'D2':
+        return '角色画面暂不可用，本场使用静态呈现。';
+      default:
+        return '';
+    }
+  }
+
   String get _line {
     switch (state) {
       case 'awaiting':
@@ -45,7 +61,8 @@ class StagePlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (visibility == StageVisibility.hidden ||
-        visibility == StageVisibility.closed) {
+        visibility == StageVisibility.closed ||
+        degradation == 'D3') {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
@@ -73,6 +90,11 @@ class StagePlaceholder extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(_line, style: theme.textTheme.bodyMedium),
+            if (_degradeLine.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(_degradeLine,
+                  style: theme.textTheme.bodySmall, textAlign: TextAlign.center),
+            ],
             if (visibility == StageVisibility.compact) ...[
               const SizedBox(height: 4),
               Text(

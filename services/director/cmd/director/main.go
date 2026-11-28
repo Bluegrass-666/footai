@@ -78,11 +78,19 @@ func main() {
 		os.Exit(1)
 	}
 	defer stageStore.Close()
+	ledgerPath := envOr("STAGE_ASSET_LEDGER", "packages/assets/ledger.json")
+	ledger, err := stage.LoadLedger(ledgerPath)
+	if err != nil {
+		logger.Error("资产台账装载失败", "path", ledgerPath, "err", err.Error())
+		os.Exit(1)
+	}
 	stage.Handler{
-		Store:   stageStore,
-		Runtime: stage.NewRuntime(),
-		Source:  src2(cfg),
-		Logger:  logger,
+		Store:      stageStore,
+		Runtime:    stage.NewRuntime(),
+		Source:     src2(cfg),
+		Ledger:     ledger,
+		LedgerPath: ledgerPath,
+		Logger:     logger,
 	}.Register(mux)
 
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
@@ -142,6 +150,9 @@ func expireLoop(logger *slog.Logger, dst *delivery.Store) {
 }
 
 // baseURL 读取依赖服务地址；缺省值只适用于本机开发。
+// envOr 读环境变量，缺失时用默认值。
+func envOr(key, fallback string) string { return baseURL(key, fallback) }
+
 func baseURL(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
