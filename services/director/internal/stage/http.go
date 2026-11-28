@@ -62,6 +62,7 @@ func (h Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, err)
 		return
 	}
+	ctrl.UserObserved = h.userObserved(r.Context(), sessionID, r.Header.Get("X-Watch-Session"))
 	v.State = string(DeriveState(ctrl, h.factState(r.Context(), matchID), false))
 	v.Degradation = string(DegradeStage(DegradeInputs{
 		Visibility:   Visibility(v.Visibility),
@@ -128,6 +129,7 @@ func (h Handler) handleAction(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, err)
 		return
 	}
+	ctrl.UserObserved = h.userObserved(r.Context(), sessionID, r.Header.Get("X-Watch-Session"))
 	state := DeriveState(ctrl, h.factState(r.Context(), matchID), false)
 	resp := actionResponse{SessionID: sessionID, ActionID: req.ActionID, State: string(state)}
 
@@ -247,6 +249,23 @@ func (h Handler) handleReceipt(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Info("presentation.receipt", "presentation_id", pid, "result", req.Result, "version", req.Version)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"accepted": true})
+}
+
+// ObservationWindow 是"用户刚说过看到什么"的判定窗口。
+const ObservationWindow = 60 * time.Second
+
+// userObserved 判断用户是否在窗口内说过自己看到什么。
+//
+// 只看时间戳，不读观察内容；取不到一律按"没有观察"处理（更安静）。
+func (h Handler) userObserved(ctx context.Context, sessionID, watchSession string) bool {
+	if h.Source == nil {
+		return false
+	}
+	at, ok, err := h.Source.LatestObservationAt(ctx, sessionID, watchSession)
+	if err != nil || !ok {
+		return false
+	}
+	return time.Since(at) <= ObservationWindow
 }
 
 // availableAssets 返回此刻可用的资产集合；没有台账时返回空集合（失败关闭）。

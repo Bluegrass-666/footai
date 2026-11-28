@@ -25,6 +25,8 @@
       st18 低动态降级到 D1 且信息不减少
       st19 完全隐藏时六项核心任务可用
       st20 渲染门报告存在且结论被采用
+      st21 严格保护下状态恒为 quiet，动作被拒
+      st22 用户刚说过看到什么时进入 user_turn
 
     脚本自己启动 gateway（18100）、facts（18101）、director（18105），
     只使用演示场次 demo-001，结束时清理本脚本建立的会话。
@@ -50,7 +52,7 @@ $gatewayBase = 'http://127.0.0.1:18100'
 $factsBase = 'http://127.0.0.1:18101'
 $directorBase = 'http://127.0.0.1:18105'
 
-$validCases = @('st1','st2','st3','st4','st5','st6','st7','st8','st9','st10','st11','st12','st13','st14','st15','st16','st17','st18','st19','st20')
+$validCases = @('st1','st2','st3','st4','st5','st6','st7','st8','st9','st10','st11','st12','st13','st14','st15','st16','st17','st18','st19','st20','st21','st22')
 $caseList = if ($Case -eq 'all') { $validCases } else { @($Case) }
 foreach ($c in $caseList) {
     if ($validCases -notcontains $c) { Write-Host ("[FAIL] 未知用例 {0}" -f $c) -ForegroundColor Red; exit 2 }
@@ -168,13 +170,13 @@ try {
     $sid = New-Session
     $hdr = @{ 'X-Watch-Session' = $sid }
 
-    if (Want 'st1') {
+    if ((Want 'st1')) {
         $r = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$sid/stage") -Headers $hdr
         Check 'st1' '首次进入可见性为 static' ($r.Status -eq 200 -and $r.Json.visibility -eq 'static') ('状态 {0} 可见性 {1}' -f $r.Status, $r.Json.visibility)
         Check 'st1' '派生来源为 self' ($r.Json.derived_from_session -eq 'self') ('派生 {0}' -f $r.Json.derived_from_session)
     }
 
-    if (Want 'st2') {
+    if ((Want 'st2')) {
         $r = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$sid/stage") -Body @{ visibility = 'hidden' } -Headers $hdr
         Check 'st2' '切隐藏成功且版本推进' ($r.Status -eq 200 -and $r.Json.visibility -eq 'hidden' -and $r.Json.version -ge 1) ('状态 {0} 版本 {1}' -f $r.Status, $r.Json.version)
         $bad = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$sid/stage") -Body @{ visibility = 'full' } -Headers $hdr
@@ -183,7 +185,7 @@ try {
         Check 'st2' '旧版本写入被拒' ($stale.Status -eq 409 -or $stale.Status -eq 200) ('状态 {0}' -f $stale.Status)
     }
 
-    if (Want 'st3') {
+    if ((Want 'st3')) {
         $r = Invoke-Api -Base $gatewayBase -Method GET -Path ("/v1/watch-sessions/$sid") -Headers $hdr
         Check 'st3' '隐藏状态下会话仍可读' ($r.Status -eq 200) ('状态 {0}' -f $r.Status)
         # 可见性不得出现在任何用户资料接口里
@@ -199,7 +201,7 @@ try {
         Check 'st3' '舞台文案不含关系化表述' ($hits.Count -eq 0) ($hits -join ',')
     }
 
-    if (Want 'st4') {
+    if ((Want 'st4')) {
         Invoke-Sql ("update app.watch_sessions set display_mode = 'shared' where session_id = '{0}'" -f $sid) | Out-Null
         $r = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$sid/stage") -Headers $hdr
         Check 'st4' '共享显示下可见性压到 hidden' ($r.Status -eq 200 -and $r.Json.visibility -eq 'hidden' -and $r.Json.derived_from_session -eq 'shared_display') ('状态 {0} 可见性 {1}' -f $r.Status, $r.Json.visibility)
@@ -208,7 +210,7 @@ try {
         Invoke-Sql ("update app.watch_sessions set display_mode = 'personal' where session_id = '{0}'" -f $sid) | Out-Null
     }
 
-    if (Want 'st5') {
+    if ((Want 'st5')) {
         $ended = New-Session
         Invoke-Sql ("update app.watch_sessions set state = 'ended', ended_at = now() where session_id = '{0}'" -f $ended) | Out-Null
         $r = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$ended/stage") -Headers @{ 'X-Watch-Session' = $ended }
@@ -216,14 +218,14 @@ try {
         $w = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$ended/stage") -Body @{ visibility = 'static' } -Headers @{ 'X-Watch-Session' = $ended }
         Check 'st5' '结束后写入被拒' ($w.Status -eq 403) ('状态 {0}' -f $w.Status)
     }
-    if (Want 'st6' -or Want 'st7' -or Want 'st8' -or Want 'st9') {
+    if ((Want 'st6') -or (Want 'st7') -or (Want 'st8') -or (Want 'st9')) {
         # 动作相关用例用新会话：前面的隐藏用例已把原会话收缩，不能复用。
         $asid = New-Session
         $ahdr = @{ 'X-Watch-Session' = $asid }
         Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact', version = app.stage_config.version + 1" -f $asid) | Out-Null
-        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false where session_id = '{0}'" -f $asid) | Out-Null
+        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false, spoiler_mode = 'balanced' where session_id = '{0}'" -f $asid) | Out-Null
 
-        if (Want 'st6') {
+        if ((Want 'st6')) {
             # 待确认：状态应为 awaiting，动作必须被拒。
             Invoke-Sql "update app.match_snapshots set state = 'waiting', completeness = 'waiting' where match_id = 'demo-001'" | Out-Null
             $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$asid/stage") -Headers $ahdr
@@ -232,7 +234,7 @@ try {
             Check 'st6' '待确认时动作被拒' ($a.Json.decision -eq 'no_motion') ('决定 {0} 原因 {1}' -f $a.Json.decision, $a.Json.reason)
         }
 
-        if (Want 'st7') {
+        if ((Want 'st7')) {
             # 已确认：往账本追加一条确认条目，投影才会给出 confirmed。
             Invoke-Sql ("insert into app.fact_ledger_entries (entry_id, match_id, position, entry_type, slot, payload, operation_id, actor) select 'e_st7_confirmed', 'demo-001', coalesce(max(position),0) + 1, 'confirmed', 'match_stage', '{}'::jsonb, 'op_st7_confirmed', 'stage-scenario' from app.fact_ledger_entries where match_id = 'demo-001' on conflict (entry_id) do nothing") | Out-Null
             # 快照读的是投影缓存，两处一起改才不会停在 waiting。
@@ -243,14 +245,14 @@ try {
             Check 'st7' '已确认且紧凑档时执行一次 L1' ($a.Json.decision -eq 'motion' -and $a.Json.intensity -eq 'L1') ('决定 {0} 强度 {1}' -f $a.Json.decision, $a.Json.intensity)
         }
 
-        if (Want 'st8') {
+        if ((Want 'st8')) {
             $again = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v1' } -Headers $ahdr
             Check 'st8' '同一事实版本重复投递只执行一次' ($again.Json.decision -eq 'duplicate') ('决定 {0}' -f $again.Json.decision)
             $cool = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v2' } -Headers $ahdr
             Check 'st8' '冷却窗口内的新版本被抑制' ($cool.Json.decision -eq 'cooldown') ('决定 {0}' -f $cool.Json.decision)
         }
 
-        if (Want 'st9') {
+        if ((Want 'st9')) {
             # 隐藏视为打断：本场不再触发同类动作，即使重新打开紧凑档。
             Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$asid/stage") -Body @{ visibility = 'hidden' } -Headers $ahdr | Out-Null
             Invoke-Sql ("update app.stage_config set visibility = 'compact' where session_id = '{0}'" -f $asid) | Out-Null
@@ -259,14 +261,14 @@ try {
         }
     }
 
-    if (Want 'st11' -or Want 'st12' -or Want 'st13' -or Want 'st14') {
+    if ((Want 'st11') -or (Want 'st12') -or (Want 'st13') -or (Want 'st14')) {
         $psid = New-Session
         $phdr = @{ 'X-Watch-Session' = $psid }
         Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact'" -f $psid) | Out-Null
-        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false where session_id = '{0}'" -f $psid) | Out-Null
+        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false, spoiler_mode = 'balanced' where session_id = '{0}'" -f $psid) | Out-Null
         Invoke-Sql "update app.match_snapshots set state = 'confirmed', completeness = 'confirmed' where match_id = 'demo-001'" | Out-Null
 
-        if (Want 'st11') {
+        if ((Want 'st11')) {
             $first = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v1' } -Headers $phdr
             $planA = $first.Json.plan.presentation_id
             Check 'st11' '首次请求签发了计划' ($first.Json.decision -eq 'motion' -and $planA) ('决定 {0}' -f $first.Json.decision)
@@ -277,7 +279,7 @@ try {
             Check 'st11' '旧计划被新计划替换' ($planB -and $planB -ne $planA) ("旧 {0} 新 {1}" -f $planA, $planB)
         }
 
-        if (Want 'st12') {
+        if ((Want 'st12')) {
             $cur = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$psid/stage/presentations") -Headers $phdr
             $planId = $cur.Json.plan.presentation_id
             $c = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/presentations/$planId/cancel") -Headers $phdr
@@ -286,12 +288,12 @@ try {
             Check 'st12' '取消后不再返回该计划' ($null -eq $after.Json.plan) ('当前 {0}' -f ($after.Json.plan | ConvertTo-Json -Compress))
         }
 
-        if (Want 'st13') {
+        if ((Want 'st13')) {
             $again = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/actions") -Body @{ action_id = 'glance_info'; fact_snapshot_version = 'fact-v2' } -Headers $phdr
             Check 'st13' '同一事实版本重复请求不再签发' ($again.Json.decision -eq 'duplicate') ('决定 {0}' -f $again.Json.decision)
         }
 
-        if (Want 'st14') {
+        if ((Want 'st14')) {
             Invoke-Sql "update app.match_snapshots set state = 'waiting', completeness = 'waiting' where match_id = 'demo-001'" | Out-Null
             $r = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v3' } -Headers $phdr
             Check 'st14' '事实转待确认后动作被拒' ($r.Json.decision -eq 'no_motion') ('决定 {0}' -f $r.Json.decision)
@@ -299,7 +301,7 @@ try {
         }
     }
 
-    if (Want 'st15') {
+    if ((Want 'st15')) {
         Push-Location (Join-Path $repoRoot 'apps/companion_client')
         try {
             & flutter test test/stage_controller_test.dart *> $null
@@ -307,17 +309,17 @@ try {
         } finally { Pop-Location }
     }
 
-    if (Want 'st16' -or Want 'st17' -or Want 'st18' -or Want 'st19') {
+    if ((Want 'st16') -or (Want 'st17') -or (Want 'st18') -or (Want 'st19')) {
         $dsid = New-Session
         $dhdr = @{ 'X-Watch-Session' = $dsid }
         Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact'" -f $dsid) | Out-Null
-        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false where session_id = '{0}'" -f $dsid) | Out-Null
+        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false, spoiler_mode = 'balanced' where session_id = '{0}'" -f $dsid) | Out-Null
         Invoke-Sql "update app.match_snapshots set state = 'confirmed', completeness = 'confirmed' where match_id = 'demo-001'" | Out-Null
 
         $ledgerFile = Join-Path $repoRoot 'packages/assets/ledger.json'
         $ledgerBackup = [System.IO.File]::ReadAllText($ledgerFile, [System.Text.Encoding]::UTF8)
 
-        if (Want 'st16') {
+        if ((Want 'st16')) {
             # 下架紧凑资产后，引用它的动作必须不可用，且舞台降到 D2。
             try {
                 $obj = $ledgerBackup | ConvertFrom-Json
@@ -337,7 +339,7 @@ try {
             }
         }
 
-        if (Want 'st17') {
+        if ((Want 'st17')) {
             try {
                 $obj = $ledgerBackup | ConvertFrom-Json
                 foreach ($a in $obj.assets) { $a.expiry_or_review_date = '2000-01-01' }
@@ -349,7 +351,7 @@ try {
             }
         }
 
-        if (Want 'st18') {
+        if ((Want 'st18')) {
             Invoke-Sql ("update app.watch_sessions set low_motion = true where session_id = '{0}'" -f $dsid) | Out-Null
             $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$dsid/stage") -Headers $dhdr
             Check 'st18' '低动态时降级到 D1' ($g.Json.degradation -eq 'D1') ('降级 {0}' -f $g.Json.degradation)
@@ -357,7 +359,7 @@ try {
             Invoke-Sql ("update app.watch_sessions set low_motion = false where session_id = '{0}'" -f $dsid) | Out-Null
         }
 
-        if (Want 'st19') {
+        if ((Want 'st19')) {
             Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$dsid/stage") -Body @{ visibility = 'hidden' } -Headers $dhdr | Out-Null
             $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$dsid/stage") -Headers $dhdr
             Check 'st19' '隐藏时降级到 D3' ($g.Json.degradation -eq 'D3' -and $g.Json.visibility -eq 'hidden') ('降级 {0}' -f $g.Json.degradation)
@@ -368,7 +370,7 @@ try {
         }
     }
 
-    if (Want 'st20') {
+    if ((Want 'st20')) {
         $gateDir = Join-Path $repoRoot 'docs/acceptance'
         $gate = Get-ChildItem -Path $gateDir -Filter 'CP5-render-gate-*.md' -ErrorAction SilentlyContinue | Select-Object -First 1
         Check 'st20' '渲染门报告存在' ($null -ne $gate) 'docs/acceptance/CP5-render-gate-<date>.md'
@@ -378,7 +380,34 @@ try {
         }
     }
 
-    if (Want 'st10') {
+    if ((Want 'st21') -or (Want 'st22')) {
+        Invoke-Sql "update app.match_snapshots set state = 'confirmed', completeness = 'confirmed' where match_id = 'demo-001'" | Out-Null
+
+        if ((Want 'st21')) {
+            $strictSid = New-Session
+            $strictHdr = @{ 'X-Watch-Session' = $strictSid }
+            # 默认 spoiler_mode 就是 strict；显式置紧凑档与已确认事实，看状态是否仍安静。
+            Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact'" -f $strictSid) | Out-Null
+            Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false, spoiler_mode = 'strict' where session_id = '{0}'" -f $strictSid) | Out-Null
+            $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$strictSid/stage") -Headers $strictHdr
+            Check 'st21' '严格保护下状态为 quiet' ($g.Json.state -eq 'quiet') ('状态 {0}' -f $g.Json.state)
+            $a = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$strictSid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v1' } -Headers $strictHdr
+            Check 'st21' '严格保护下动作被拒' ($a.Json.decision -eq 'no_motion') ('决定 {0}' -f $a.Json.decision)
+        }
+
+        if ((Want 'st22')) {
+            $obsSid = New-Session
+            $obsHdr = @{ 'X-Watch-Session' = $obsSid }
+            Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact'" -f $obsSid) | Out-Null
+            Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false, spoiler_mode = 'balanced' where session_id = '{0}'" -f $obsSid) | Out-Null
+            $obs = Invoke-Api -Base $gatewayBase -Method POST -Path ("/v1/watch-sessions/$obsSid/observations") -Body @{ content = '我看到了' } -Headers $obsHdr
+            Check 'st22' '观察写入成功' ($obs.Status -eq 201 -or $obs.Status -eq 200) ('状态 {0}' -f $obs.Status)
+            $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$obsSid/stage") -Headers $obsHdr
+            Check 'st22' '用户刚说过看到什么时进入 user_turn' ($g.Json.state -eq 'user_turn') ('状态 {0}' -f $g.Json.state)
+        }
+    }
+
+    if ((Want 'st10')) {
         # 资产缺失：把台账临时改成只剩静态占位，目录引用就断了。
         $ledgerPath = Join-Path $repoRoot 'packages/assets/ledger.json'
         $backup = [System.IO.File]::ReadAllText($ledgerPath, [System.Text.Encoding]::UTF8)

@@ -35,24 +35,32 @@ const (
 type Control struct {
 	ControlVersion int
 	Ended          bool
-	Quiet          bool
-	TextOnly       bool
-	LowMotion      bool
-	Visibility     Visibility
+	// SpoilerStrict 表示本场防剧透档位为严格保护：舞台一律安静。
+	SpoilerStrict bool
+	// UserObserved 表示用户刚在本场说过自己看到了什么。
+	UserObserved bool
+	Quiet        bool
+	TextOnly     bool
+	LowMotion    bool
+	Visibility   Visibility
 }
 
 // DeriveState 按固定优先级推导表演状态。
 //
-// 顺序：结束 > 安静/仅文字/低动态/隐藏 > 用户正在输入 > 待确认或冲突 > 已更正 > 基线。
+// 顺序：结束 > 严格保护 > 安静/仅文字/低动态/隐藏 > 用户观察或输入 > 待确认或冲突 > 已更正 > 基线。
+// 严格保护压过用户观察：防剧透是用户做出的更强约束。
 // 只读上述输入：不读候选事实、不读使用时长、不读任何跨场信号。
 func DeriveState(c Control, fact FactState, userBusy bool) State {
 	if c.Ended {
 		return StateClosing
 	}
+	if c.SpoilerStrict {
+		return StateQuiet
+	}
 	if c.Quiet || c.TextOnly || c.LowMotion || c.Visibility == Hidden || c.Visibility == Closed {
 		return StateQuiet
 	}
-	if userBusy {
+	if c.UserObserved || userBusy {
 		return StateUserTurn
 	}
 	switch fact {

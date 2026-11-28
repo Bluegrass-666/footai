@@ -68,3 +68,29 @@ func TestNormalizeFact(t *testing.T) {
 		}
 	}
 }
+
+// CP5 补丁：严格保护压过一切，用户观察进入用户回合。
+func TestDeriveStateStrictAndObservation(t *testing.T) {
+	cases := []struct {
+		name string
+		ctrl Control
+		fact FactState
+		busy bool
+		want State
+	}{
+		{"严格保护压过已确认", Control{Visibility: Compact, SpoilerStrict: true}, FactConfirmed, false, StateQuiet},
+		{"严格保护压过用户观察", Control{Visibility: Compact, SpoilerStrict: true, UserObserved: true}, FactConfirmed, false, StateQuiet},
+		{"严格保护压过用户输入", Control{Visibility: Compact, SpoilerStrict: true}, FactConfirmed, true, StateQuiet},
+		{"结束仍优先于严格保护", Control{Ended: true, SpoilerStrict: true}, FactConfirmed, false, StateClosing},
+		{"用户观察进入用户回合", Control{Visibility: Compact, UserObserved: true}, FactConfirmed, false, StateUserTurn},
+		{"用户观察不改变待确认优先级", Control{Visibility: Compact, UserObserved: true}, FactPending, false, StateUserTurn},
+		{"非严格档已确认回到基线", Control{Visibility: Compact}, FactConfirmed, false, StateBaseline},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := DeriveState(tc.ctrl, tc.fact, tc.busy); got != tc.want {
+				t.Fatalf("DeriveState = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}

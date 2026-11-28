@@ -43,6 +43,7 @@ func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 // sessionRow 是派生状态所需的会话字段。
 type sessionRow struct {
 	ControlVersion    int
+	SpoilerMode       string
 	State             string
 	MatchID           string
 	DisplayMode       string
@@ -56,10 +57,10 @@ type sessionRow struct {
 func (s *Store) sessionContext(ctx context.Context, sessionID string) (sessionRow, error) {
 	var row sessionRow
 	err := s.pool.QueryRow(ctx, `
-		select state, match_id, display_mode, visibility_profile, quiet, text_only, low_motion, control_version
+		select state, match_id, display_mode, visibility_profile, quiet, text_only, low_motion, control_version, spoiler_mode
 		from app.watch_sessions where session_id = $1`, sessionID).
 		Scan(&row.State, &row.MatchID, &row.DisplayMode, &row.VisibilityProfile,
-			&row.Quiet, &row.TextOnly, &row.LowMotion, &row.ControlVersion)
+			&row.Quiet, &row.TextOnly, &row.LowMotion, &row.ControlVersion, &row.SpoilerMode)
 	return row, err
 }
 
@@ -98,6 +99,7 @@ func (s *Store) Get(ctx context.Context, sessionID string) (*View, Control, stri
 	}
 	ctrl := Control{
 		ControlVersion: row.ControlVersion,
+		SpoilerStrict:  row.SpoilerMode == "strict",
 		Ended:          row.State == "ended" || row.State == "expired" || row.State == "deleted",
 		Quiet:          row.Quiet,
 		TextOnly:       row.TextOnly,
