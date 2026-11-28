@@ -40,3 +40,28 @@ func TestAllowedPreferenceKindsCoverConsentScopes(t *testing.T) {
 		}
 	}
 }
+
+// 固定形状的偏好内容必须在写入前被拒绝，而不是落到库里变成 5xx。
+func TestPreferenceValueValid(t *testing.T) {
+	cases := []struct {
+		kind string
+		raw  string
+		want bool
+	}{
+		{"explains_terms", `true`, true},
+		{"explains_terms", `false`, true},
+		{"explains_terms", `"yes"`, false},
+		{"explains_terms", `{"on":true}`, false},
+		{"team_preference", `{"team_id":"demo-team-a"}`, true},
+		{"team_preference", `{"team_id":"  "}`, false},
+		{"team_preference", `{"team_id":123}`, false},
+		{"team_preference", `"demo-team-a"`, false},
+		{"info_density", `{"level":"low"}`, true},
+		{"quiet_default", `true`, true},
+	}
+	for _, tc := range cases {
+		if got := preferenceValueValid(tc.kind, []byte(tc.raw)); got != tc.want {
+			t.Fatalf("preferenceValueValid(%q, %s) = %v, want %v", tc.kind, tc.raw, got, tc.want)
+		}
+	}
+}

@@ -36,6 +36,28 @@ var allowedPreferenceKinds = map[string]bool{
 	"explains_terms":     true,
 }
 
+// preferenceValueValid 校验固定形状的偏好内容。
+//
+// 两类观赛偏好在库里分别落到 team_id / explains_terms 列，形状不对会让
+// 写入以数据库错误收场（用户看到 503）；这里提前拦成 4xx。
+func preferenceValueValid(kind string, raw json.RawMessage) bool {
+	switch kind {
+	case "explains_terms":
+		var v bool
+		return json.Unmarshal(raw, &v) == nil
+	case "team_preference":
+		var v struct {
+			TeamID string `json:"team_id"`
+		}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return false
+		}
+		return strings.TrimSpace(v.TeamID) != ""
+	default:
+		return true
+	}
+}
+
 func registerProfileRoutes(mux *http.ServeMux, st *store.Store, logger *slog.Logger, relationshipEnabled bool) {
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/identity-requests", handleIdentityRequest(st, logger))
 	mux.HandleFunc("POST /v1/identity-confirmations/{id}", handleIdentityConfirm(st, logger))
@@ -256,6 +278,12 @@ func handleCreatePreference(st *store.Store, logger *slog.Logger, relationshipEn
 		}
 		if len(req.Value) == 0 || string(req.Value) == "null" {
 			httpx.WriteError(w, r, http.StatusBadRequest, "value_required", "需要提供偏好内容")
+			return
+		}
+		// 新的两类偏好有固定形状：内容不对时当场拒绝，不让它落到库里再报 5xx。
+		if !preferenceValueValid(req.Kind, req.Value) {
+			httpx.WriteError(w, r, http.StatusUnprocessableEntity, "unsupported_preference_value",
+				"这项偏好的内容格式不对")
 			return
 		}
 		purpose := strings.TrimSpace(req.Purpose)

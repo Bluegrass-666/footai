@@ -14,8 +14,8 @@ import (
 
 // 状态取值。术语名只用于服务内部与门禁断言，用户端不得显示。
 const (
-	StateInitial   = "initial"
-	StateCalibrated = "calibrated"
+	StateInitial        = "initial"
+	StateCalibrated     = "calibrated"
 	StateSharedWatching = "shared_watching"
 )
 
@@ -37,9 +37,9 @@ type Card struct {
 
 // Result 是一次派生的结果。
 type Result struct {
-	State        string   `json:"state"`
-	Capabilities []string `json:"active_capabilities"`
-	NeedsReview  []string `json:"needs_review"`
+	State        string    `json:"state"`
+	Capabilities []string  `json:"active_capabilities"`
+	NeedsReview  []string  `json:"needs_review"`
 	EvaluatedAt  time.Time `json:"evaluated_at"`
 }
 

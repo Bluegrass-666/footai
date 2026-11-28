@@ -109,10 +109,10 @@ func Load(service string) (*Config, error) {
 
 	// 外部能力：占位值表示未配置
 	providerVars := map[string]string{
-		"facts":   "FACTS_PROVIDER_BASE_URL",
-		"model":   "MODEL_PROVIDER_BASE_URL",
+		"facts":    "FACTS_PROVIDER_BASE_URL",
+		"model":    "MODEL_PROVIDER_BASE_URL",
 		"realtime": "REALTIME_PROVIDER_URL",
-		"auth":    "AUTH_ISSUER_URL",
+		"auth":     "AUTH_ISSUER_URL",
 	}
 	for name, envKey := range providerVars {
 		raw := strings.TrimSpace(os.Getenv(envKey))

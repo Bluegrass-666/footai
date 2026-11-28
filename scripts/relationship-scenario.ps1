@@ -256,6 +256,12 @@ try {
         Check 'rs11' '观赛许可创建成功' ($r.Status -eq 201) ("status=" + $r.Status)
         $r = Invoke-Api 'POST' '/v1/preferences' @{ kind = 'team_preference'; value = @{ team_id = 'demo-team-a' }; purpose = '过滤解释与术语' } ($hdr + (& $idem 'rs11-pref'))
         Check 'rs11' '观赛偏好可保存' ($r.Status -eq 201) ("status=" + $r.Status)
+
+        # 固定形状的内容必须当场拒绝，不能落到库里变成 503
+        $r = Invoke-Api 'POST' '/v1/preferences' @{ kind = 'explains_terms'; value = 'yes'; purpose = '形状不对' } ($hdr + (& $idem 'rs11-bad1'))
+        Check 'rs11' '内容形状不对被拒为 422' ($r.Status -eq 422 -and $r.Json.code -eq 'unsupported_preference_value') ("status=" + $r.Status + " code=" + $r.Json.code)
+        $r = Invoke-Api 'POST' '/v1/preferences' @{ kind = 'team_preference'; value = @{ team_name = '缺 team_id' }; purpose = '形状不对' } ($hdr + (& $idem 'rs11-bad2'))
+        Check 'rs11' '缺少 team_id 的主队偏好被拒为 422' ($r.Status -eq 422) ("status=" + $r.Status)
         $st = Get-State $hdr
         Check 'rs11' '状态进入 shared_watching' ($st.Json.state -eq 'shared_watching' -and (@($st.Json.active_capabilities) -contains 'team_preference')) ("state=" + $st.Json.state)
 
