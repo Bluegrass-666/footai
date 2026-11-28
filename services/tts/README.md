@@ -12,7 +12,8 @@
 - `GET /v1/speech/{id}/audio?session_id=`：只在音频未过期、会话仍活动、控制版本未变、非共享显示时返回字节；共享显示 403，过期或失效 410。
 - 音频只驻内存（TTL 120 秒、容量 64 条），不落盘、不进对象存储、不进日志。
 - 单次合成硬超时 3 秒，队列上限 4，满载直接 502，不排队。
-- `TTS_MODE=off|stub|local`：本版本只支持 `off` 与 `stub`；`local` 直接拒绝启动（退出码 2），不静默降级。
+- `TTS_MODE=off|stub|local`：`off` 关闭；`stub` 产出等长静音；`local` 通过独立引擎（`TTS_ENGINE_URL`）合成，缺地址拒绝启动（退出码 2）。
+- `local` 模式下 `/readyz` 的 `model` 项探测引擎健康；引擎不可达时服务不就绪，但 `/healthz` 仍 200。
 
 事件 `audio.ready` 由 companion 在第二次资格核对后发出；本服务不直接推送。
 
@@ -33,6 +34,10 @@
 # 依赖：本机无外部依赖；需要 gateway 在读会话状态
 $env:APP_ENV='local'; $env:TTS_ADDR='127.0.0.1:8087'
 $env:TTS_MODE='stub'; $env:TTS_GATEWAY_URL='http://127.0.0.1:8080'
+go run ./services/tts/cmd/tts
+
+# local：先按 engine/README.md 起引擎，再指过去
+$env:TTS_MODE='local'; $env:TTS_ENGINE_URL='http://127.0.0.1:8088'
 go run ./services/tts/cmd/tts
 
 # 门禁

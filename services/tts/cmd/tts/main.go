@@ -52,7 +52,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(2)
 	}
-	engine, err := synth.New(mode)
+	var engine synth.Synth
+	if mode == synth.ModeLocal {
+		engineURL := strings.TrimSpace(os.Getenv("TTS_ENGINE_URL"))
+		engine, err = synth.NewLocal(engineURL)
+	} else {
+		engine, err = synth.New(mode)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(2)
@@ -64,6 +70,8 @@ func main() {
 		logger.Info("合成为关闭状态", "mode", string(mode))
 	case synth.ModeStub:
 		logger.Warn("合成处于桩模式：产出静音，不得用于听感验收", "mode", string(mode))
+	case synth.ModeLocal:
+		logger.Info("合成使用本地引擎", "url", strings.TrimSpace(os.Getenv("TTS_ENGINE_URL")))
 	}
 
 	gatewayURL := strings.TrimSpace(os.Getenv("TTS_GATEWAY_URL"))
@@ -83,12 +91,15 @@ func main() {
 	})
 
 	reg := health.NewRegistry(cfg.Service)
-	reg.Add("model", func(context.Context) error {
+	reg.Add("model", func(ctx context.Context) error {
 		if mode == synth.ModeOff {
 			return nil
 		}
 		if engine == nil {
 			return fmt.Errorf("合成器未就绪")
+		}
+		if local, ok := engine.(*synth.Local); ok {
+			return local.Healthy(ctx)
 		}
 		return nil
 	})

@@ -30,10 +30,13 @@ func TestStubDurationMatchesChars(t *testing.T) {
 		t.Fatalf("时长应在 ±20%% 内，得到 %d，期望约 %d", dur, want)
 	}
 	wantBytes := SampleRate * dur / 1000 * 2
-	if len(pcm) != wantBytes {
-		t.Fatalf("PCM 字节数应为 %d，得到 %d", wantBytes, len(pcm))
+	if len(pcm) != wantBytes+44 {
+		t.Fatalf("WAV 字节数应为 %d，得到 %d", wantBytes+44, len(pcm))
 	}
-	for _, b := range pcm {
+	if string(pcm[0:4]) != "RIFF" || string(pcm[8:12]) != "WAVE" {
+		t.Fatal("桩输出应是合法 WAV")
+	}
+	for _, b := range pcm[44:] {
 		if b != 0 {
 			t.Fatal("桩输出应为静音")
 		}
@@ -50,9 +53,15 @@ func TestStubHonoursMaxDuration(t *testing.T) {
 	}
 }
 
-func TestNewLocalIsRejected(t *testing.T) {
-	if _, err := New(ModeLocal); !errors.Is(err, ErrLocalNotImplemented) {
-		t.Fatalf("local 应返回 ErrLocalNotImplemented，得到 %v", err)
+func TestLocalNeedsEngineURL(t *testing.T) {
+	if _, err := New(ModeLocal); !errors.Is(err, ErrEngineURLRequired) {
+		t.Fatalf("local 缺少引擎地址应报错，得到 %v", err)
+	}
+	if _, err := NewLocal(""); !errors.Is(err, ErrEngineURLRequired) {
+		t.Fatalf("空地址应报错，得到 %v", err)
+	}
+	if _, err := NewLocal("http://127.0.0.1:8088"); err != nil {
+		t.Fatalf("有地址应构造成功，得到 %v", err)
 	}
 	if s, err := New(ModeOff); err != nil || s != nil {
 		t.Fatalf("off 应返回 nil 合成器，得到 %v, %v", s, err)

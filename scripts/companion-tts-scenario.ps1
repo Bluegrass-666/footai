@@ -25,7 +25,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ct1', 'ct2', 'ct3', 'ct5', 'ct6', 'all')]
+    [ValidateSet('ct1', 'ct2', 'ct3', 'ct5', 'ct6', 'ct7', 'all')]
     [string]$Case = 'all',
 
     [string]$ReportPath
@@ -260,6 +260,56 @@ try {
 
         Check -Name 'C5 合成不可达不影响文字' -Ok (( -not $audioOk) -and $turn.Json.state -eq 'presented') `
             -Detail ('音频 {0}，回合 {1}' -f $(if ($audioOk) { '可读' } else { '不可用' }), $turn.Json.state)
+    }
+
+    if ($Case -eq 'ct7' -or $Case -eq 'all') {
+        $engine = $env:TTS_ENGINE_URL
+        if ([string]::IsNullOrWhiteSpace($engine)) {
+            Write-Host '[SKIP] C7 端到端首声：未配置 TTS_ENGINE_URL'
+        } else {
+            Stop-Svc $ttsProc
+            $ttsProc = Start-Svc -Name 'tts' -Base $ttsBase -EnvVars @{
+                TTS_ADDR        = '127.0.0.1:18087'
+                TTS_MODE        = 'local'
+                TTS_ENGINE_URL  = $engine
+                TTS_GATEWAY_URL = $gatewayBase
+            }
+            $texts = @(
+                '这场目前一比零，主队领先。',
+                '比赛进行到下半场第六十三分钟。',
+                '刚才那个进球还在核对，先别急。',
+                '客队换了一个前锋，阵型没变。',
+                '现在进入补时，还有最后几分钟。',
+                '这个角球开得不错，可惜没顶到。',
+                '主队控球更多，但射门不多。',
+                '你问的越位要看回放才能确认。',
+                '我先不猜结果，只说现在看到的。',
+                '这场节奏偏慢，两边都在试探。'
+            )
+            $times = @()
+            $allWav = $true
+            for ($i = 0; $i -lt $texts.Count; $i++) {
+                $speechId = ('sp-ct7-' + $suffix + '-' + $i)
+                $body = [ordered]@{
+                    speech_id = $speechId; turn_id = ('ct7-' + $suffix + '-' + $i); session_id = $personalSession
+                    control_version = 1; voice_policy = 'voice_optional'; text = $texts[$i]; max_duration_ms = 15000
+                }
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                $created = Invoke-Api -Base $ttsBase -Method POST -Path '/v1/speech' -Body $body
+                $audio = Invoke-WebRequest -Uri ($ttsBase + '/v1/speech/' + $speechId + '/audio?session_id=' + $personalSession) `
+                    -TimeoutSec 15 -SkipHttpErrorCheck -UseBasicParsing
+                $sw.Stop()
+                if ([int]$audio.StatusCode -ne 200) { $allWav = $false }
+                $times += [int]$sw.ElapsedMilliseconds
+                Write-Host ('    ct7 #{0}: {1}ms' -f ($i + 1), $times[-1])
+            }
+            $sorted = $times | Sort-Object
+            $p50 = $sorted[[int]($sorted.Count / 2)]
+            $max = ($sorted | Measure-Object -Maximum).Maximum
+            Check -Name 'C7 端到端首声 p50 ≤ 3000ms' -Ok ($p50 -le 3000 -and $allWav) `
+                -Detail ('p50={0}ms max={1}ms WAV={2}' -f $p50, $max, $allWav)
+            if ($p50 -gt 3000) { Write-Host '[提示] p50 超标，把 TTS_MODE 设回 stub' -ForegroundColor Yellow }
+        }
     }
 
     $failed = @($script:checks | Where-Object { -not $_.Ok })

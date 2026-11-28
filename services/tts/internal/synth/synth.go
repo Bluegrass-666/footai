@@ -22,8 +22,8 @@ const (
 	ModeLocal Mode = "local"
 )
 
-// ErrLocalNotImplemented 表示本构建没有真实现。
-var ErrLocalNotImplemented = errors.New("local 合成属 CP3b，本构建不包含")
+// ErrEngineURLRequired 表示 local 模式缺少引擎地址。
+var ErrEngineURLRequired = errors.New("TTS_MODE=local 需要 TTS_ENGINE_URL")
 
 // ParseMode 解析 TTS_MODE。空值视为 off，非法值返回错误，由调用方以退出码 2 结束。
 func ParseMode(raw string) (Mode, error) {
@@ -70,7 +70,42 @@ func (Stub) Synthesize(_ context.Context, text string, maxDurationMs int) ([]byt
 		duration = maxDurationMs
 	}
 	samples := SampleRate * duration / 1000
-	return make([]byte, samples*2), duration, nil
+	return WrapPCM(make([]byte, samples*2), duration), duration, nil
+}
+
+// WrapPCM 给裸 PCM 加上 WAV 头，保证浏览器能直接播放。
+// 输出统一为 24kHz、16bit、单声道。
+func WrapPCM(pcm []byte, durationMs int) []byte {
+	const headerLen = 44
+	out := make([]byte, headerLen+len(pcm))
+	byteRate := SampleRate * 2
+	copy(out[0:4], "RIFF")
+	putLE32(out[4:8], uint32(36+len(pcm)))
+	copy(out[8:12], "WAVE")
+	copy(out[12:16], "fmt ")
+	putLE32(out[16:20], 16)
+	putLE16(out[20:22], 1) // PCM
+	putLE16(out[22:24], 1) // mono
+	putLE32(out[24:28], SampleRate)
+	putLE32(out[28:32], uint32(byteRate))
+	putLE16(out[32:34], 2) // block align
+	putLE16(out[34:36], 16)
+	copy(out[36:40], "data")
+	putLE32(out[40:44], uint32(len(pcm)))
+	copy(out[headerLen:], pcm)
+	return out
+}
+
+func putLE16(b []byte, v uint16) {
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+}
+
+func putLE32(b []byte, v uint32) {
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+	b[2] = byte(v >> 16)
+	b[3] = byte(v >> 24)
 }
 
 // EstimateDuration 按字均时长估算毫秒数，供请求前的超长判断使用。
@@ -87,6 +122,7 @@ func EstimateDuration(text string) int {
 }
 
 // New 按模式构造合成器。Off 返回 nil，调用方据此拒绝全部请求。
+// Local 需要引擎地址，用 NewLocal 构造。
 func New(mode Mode) (Synth, error) {
 	switch mode {
 	case ModeOff:
@@ -94,7 +130,7 @@ func New(mode Mode) (Synth, error) {
 	case ModeStub:
 		return Stub{}, nil
 	case ModeLocal:
-		return nil, ErrLocalNotImplemented
+		return nil, ErrEngineURLRequired
 	default:
 		return nil, fmt.Errorf("未知合成模式 %q", mode)
 	}

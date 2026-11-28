@@ -37,7 +37,9 @@
 
 ### Requirement: 开声门 MUST 在服务内端到端复测
 
-打开真实声音前 MUST 在服务内复测：从文字定稿到 `audio.ready` 发出，10 次连测，p50 MUST ≤ 3000ms；报告 MUST 落 `docs/acceptance/`，含机器、模型、音色来源与 10 次原始耗时。复测未通过 MUST NOT 打开 `text_only=false`，也 MUST NOT 以实验室直调模型的数字代替服务内结果。
+打开真实声音前 MUST 在合成服务内复测：从 `POST /v1/speech` 到音频可读（HTTP、队列、引擎全链路），10 次连测，p50 MUST ≤ 3000ms；报告 MUST 落 `docs/acceptance/`，含机器、模型、音色来源与 10 次原始耗时。复测未通过 MUST NOT 打开 `text_only=false`，也 MUST NOT 以实验室直调模型的数字代替服务内结果。
+
+回合级的「文字定稿 → `audio.ready`」这一段，因 `text_only` 仍为 `true`、真实会话不产生 `voice_optional`，在本变更内不可达；它 MUST 在「打开声音」那张卡里复测，不得用本变更的数字替代。
 
 #### Scenario: 端到端通过
 

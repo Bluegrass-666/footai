@@ -42,3 +42,7 @@ docs/acceptance/*.raw.txt
 # 备份与导出：不得提交任何含用户内容或密钥的导出
 backups/
 exports/
+
+# Python 引擎的字节码缓存
+__pycache__/
+*.pyc
