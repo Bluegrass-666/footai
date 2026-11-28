@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -487,6 +487,14 @@ if ($Stage -eq 'CP4-closeout') {
     [void]$checks.Add([pscustomobject]@{
             Kind = 'script'; Name = '场景：memory-lifecycle-scenario.ps1 -Case all'
             Path = 'scripts/memory-lifecycle-scenario.ps1'; Args = @('-Case', 'all')
+        })
+}
+
+if ($Stage -eq 'CP5a') {
+    # CP5a：舞台可见性三档与会话边界收敛。状态机与动作目录属 CP5b。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：stage-scenario.ps1 -Case all'
+            Path = 'scripts/stage-scenario.ps1'; Args = @('-Case', 'all')
         })
 }
 

@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.12.0
+  version: 1.13.0
   description: |
+    契约版本 1.13.0（CP5a 增量，向后兼容）：新增舞台可见性读取与切换。三档
+    hidden / static / compact，closed 由会话结束或删除派生；共享显示下服务端拒绝。
+    可见性不写入偏好、许可或关系状态。1.12.0 的风险动作语义不变。
+
     契约版本 1.12.0（CP4d 增量，向后兼容）：新增边界反馈入口（用户报告一次越界表达），
     返回受理结果与自助入口码，写入隔离的处置记录，不进入任何记忆读取路径。
     `reply.planned` 补 `risk_level`。1.11.0 的许可卡与关系门语义不变。
@@ -1777,6 +1781,66 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
 
+  /v1/watch-sessions/{id}/stage:
+    get:
+      tags: [sessions]
+      operationId: getStageConfig
+      summary: 读取本场舞台可见性
+      description: |
+        可见性取 hidden / static / compact / closed。关闭状态由会话结束或删除派生，
+        共享显示时服务端直接拒绝（403）。读取本身不改变任何事实或资料。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
+      responses:
+        "200":
+          description: 舞台配置（含派生后的可见性）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StageConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+    patch:
+      tags: [sessions]
+      operationId: updateStageVisibility
+      summary: 切换本场可见性
+      description: |
+        只接受 hidden / static / compact。带 expected_version 校验，旧版本返回 409。
+        共享显示与会话结束后写入被拒。可见性不写入偏好、许可或关系状态。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageVisibilityUpdate"
+      responses:
+        "200":
+          description: 更新后的舞台配置
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StageConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+
   /v1/feedback/boundary:
     post:
       tags: [profile]
@@ -1991,6 +2055,31 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Consent" }
         count: { type: integer }
+    StageConfig:
+      type: object
+      description: 本场舞台可见性。关闭状态由会话边界派生，不落库。
+      required: [session_id, visibility, version]
+      properties:
+        session_id: { type: string }
+        visibility:
+          type: string
+          enum: [hidden, static, compact, closed]
+        version: { type: integer, minimum: 1 }
+        derived_from_session:
+          type: string
+          enum: [self, shared_display, ended, deleted]
+          description: 当前取值是用户选择（self）还是会话边界派生出来的。
+        degraded_reason:
+          type: [string, "null"]
+          enum: [shared_display, session_ended, session_deleted, component_failed, null]
+    StageVisibilityUpdate:
+      type: object
+      required: [visibility]
+      properties:
+        visibility:
+          type: string
+          enum: [hidden, static, compact]
+        expected_version: { type: integer, minimum: 1 }
     BoundaryFeedbackCreate:
       type: object
       description: 用户对一次越界表达的报告。不带自由文本，避免把投诉变成语料。

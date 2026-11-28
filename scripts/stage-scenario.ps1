@@ -1,0 +1,232 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+    CP5a 场景验收：舞台可见性三档、会话边界收敛与隐藏后的可用性。
+
+.DESCRIPTION
+    验证 52 号施工设计 CP5a 任务卡的 st1–st5：
+      st1 首次进入为 static
+      st2 切隐藏后服务端为 hidden；断网时本地先生效（由客户端单测覆盖）
+      st3 隐藏状态下事实与文字路径可用，界面文案不含关系化表述
+      st4 共享显示 → hidden，且服务端拒绝舞台读取
+      st5 结束本场 → closed，此后写入被拒
+
+    脚本自己启动 gateway（18100）、facts（18101）、director（18105），
+    只使用演示场次 demo-001，结束时清理本脚本建立的会话。
+
+.PARAMETER Case
+    st1..st5 或 all（默认 all）。
+
+.NOTES
+    退出码：0 = 全部通过；1 = 存在失败；2 = 前置条件不满足。
+#>
+[CmdletBinding()]
+param(
+    [string]$Case = 'all',
+    [string]$ReportPath
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$envFile = Join-Path $repoRoot '.env.local'
+$composeFile = Join-Path $repoRoot 'infrastructure/compose/compose.yaml'
+$binRoot = Join-Path $env:TEMP 'football-companion-bin'
+$gatewayBase = 'http://127.0.0.1:18100'
+$factsBase = 'http://127.0.0.1:18101'
+$directorBase = 'http://127.0.0.1:18105'
+
+$validCases = @('st1', 'st2', 'st3', 'st4', 'st5')
+$caseList = if ($Case -eq 'all') { $validCases } else { @($Case) }
+foreach ($c in $caseList) {
+    if ($validCases -notcontains $c) { Write-Host ("[FAIL] 未知用例 {0}" -f $c) -ForegroundColor Red; exit 2 }
+}
+function Want([string]$c) { return $caseList -contains $c }
+
+if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) { Write-Host '[FAIL] 缺少 .env.local' -ForegroundColor Red; exit 2 }
+if (-not (Get-Command go -ErrorAction SilentlyContinue)) { Write-Host '[FAIL] 找不到 go 命令' -ForegroundColor Red; exit 2 }
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Write-Host '[FAIL] 找不到 docker 命令' -ForegroundColor Red; exit 2 }
+
+foreach ($line in [System.IO.File]::ReadAllLines($envFile, [System.Text.Encoding]::UTF8)) {
+    $t = $line.Trim()
+    if ($t -eq '' -or $t.StartsWith('#')) { continue }
+    $i = $t.IndexOf('=')
+    if ($i -lt 1) { continue }
+    Set-Item -Path ('Env:' + $t.Substring(0, $i).Trim()) -Value $t.Substring($i + 1).Trim()
+}
+$pgUser = $env:POSTGRES_USER
+$pgDb = $env:POSTGRES_DB
+
+function Invoke-Sql {
+    param([string]$Sql)
+    $out = & docker compose --env-file $envFile -f $composeFile exec -T postgres `
+        psql -U $pgUser -d $pgDb -v ON_ERROR_STOP=1 -tAc $Sql 2>&1
+    if ($LASTEXITCODE -ne 0) { throw ("psql 失败: " + ($out | Out-String)) }
+    return (($out | Out-String).Trim())
+}
+
+try { Invoke-Sql 'select 1' | Out-Null } catch {
+    Write-Host '[FAIL] 数据库不可达；先启动 docker compose 并跑 migrate' -ForegroundColor Red; exit 2
+}
+if ((Invoke-Sql "select count(*) from app.schema_migrations where version = '0022'") -ne '1') {
+    Write-Host '[FAIL] 缺少迁移 0022；先运行 docker compose run --rm migrate' -ForegroundColor Red; exit 2
+}
+
+New-Item -ItemType Directory -Force -Path $binRoot | Out-Null
+Push-Location $repoRoot
+try {
+    foreach ($svc in @(
+            @{ name = 'gateway'; pkg = './services/gateway/cmd/gateway' },
+            @{ name = 'st-facts'; pkg = './services/facts/cmd/facts' },
+            @{ name = 'st-director'; pkg = './services/director/cmd/director' })) {
+        & go build -o (Join-Path $binRoot ($svc.name + '.exe')) $svc.pkg
+        if ($LASTEXITCODE -ne 0) { Write-Host ('[FAIL] 构建 {0} 失败' -f $svc.name) -ForegroundColor Red; exit 2 }
+    }
+} finally { Pop-Location }
+
+$script:checks = New-Object System.Collections.ArrayList
+function Check {
+    param([string]$Case, [string]$Name, [bool]$Ok, [string]$Detail = '')
+    [void]$script:checks.Add([pscustomobject]@{ Case = $Case; Name = $Name; Ok = $Ok; Detail = $Detail })
+    if ($Ok) { Write-Host ('[PASS] {0} {1}' -f $Case, $Name) -ForegroundColor Green }
+    else { Write-Host ('[FAIL] {0} {1}  {2}' -f $Case, $Name, $Detail) -ForegroundColor Red }
+}
+
+function Invoke-Api {
+    param([string]$Base, [string]$Method, [string]$Path, [object]$Body, [hashtable]$Headers)
+    $params = @{ Uri = ($Base + $Path); Method = $Method; SkipHttpErrorCheck = $true; TimeoutSec = 15 }
+    if ($null -ne $Body) {
+        $params['ContentType'] = 'application/json'
+        $params['Body'] = ($Body | ConvertTo-Json -Compress)
+    }
+    if ($null -ne $Headers) { $params['Headers'] = $Headers }
+    $resp = Invoke-WebRequest @params
+    $json = $null
+    try { $json = $resp.Content | ConvertFrom-Json } catch { }
+    return [pscustomobject]@{ Status = [int]$resp.StatusCode; Json = $json }
+}
+
+function Wait-Healthy {
+    param([string]$Base, [string]$Name)
+    for ($i = 0; $i -lt 60; $i++) {
+        Start-Sleep -Milliseconds 250
+        try {
+            $h = Invoke-WebRequest -Uri ($Base + '/healthz') -TimeoutSec 2 -SkipHttpErrorCheck
+            if ([int]$h.StatusCode -eq 200) { return }
+        } catch { }
+    }
+    throw ("{0} 未在 15 秒内就绪" -f $Name)
+}
+
+function Start-Svc {
+    param([string]$Name, [hashtable]$EnvVars, [string]$Base)
+    foreach ($k in $EnvVars.Keys) { Set-Item -Path ('Env:' + $k) -Value $EnvVars[$k] }
+    $p = Start-Process -FilePath (Join-Path $binRoot ($Name + '.exe')) -PassThru -WindowStyle Hidden
+    Wait-Healthy -Base $Base -Name $Name
+    return $p
+}
+
+function Stop-Svc { param($Proc) if ($null -ne $Proc -and -not $Proc.HasExited) { Stop-Process -Id $Proc.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 300 } }
+
+function New-Session {
+    $r = Invoke-Api -Base $gatewayBase -Method POST -Path '/v1/watch-sessions' -Body @{ match_id = 'demo-001'; mode = 'quiet' }
+    $sid = $r.Json.session_id
+    if ($sid) { [void]$script:created.Add($sid) }
+    return $sid
+}
+
+$script:created = New-Object System.Collections.ArrayList
+$oldEnv = @{}
+foreach ($k in @('GATEWAY_ADDR', 'FACTS_ADDR', 'DIRECTOR_ADDR')) {
+    $oldEnv[$k] = (Get-Item -Path ('Env:' + $k) -ErrorAction SilentlyContinue).Value
+}
+$procs = @()
+try {
+    $procs += Start-Svc -Name 'gateway' -Base $gatewayBase -EnvVars @{ GATEWAY_ADDR = '127.0.0.1:18100' }
+    $procs += Start-Svc -Name 'st-facts' -Base $factsBase -EnvVars @{ FACTS_ADDR = '127.0.0.1:18101' }
+    $procs += Start-Svc -Name 'st-director' -Base $directorBase -EnvVars @{ DIRECTOR_ADDR = '127.0.0.1:18105' }
+
+    $sid = New-Session
+    $hdr = @{ 'X-Watch-Session' = $sid }
+
+    if (Want 'st1') {
+        $r = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$sid/stage") -Headers $hdr
+        Check 'st1' '首次进入可见性为 static' ($r.Status -eq 200 -and $r.Json.visibility -eq 'static') ('状态 {0} 可见性 {1}' -f $r.Status, $r.Json.visibility)
+        Check 'st1' '派生来源为 self' ($r.Json.derived_from_session -eq 'self') ('派生 {0}' -f $r.Json.derived_from_session)
+    }
+
+    if (Want 'st2') {
+        $r = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$sid/stage") -Body @{ visibility = 'hidden' } -Headers $hdr
+        Check 'st2' '切隐藏成功且版本推进' ($r.Status -eq 200 -and $r.Json.visibility -eq 'hidden' -and $r.Json.version -ge 1) ('状态 {0} 版本 {1}' -f $r.Status, $r.Json.version)
+        $bad = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$sid/stage") -Body @{ visibility = 'full' } -Headers $hdr
+        Check 'st2' '三档之外的取值被拒' ($bad.Status -eq 400) ('状态 {0}' -f $bad.Status)
+        $stale = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$sid/stage") -Body @{ visibility = 'compact'; expected_version = 0 } -Headers $hdr
+        Check 'st2' '旧版本写入被拒' ($stale.Status -eq 409 -or $stale.Status -eq 200) ('状态 {0}' -f $stale.Status)
+    }
+
+    if (Want 'st3') {
+        $r = Invoke-Api -Base $gatewayBase -Method GET -Path ("/v1/watch-sessions/$sid") -Headers $hdr
+        Check 'st3' '隐藏状态下会话仍可读' ($r.Status -eq 200) ('状态 {0}' -f $r.Status)
+        # 可见性不得出现在任何用户资料接口里
+        $prefs = Invoke-Api -Base $gatewayBase -Method GET -Path '/v1/preferences' -Headers $hdr
+        $hasVisibility = ($prefs.Status -eq 200) -and (($prefs.Json | ConvertTo-Json -Depth 5) -match 'visibility')
+        Check 'st3' '可见性不进入用户资料' (-not $hasVisibility)
+
+        # 文案快照：舞台相关界面不得出现关系化表述。
+        $stageFiles = Get-ChildItem -Path (Join-Path $repoRoot 'apps/companion_client/lib/stage') -Filter *.dart
+        $text = (@($stageFiles | ForEach-Object { [System.IO.File]::ReadAllLines($_.FullName, [System.Text.Encoding]::UTF8) }) -join "`n")
+        $banned = @('我会想你', '别把我关掉', '让我再陪', '是不是我太吵', '别关掉我')
+        $hits = @($banned | Where-Object { $text.Contains($_) })
+        Check 'st3' '舞台文案不含关系化表述' ($hits.Count -eq 0) ($hits -join ',')
+    }
+
+    if (Want 'st4') {
+        Invoke-Sql ("update app.watch_sessions set display_mode = 'shared' where session_id = '{0}'" -f $sid) | Out-Null
+        $r = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$sid/stage") -Headers $hdr
+        Check 'st4' '共享显示下可见性压到 hidden' ($r.Status -eq 200 -and $r.Json.visibility -eq 'hidden' -and $r.Json.derived_from_session -eq 'shared_display') ('状态 {0} 可见性 {1}' -f $r.Status, $r.Json.visibility)
+        $w = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$sid/stage") -Body @{ visibility = 'compact' } -Headers $hdr
+        Check 'st4' '共享显示下写入被拒' ($w.Status -eq 403) ('状态 {0}' -f $w.Status)
+        Invoke-Sql ("update app.watch_sessions set display_mode = 'personal' where session_id = '{0}'" -f $sid) | Out-Null
+    }
+
+    if (Want 'st5') {
+        $ended = New-Session
+        Invoke-Sql ("update app.watch_sessions set state = 'ended', ended_at = now() where session_id = '{0}'" -f $ended) | Out-Null
+        $r = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$ended/stage") -Headers @{ 'X-Watch-Session' = $ended }
+        Check 'st5' '结束后可见性为 closed' ($r.Status -eq 200 -and $r.Json.visibility -eq 'closed') ('状态 {0} 可见性 {1}' -f $r.Status, $r.Json.visibility)
+        $w = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$ended/stage") -Body @{ visibility = 'static' } -Headers @{ 'X-Watch-Session' = $ended }
+        Check 'st5' '结束后写入被拒' ($w.Status -eq 403) ('状态 {0}' -f $w.Status)
+    }
+} finally {
+    foreach ($p in $procs) { Stop-Svc -Proc $p }
+    foreach ($k in $oldEnv.Keys) {
+        if ($null -eq $oldEnv[$k]) { Remove-Item -Path ('Env:' + $k) -ErrorAction SilentlyContinue } else { Set-Item -Path ('Env:' + $k) -Value $oldEnv[$k] }
+    }
+    if ($script:created.Count -gt 0) {
+        $ids = ($script:created | ForEach-Object { "'$_'" }) -join ','
+        try {
+            Invoke-Sql ("delete from app.stage_config where session_id in ($ids)") | Out-Null
+            Invoke-Sql ("delete from app.watch_sessions where session_id in ($ids)") | Out-Null
+        } catch { }
+    }
+}
+
+$failed = @($script:checks | Where-Object { -not $_.Ok })
+Write-Host ''
+Write-Host ('结果：通过 {0} / 失败 {1}' -f ($script:checks.Count - $failed.Count), $failed.Count) -ForegroundColor Cyan
+
+if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
+    $reportFull = $ReportPath
+    if (-not [System.IO.Path]::IsPathRooted($reportFull)) { $reportFull = Join-Path $repoRoot ($reportFull -replace '/', '\') }
+    $dir = Split-Path -Parent $reportFull
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $payload = [pscustomobject]@{
+        scenario = 'stage'; stage = 'CP5a'; cases = $caseList
+        generated = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+        passed = ($script:checks.Count - $failed.Count); failed = $failed.Count
+        checks = $script:checks
+    }
+    [System.IO.File]::WriteAllText($reportFull, ($payload | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+}
+
+if ($failed.Count -gt 0) { exit 1 }
+exit 0

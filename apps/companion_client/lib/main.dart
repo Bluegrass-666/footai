@@ -6,12 +6,16 @@
 //   · 结束不追问原因、不连续确认、不做角色化挽留
 //   · 状态用文字表达，不只靠颜色；关闭动效/声音仍可完成全部任务
 //   · 不请求通知与定位，不写本地存储；麦克风只在用户点"开始说话"后请求，且只在那一轮内
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'ask/ask_panel.dart';
+import 'stage/stage_controller.dart';
+import 'stage/stage_models.dart';
+import 'stage/stage_placeholder.dart';
 import 'ask/playback_reporter.dart';
 import 'profile_page.dart';
 import 'session_url.dart';
@@ -796,6 +800,37 @@ class _RoomPageState extends State<RoomPage> {
   late final PlaybackReporter _playbackReporter =
       HttpPlaybackReporter(baseUrl: kDirectorBase);
 
+  /// CP5a：舞台可见性。首次进入默认静态；隐藏本地先生效。
+  late final StageController _stage = StageController(
+    sessionId: _session.id,
+    baseUrl: kDirectorBase,
+    initial: StageConfig.fallback(_session.id),
+  );
+
+  void _onStageChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// 共享显示与会话结束时，舞台强制收敛，不给切换入口。
+  StageVisibility get _effectiveStage {
+    if (_session.ended) return StageVisibility.closed;
+    if (_session.displayMode == 'shared') return StageVisibility.hidden;
+    return _stage.visibility;
+  }
+
+  Future<void> _setStage(StageVisibility want) async {
+    await _stage.setVisibility(want);
+  }
+
+  /// 离开房间时释放舞台；已结束的会话直接置为本场关闭。
+  @override
+  void dispose() {
+    if (_session.ended) _stage.disposeSession();
+    _stage.removeListener(_onStageChanged);
+    _stage.dispose();
+    super.dispose();
+  }
+
   /// 进房只读一次公开快照；恢复时不重放旧内容，重新读的是同一份最新状态。
   Future<void> _loadSnapshot() async {
     final snapshot = await fetchSnapshot(widget.match.id);
@@ -866,6 +901,9 @@ class _RoomPageState extends State<RoomPage> {
     // 恢复或进入时同步低动态偏好，避免界面与账号状态不一致
     kLowMotion.value = widget.session.lowMotion;
     if (_snapshot == null) _loadSnapshot();
+    // CP5a：舞台可见性首次读取；失败时保持默认 static。
+    unawaited(_stage.configureStage());
+    _stage.addListener(_onStageChanged);
   }
 
   Future<void> _reloadSession() async {
@@ -1125,6 +1163,26 @@ class _RoomPageState extends State<RoomPage> {
                             '已暂停本场；不会继续回应，恢复后也不会重放之前的内容。',
                             style: theme.textTheme.bodyMedium
                                 ?.copyWith(color: const Color(0xFF8A5A00)),
+                          ),
+                        ],
+                        // CP5a：角色画面与三档切换。共享显示下不给入口。
+                        StagePlaceholder(
+                          visibility: _effectiveStage,
+                          statusLine: _session.ended
+                              ? '本场已经结束。'
+                              : '这场我在，按你的节奏看。',
+                        ),
+                        if (!_session.ended && _session.displayMode == 'personal') ...[
+                          const SizedBox(height: 8),
+                          const Text('角色画面'),
+                          const SizedBox(height: 4),
+                          StageVisibilityPicker(
+                            current: _effectiveStage,
+                            onChanged: (v) => unawaited(_setStage(v)),
+                          ),
+                          const Text(
+                            '只影响角色画面是否存在；事实、文字与结束不受影响。',
+                            style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
                           ),
                         ],
                         // 文字提问放在语音之前：文字始终可用，语音只是可选入口

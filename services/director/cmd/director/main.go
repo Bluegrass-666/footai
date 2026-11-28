@@ -16,13 +16,14 @@ import (
 	"example.com/football-companion/packages/gokit/buildinfo"
 	"example.com/football-companion/packages/gokit/config"
 	"example.com/football-companion/packages/gokit/health"
-	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/httpmw"
+	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/logging"
 	"example.com/football-companion/services/director/internal/delivery"
 	"example.com/football-companion/services/director/internal/eligibility"
 	"example.com/football-companion/services/director/internal/playback"
 	"example.com/football-companion/services/director/internal/source"
+	"example.com/football-companion/services/director/internal/stage"
 	"example.com/football-companion/services/director/internal/store"
 )
 
@@ -69,6 +70,15 @@ func main() {
 
 	// 播放状态只驻内存：重启回到 idle，属于失败关闭。
 	playback.Handler{Store: playback.New(playback.LogPublisher{Logger: logger})}.Register(mux)
+
+	// CP5a：舞台可见性。三档用户选择 + 会话边界派生的 closed。
+	stageStore, err := stage.Open(ctx, cfg.PostgresDSN)
+	if err != nil {
+		logger.Error("舞台存储连接池创建失败", "err", err.Error())
+		os.Exit(1)
+	}
+	defer stageStore.Close()
+	stage.Handler{Store: stageStore, Logger: logger}.Register(mux)
 
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, logger))
