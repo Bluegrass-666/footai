@@ -22,6 +22,7 @@ contracts/
 
 | 版本 | 增量 | 兼容性 |
 |---|---|---|
+| 1.10.0 | CP4b：`GET /v1/recall-context`（召回上下文）、`RecallItem` / `RecallContext`、`MEMORY_PAUSED` / `MEMORY_SCOPE_DENIED` / `DELETE_IN_PROGRESS` | 向后兼容：只新增路径、schema 与错误码 |
 | 1.9.0 | CP4a：许可卡（列出 / 创建 / 全部撤回）、只读关系状态、`CONSENT_REQUIRED` / `CONSENT_EXPIRED` / `RELATIONSHIP_GUARDRAIL`、开关 `FEATURE_RELATIONSHIP_MEMORY` | 向后兼容：只新增路径、错误码与开关；既有路径的请求与响应不变 |
 | 1.8.0 | CP3a：语音合成与播放状态 | 向后兼容 |
 

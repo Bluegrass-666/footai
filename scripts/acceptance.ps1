@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -439,6 +439,18 @@ if ($Stage -eq 'CP4a') {
             Path = 'scripts/relationship-scenario.ps1'; Args = @('-Case', 'all')
         })
     [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
+}
+
+if ($Stage -eq 'CP4b') {
+    # CP4b：召回资格、暂停与删除对召回的即时生效。表达许可卡与风险动作属 CP4c/CP4d。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：memory-lifecycle-scenario.ps1 -Case all'
+            Path = 'scripts/memory-lifecycle-scenario.ps1'; Args = @('-Case', 'all')
+        })
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '评测：R5/R6/R7 确定性用例'
+            Path = 'scripts/run-evals.ps1'
+        })
 }
 
 if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {

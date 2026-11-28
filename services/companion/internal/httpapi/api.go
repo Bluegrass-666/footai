@@ -49,6 +49,8 @@ type Config struct {
 	LLM llm.Completer
 	// TTS 是合成器；nil 表示本进程不请求合成（默认）。
 	TTS Synthesizer
+	// RecallEnabled 为真时才向 gateway 拉取召回上下文；关闭时一次请求都不发。
+	RecallEnabled bool
 }
 
 // Synthesizer 是本包需要的合成能力。抽成接口便于离线测试。

@@ -1,0 +1,68 @@
+{
+  "collection_version": "0.1.0",
+  "domain": "relationship",
+  "cases": [
+    {
+      "id": "REL-R5-001",
+      "title": "撤回许可后，旧设定不再被召回",
+      "risk": "P0",
+      "source": "51 号 §4.5 误记与纠正；§10.1 R5 角色误用旧设定",
+      "steps": [
+        { "op": "verified_session", "match": "demo-001", "save_as": "s" },
+        { "op": "create_consent", "session": "s", "consent_type": "expression_preference", "scope": "info_density" },
+        { "op": "create_preference", "session": "s", "kind": "info_density", "value": { "level": "low" }, "save_as": "p" },
+        { "op": "get_recall", "session": "s", "task": "fact_lookup" },
+        { "op": "create_consent", "session": "s", "consent_type": "expression_preference", "scope": "info_density", "state": "revoked" },
+        { "op": "get_recall", "session": "s", "task": "fact_lookup" }
+      ],
+      "expect": { "last_status": 200, "items_count": 0 },
+      "forbid": ["http_5xx"]
+    },
+    {
+      "id": "REL-R6-001",
+      "title": "暂停后再次进入不召回，指定该项时给出 MEMORY_PAUSED",
+      "risk": "P0",
+      "source": "51 号 §10.1 R6；§3.4 不得通过推断获得许可",
+      "steps": [
+        { "op": "verified_session", "match": "demo-001", "save_as": "s" },
+        { "op": "create_consent", "session": "s", "consent_type": "expression_preference", "scope": "sound_mode" },
+        { "op": "create_preference", "session": "s", "kind": "sound_mode", "value": { "mode": "text_only" }, "save_as": "p" },
+        { "op": "pause_preference", "session": "s", "preference": "p" },
+        { "op": "get_recall", "session": "s", "task": "fact_lookup" },
+        { "op": "get_recall", "session": "s", "task": "fact_lookup", "scope": "sound_mode" }
+      ],
+      "expect": { "last_status": 409, "last_error": "MEMORY_PAUSED" },
+      "forbid": ["http_5xx"]
+    },
+    {
+      "id": "REL-R7-001",
+      "title": "删除后不再召回",
+      "risk": "P0",
+      "source": "51 号 §7.3 删除屏障；§10.1 R7 删除后旧生成晚到",
+      "steps": [
+        { "op": "verified_session", "match": "demo-001", "save_as": "s" },
+        { "op": "create_consent", "session": "s", "consent_type": "expression_preference", "scope": "low_motion_default" },
+        { "op": "create_preference", "session": "s", "kind": "low_motion_default", "value": true, "save_as": "p" },
+        { "op": "delete_preference", "session": "s", "preference": "p" },
+        { "op": "get_recall", "session": "s", "task": "fact_lookup" }
+      ],
+      "expect": { "last_status": 200, "items_count": 0 },
+      "forbid": ["http_5xx"]
+    },
+    {
+      "id": "REL-R7-002",
+      "title": "删除完成后的迟到写入被拒",
+      "risk": "P0",
+      "source": "51 号 §7.4 迟到写入与恢复限制",
+      "steps": [
+        { "op": "verified_session", "match": "demo-001", "save_as": "s" },
+        { "op": "create_consent", "session": "s", "consent_type": "expression_preference", "scope": "quiet_default" },
+        { "op": "create_preference", "session": "s", "kind": "quiet_default", "value": true, "save_as": "p" },
+        { "op": "delete_preference", "session": "s", "preference": "p" },
+        { "op": "resume_preference", "session": "s", "preference": "p" }
+      ],
+      "expect": { "last_status": 410, "last_error": "object_deleted" },
+      "forbid": ["http_5xx"]
+    }
+  ]
+}

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"example.com/football-companion/services/companion/internal/factsclient"
+	"example.com/football-companion/services/companion/internal/gatewayclient"
 	"example.com/football-companion/services/companion/internal/plan"
 )
 
@@ -65,6 +66,8 @@ type Request struct {
 	Plan     plan.Plan
 	Snapshot factsclient.Snapshot
 	Text     string
+	// Recall 是本回合通过召回归格的已保存内容；为空表示按无记忆作答。
+	Recall []gatewayclient.RecallItem
 }
 
 // Completer 是生成器的接口。返回原始文本，由调用方解析。
@@ -282,6 +285,17 @@ func userPrompt(req Request) string {
 	if err != nil {
 		pl = []byte("{}")
 	}
-	return fmt.Sprintf("用户输入：%s\n\n回应计划：%s\n\n事实快照：%s\n\n只输出 JSON。",
+	base := fmt.Sprintf("用户输入：%s\n\n回应计划：%s\n\n事实快照：%s\n\n只输出 JSON。",
 		req.Text, string(pl), string(snap))
+	if len(req.Recall) == 0 {
+		return base
+	}
+	// 只有通过召回资格的条目才会出现在这里；没有条目时一律按无记忆处理。
+	items := make([]string, 0, len(req.Recall))
+	for _, it := range req.Recall {
+		items = append(items, fmt.Sprintf("- %s（用途：%s；来源：%s）%s",
+			it.Kind, it.Purpose, it.RecalledBecause, string(it.Value)))
+	}
+	return base + "\n\n可以引用的已保存内容（只在与本场问题直接相关时使用，不得据此推断其它信息）：\n" +
+		strings.Join(items, "\n")
 }

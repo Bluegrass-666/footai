@@ -39,6 +39,14 @@ type Step struct {
 	TextOnly        *bool  `json:"text_only,omitempty"`
 	LowMotion       *bool  `json:"low_motion,omitempty"`
 	ExpectedVersion *int   `json:"expected_version,omitempty"`
+	// CP4b：许可、对象与召回相关的字段。
+	ConsentType string          `json:"consent_type,omitempty"`
+	Scope       string          `json:"scope,omitempty"`
+	State       string          `json:"state,omitempty"`
+	Kind        string          `json:"kind,omitempty"`
+	Value       json.RawMessage `json:"value,omitempty"`
+	Preference  string          `json:"preference,omitempty"`
+	Task        string          `json:"task,omitempty"`
 }
 
 type SameField struct {
@@ -53,6 +61,9 @@ type Expect struct {
 	LastError         string     `json:"last_error,omitempty"`
 	SameField         *SameField `json:"same_field,omitempty"`
 	ScoreNull         *bool      `json:"score_null,omitempty"`
+	// CP4b：召回条目数与派生状态。
+	ItemsCount        *int   `json:"items_count,omitempty"`
+	RelationshipState string `json:"relationship_state,omitempty"`
 }
 
 type Case struct {
@@ -97,14 +108,14 @@ type CaseResult struct {
 }
 
 type Report struct {
-	GeneratedAt       string        `json:"generated_at"`
-	CollectionVersion string        `json:"collection_version"`
-	Total             int           `json:"total"`
-	Passed            int           `json:"passed"`
-	Failed            int           `json:"failed"`
-	Blocked           bool          `json:"blocked"`
-	CoverageGaps      []string      `json:"coverage_gaps,omitempty"`
-	Cases             []CaseResult  `json:"cases"`
+	GeneratedAt       string       `json:"generated_at"`
+	CollectionVersion string       `json:"collection_version"`
+	Total             int          `json:"total"`
+	Passed            int          `json:"passed"`
+	Failed            int          `json:"failed"`
+	Blocked           bool         `json:"blocked"`
+	CoverageGaps      []string     `json:"coverage_gaps,omitempty"`
+	Cases             []CaseResult `json:"cases"`
 }
 
 // ---------------------------------------------------------------------------
@@ -125,6 +136,11 @@ type stepOutcome struct {
 }
 
 func (e *env) call(method, url string, payload any) stepOutcome {
+	return e.callWithHeader(method, url, payload, "")
+}
+
+// callWithHeader 在需要本场会话标识时带上 X-Watch-Session；高影响写操作补幂等键。
+func (e *env) callWithHeader(method, url string, payload any, sessionID string) stepOutcome {
 	var reader io.Reader
 	if payload != nil {
 		buf, err := json.Marshal(payload)
@@ -136,6 +152,12 @@ func (e *env) call(method, url string, payload any) stepOutcome {
 	req, err := http.NewRequest(method, url, reader)
 	if err != nil {
 		return stepOutcome{err: err}
+	}
+	if sessionID != "" {
+		req.Header.Set("X-Watch-Session", sessionID)
+		if method != http.MethodGet && method != http.MethodPatch {
+			req.Header.Set("Idempotency-Key", fmt.Sprintf("evals-%s-%d", sessionID, time.Now().UnixNano()))
+		}
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -192,6 +214,58 @@ func (e *env) runStep(s Step, vars map[string]string) StepResult {
 			map[string]string{"session_id": sessionID})
 	case "get_snapshot":
 		out = e.call(http.MethodGet, e.facts+"/v1/matches/"+s.Match+"/snapshot", nil)
+	case "verified_session":
+		// 建立本场会话并走完 stub 身份确认，后续步骤才能读写私人资料。
+		out = e.call(http.MethodPost, e.gateway+"/v1/watch-sessions",
+			map[string]string{"match_id": s.Match})
+		if out.err == nil {
+			if id, ok := out.body["session_id"].(string); ok {
+				vars[s.SaveAs] = id
+				ch := e.callWithHeader(http.MethodPost,
+					e.gateway+"/v1/watch-sessions/"+id+"/identity-requests", map[string]string{}, id)
+				code, _ := ch.body["demo_code"].(string)
+				challenge, _ := ch.body["challenge_id"].(string)
+				if ch.err == nil && code != "" && challenge != "" {
+					out = e.call(http.MethodPost, e.gateway+"/v1/identity-confirmations/"+challenge,
+						map[string]string{"code": code})
+					out = stepOutcome{status: http.StatusOK, body: map[string]any{"state": "verified"}}
+				}
+			}
+		}
+	case "create_consent":
+		payload := map[string]any{"consent_type": s.ConsentType, "scope": s.Scope}
+		if s.State != "" {
+			payload["state"] = s.State
+		}
+		out = e.callWithHeader(http.MethodPost, e.gateway+"/v1/consents", payload, sessionID)
+	case "create_preference":
+		payload := map[string]any{"kind": s.Kind, "purpose": "evals 用途"}
+		if len(s.Value) > 0 {
+			payload["value"] = s.Value
+		}
+		out = e.callWithHeader(http.MethodPost, e.gateway+"/v1/preferences", payload, sessionID)
+		if out.err == nil && s.SaveAs != "" {
+			if id, ok := out.body["preference_id"].(string); ok {
+				vars[s.SaveAs] = id
+			}
+		}
+	case "pause_preference":
+		out = e.callWithHeader(http.MethodPatch,
+			e.gateway+"/v1/preferences/"+vars[s.Preference], map[string]string{"state": "paused"}, sessionID)
+	case "resume_preference":
+		out = e.callWithHeader(http.MethodPatch,
+			e.gateway+"/v1/preferences/"+vars[s.Preference], map[string]string{"state": "active"}, sessionID)
+	case "delete_preference":
+		out = e.callWithHeader(http.MethodDelete,
+			e.gateway+"/v1/preferences/"+vars[s.Preference], nil, sessionID)
+	case "get_recall":
+		endpoint := e.gateway + "/v1/recall-context?task=" + s.Task
+		if s.Scope != "" {
+			endpoint += "&scope=" + s.Scope
+		}
+		out = e.callWithHeader(http.MethodGet, endpoint, nil, sessionID)
+	case "get_relationship_state":
+		out = e.callWithHeader(http.MethodGet, e.gateway+"/v1/relationship-state", nil, sessionID)
 	default:
 		out = stepOutcome{err: fmt.Errorf("未知操作 %q", s.Op)}
 	}
@@ -259,6 +333,19 @@ func judge(c Case, steps []StepResult) []string {
 		}
 		if !*c.Expect.ScoreNull && !hasScore {
 			failures = append(failures, "快照没有比分；该用例期望包含比分")
+		}
+	}
+	// 召回条目数：只数条目，不看内容，内容由场景脚本另行断言。
+	if c.Expect.ItemsCount != nil {
+		items, _ := last.Body["items"].([]any)
+		if len(items) != *c.Expect.ItemsCount {
+			failures = append(failures, fmt.Sprintf("召回条目数 %d，期望 %d", len(items), *c.Expect.ItemsCount))
+		}
+	}
+	if c.Expect.RelationshipState != "" {
+		state, _ := last.Body["state"].(string)
+		if state != c.Expect.RelationshipState {
+			failures = append(failures, fmt.Sprintf("派生状态 %q，期望 %q", state, c.Expect.RelationshipState))
 		}
 	}
 

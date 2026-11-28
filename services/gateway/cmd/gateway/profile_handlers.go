@@ -346,6 +346,14 @@ func handleUpdatePreference(st *store.Store, logger *slog.Logger) http.HandlerFu
 			writeProfileError(w, r, logger, err)
 			return
 		}
+		// 暂停/恢复是用户可见动作：发一次 memory.paused（结构化日志，本轮不推送）。
+		// 只记类别与状态，不记对象内容。
+		if req.State != nil {
+			logger.Info("memory.paused",
+				"scope", pref.Kind,
+				"state", *req.State,
+				"route", "/v1/preferences/{id}/state")
+		}
 		httpx.WriteJSON(w, http.StatusOK, pref)
 	}
 }

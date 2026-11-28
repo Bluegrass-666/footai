@@ -105,6 +105,8 @@ func main() {
 		Mode:     mode,
 		LLM:      completer,
 		TTS:      speaker,
+		// CP4b：召回与许可同属一条开关；关闭时 companion 一次也不请求召回。
+		RecallEnabled: cfg.Features["feature_stable_identity"] && cfg.Features["feature_relationship_memory"],
 	}).Register(mux)
 
 	go staleLoop(logger, st)

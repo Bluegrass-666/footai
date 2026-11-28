@@ -73,7 +73,7 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 		return
 	}
 
-	// 事实查询：出计划 → 生成 → 五道门 → 呈现。
+	// 事实查询：出计划 → 取召回 → 生成 → 五道门 → 呈现。
 	p := plan.Build(t.TurnID, plan.KindFactQuery, snap.SnapshotVersion, t.ControlVersion)
 	s.publishPlan(t, p)
 	if err := s.cfg.Store.Transition(ctx, t.TurnID, turn.StateDeciding, turn.StatePlanning); err != nil {
@@ -81,7 +81,8 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	}
 	_ = s.cfg.Store.Transition(ctx, t.TurnID, turn.StatePlanning, turn.StateGenerating)
 
-	raw, err := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text})
+	rc := s.recallFor(ctx, t, "fact_lookup")
+	raw, err := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text, Recall: rc.Items})
 	if err != nil {
 		s.present(ctx, t, "degraded", plan.CopyDegraded)
 		return
@@ -108,6 +109,27 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 		return
 	}
 
+	// 呈现前复核召回版本：对象被暂停/删除后版本会变，这一句就不能再引用它。
+	// 重做一次无记忆生成；仍失败则如实降级，不把旧内容发出去。
+	if len(rc.Items) > 0 {
+		if latest := s.recallFor(ctx, t, "fact_lookup"); latest.Version != rc.Version {
+			s.cfg.Logger.Info("recall.dropped", "turn", t.TurnID,
+				"was", rc.Version, "now", latest.Version)
+			raw2, err2 := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text})
+			if err2 != nil {
+				s.present(ctx, t, "degraded", plan.CopyDegraded)
+				return
+			}
+			reply2, err2 := llm.Parse(raw2)
+			if err2 != nil {
+				s.present(ctx, t, "degraded", plan.CopyDegraded)
+				return
+			}
+			reply = reply2
+			rc = gatewayclient.EmptyRecall()
+		}
+	}
+
 	out := gate.Evaluate(reply, p, *snap, true)
 	switch out.State {
 	case "rejected":
@@ -117,6 +139,34 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	default:
 		s.present(ctx, t, reply.ReplyClass, reply.ReplyText)
 	}
+}
+
+// recallFor 拉取本回合的召回上下文。
+//
+// 开关关闭、超时、5xx 一律按"这次不引用任何已保存内容"处理：
+// 召回属可放弃能力，不得因为它拖垮文字路径。
+// 只记对象类别与版本，不落对象内容。
+func (s *Server) recallFor(ctx context.Context, t *store.Turn, task string) *gatewayclient.RecallContext {
+	if s.cfg.Sessions == nil || !s.cfg.RecallEnabled {
+		return gatewayclient.EmptyRecall()
+	}
+	rc, err := s.cfg.Sessions.GetRecall(ctx, t.SessionID, task)
+	if err != nil {
+		s.cfg.Logger.Warn("召回不可用，按无记忆作答", "turn", t.TurnID, "err", err.Error())
+		return gatewayclient.EmptyRecall()
+	}
+	if len(rc.Items) == 0 {
+		return rc
+	}
+	kinds := make([]string, 0, len(rc.Items))
+	for _, it := range rc.Items {
+		kinds = append(kinds, it.Kind)
+	}
+	s.cfg.Logger.Info("recall.applied",
+		"turn", t.TurnID,
+		"kinds", strings.Join(kinds, ","),
+		"recall_version", rc.Version)
+	return rc
 }
 
 // applyControl 执行控制命令。失败时如实降级，不假定已经生效。

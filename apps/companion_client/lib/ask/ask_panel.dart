@@ -29,10 +29,14 @@ class AskPanel extends StatefulWidget {
     this.playbackReporter,
     this.voiceStopReason = 'voice_off',
     this.replyTimeout = const Duration(seconds: 12),
+    this.recallBaseUrl,
   });
 
   final String sessionId;
   final String baseUrl;
+
+  /// gateway 地址（许可与召回）；为空时用内置默认值。
+  final String? recallBaseUrl;
 
   /// 本场是否已结束。结束后整块面板禁用，不再发起任何请求。
   final bool sessionEnded;
@@ -77,6 +81,7 @@ class AskPanelState extends State<AskPanel> {
   late final AudioPlayer _player = widget.player ?? AudioPlayer();
   late final PlaybackReporter _reporter =
       widget.playbackReporter ?? NoopPlaybackReporter();
+  late final RecallApi _recallApi = RecallApi(baseUrl: widget.recallBaseUrl);
   final TextEditingController _text = TextEditingController();
 
   String _status = '';
@@ -84,6 +89,10 @@ class AskPanelState extends State<AskPanel> {
   bool _inFlight = false;
   bool _speaking = false;
   final List<_SpeechSegment> _queue = <_SpeechSegment>[];
+
+  /// 本次回答之后可以关掉的已保存内容；来源说明由服务端给出。
+  List<RecallItem> _recallItems = const [];
+  String _recallNote = '';
   String? _turnId;
 
   /// 当前回合的播放上报状态。director 是单一事实源。
@@ -143,6 +152,38 @@ class AskPanelState extends State<AskPanel> {
       _text.selection = TextSelection.collapsed(offset: text.length);
       _sourceVoiceTurnId = voiceTurnId;
     });
+  }
+
+  /// 读取"这次可以提起什么"。关闭、共享显示、删除处理中都不当作错误，
+  /// 只在需要时给一句说明；失败时什么都不显示。
+  Future<void> _refreshRecall() async {
+    if (widget.sessionEnded) return;
+    final result = await _recallApi.fetchRecall(sessionId: widget.sessionId);
+    if (!mounted) return;
+    setState(() {
+      _recallItems = result.items.where((item) => item.canClose).toList();
+      _recallNote = result.items.isEmpty ? result.note : '';
+    });
+  }
+
+  /// 关掉一项：撤回许可，立即从界面消失，不追问理由。
+  Future<void> _closeRecall(RecallItem item) async {
+    final ok = await _recallApi.revokeConsent(
+      sessionId: widget.sessionId,
+      consentType: item.consentType,
+      scope: item.kind,
+    );
+    if (!mounted) return;
+    if (ok) {
+      setState(() {
+        _recallItems = _recallItems
+            .where((entry) => entry.kind != item.kind)
+            .toList();
+        _status = '已关掉「${item.label}」，本场与以后都不再使用。';
+      });
+    } else {
+      setState(() => _status = '暂时无法关掉这项，请稍后再试。');
+    }
   }
 
   /// 尽力上报播放状态；失败不影响本地已生效的结果。
@@ -246,6 +287,7 @@ class AskPanelState extends State<AskPanel> {
         _status = '';
         _answer = text;
       });
+      unawaited(_refreshRecall());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         mark('text_visible', <String, Object?>{'session': widget.sessionId});
       });
@@ -486,6 +528,30 @@ class AskPanelState extends State<AskPanel> {
         if (_answer != null) ...[
           const SizedBox(height: 8),
           Text(_answer!, style: theme.textTheme.bodyLarge),
+        ],
+        if (_recallItems.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            '这次可以参考你保存过的内容',
+            style: theme.textTheme.bodySmall,
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final item in _recallItems)
+                InputChip(
+                  label: Text(item.label),
+                  tooltip: item.recalledBecause,
+                  onDeleted: () => unawaited(_closeRecall(item)),
+                  deleteButtonTooltipMessage: '关掉「${item.label}」',
+                ),
+            ],
+          ),
+        ],
+        if (_recallNote.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(_recallNote, style: theme.textTheme.bodySmall),
         ],
       ],
     );

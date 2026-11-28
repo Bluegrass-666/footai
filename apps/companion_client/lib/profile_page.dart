@@ -376,6 +376,39 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  /// 暂停或恢复一项对象：暂停后本场与以后都不再被提起，选择本身保留。
+  Future<void> _togglePreference(ProfilePreference pref) async {
+    if (_busy) return;
+    final next = pref.state == 'paused' ? 'active' : 'paused';
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final response = await http
+          .patch(
+            Uri.parse('${widget.baseUrl}/v1/preferences/${pref.id}'),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: jsonEncode({'state': next}),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        await _loadPreferences();
+        await _loadConsents();
+        if (mounted) {
+          setState(() => _status =
+              next == 'paused' ? '已暂停，之后不会再被提起。' : '已恢复，下次按条件重新判断。');
+        }
+      } else {
+        setState(() => _status = '暂时无法保存这项选择，请稍后再试。');
+      }
+    } catch (_) {
+      setState(() => _status = '暂时无法保存这项选择，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _deletePreference(ProfilePreference pref) async {
     if (_busy) return;
     setState(() {
@@ -622,9 +655,18 @@ class _ProfilePageState extends State<ProfilePage> {
             contentPadding: EdgeInsets.zero,
             title: Text(pref.kindLabel),
             subtitle: Text('${pref.stateLabel} · v${pref.version}'),
-            trailing: TextButton(
-              onPressed: _busy ? null : () => _deletePreference(pref),
-              child: const Text('删除'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  onPressed: _busy ? null : () => _togglePreference(pref),
+                  child: Text(pref.state == 'paused' ? '恢复' : '暂停'),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : () => _deletePreference(pref),
+                  child: const Text('删除'),
+                ),
+              ],
             ),
           ),
       const SizedBox(height: 8),

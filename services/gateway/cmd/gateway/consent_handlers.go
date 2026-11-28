@@ -137,6 +137,13 @@ func handleCreateConsent(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 			writeProfileError(w, r, logger, err)
 			return
 		}
+		// 暂停或撤回许可同样是 memory.paused：读取路径必须当场停止引用该对象。
+		if state == store.ConsentStatePaused || state == store.ConsentStateRevoked {
+			logger.Info("memory.paused",
+				"scope", card.Scope,
+				"state", card.State,
+				"route", "POST /v1/consents")
+		}
 		rememberIdem(r.Context(), st, logger, scopeKey, key, hash, http.StatusCreated, card)
 		httpx.WriteJSON(w, http.StatusCreated, card)
 	}

@@ -68,9 +68,16 @@ try {
     }
 
     $procs = @()
+    # CP4b：关系用例需要身份与召回同时打开；只影响本次进程，不改任何文件里的默认值。
+    $oldIdentity = $env:FEATURE_STABLE_IDENTITY
+    $oldRelationship = $env:FEATURE_RELATIONSHIP_MEMORY
+    $env:FEATURE_STABLE_IDENTITY = 'true'
+    $env:FEATURE_RELATIONSHIP_MEMORY = 'true'
     foreach ($svc in @('facts', 'gateway', 'privacy')) {
         $procs += Start-Process -FilePath (Join-Path $binRoot ($svc + '.exe')) -PassThru -WindowStyle Hidden
     }
+    if ($null -eq $oldIdentity) { Remove-Item Env:FEATURE_STABLE_IDENTITY -ErrorAction SilentlyContinue } else { $env:FEATURE_STABLE_IDENTITY = $oldIdentity }
+    if ($null -eq $oldRelationship) { Remove-Item Env:FEATURE_RELATIONSHIP_MEMORY -ErrorAction SilentlyContinue } else { $env:FEATURE_RELATIONSHIP_MEMORY = $oldRelationship }
     Start-Sleep -Seconds 3
 
     try {
