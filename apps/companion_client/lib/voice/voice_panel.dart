@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import 'package:companion_client/accessibility/announcer.dart';
 import 'package:companion_client/capabilities/capability_probe.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,6 +28,7 @@ class VoicePanel extends StatefulWidget {
     this.disabledReason,
     this.probeMicrophone,
     this.onCapabilityChanged,
+    this.onAnnouncement,
   });
 
   final String sessionId;
@@ -49,6 +51,9 @@ class VoicePanel extends StatefulWidget {
 
   /// 探测或采集失败码的结果回传给上层，用于状态说明。
   final void Function(CapabilityState state)? onCapabilityChanged;
+
+  /// CP6d：语音开始/停止交给统一的受控播报（design D2）。
+  final void Function(AnnouncementKind kind, String message)? onAnnouncement;
 
   @override
   State<VoicePanel> createState() => _VoicePanelState();
@@ -160,6 +165,9 @@ class _VoicePanelState extends State<VoicePanel> {
       onSeal: _seal,
     );
 
+    if (result.started) {
+      widget.onAnnouncement?.call(AnnouncementKind.voiceStarted, '正在听，可随时停止。');
+    }
     if (!result.started && mounted) {
       await _controller.cancel();
       if (!mounted) return;
@@ -172,6 +180,7 @@ class _VoicePanelState extends State<VoicePanel> {
   /// 用户点停止：先停采集，再封口。
   Future<void> _stopAndSeal() async {
     _capture.stop();
+    widget.onAnnouncement?.call(AnnouncementKind.voiceStopped, '已停止接收声音。');
     await _seal();
   }
 
@@ -208,6 +217,7 @@ class _VoicePanelState extends State<VoicePanel> {
 
   Future<void> _cancel() async {
     _capture.stop();
+    widget.onAnnouncement?.call(AnnouncementKind.voiceStopped, '已停止接收声音。');
     _partialSub?.cancel();
     await _controller.cancel();
     if (!mounted) return;
@@ -309,9 +319,17 @@ class _VoicePanelState extends State<VoicePanel> {
           runSpacing: 8,
           children: [
             if (_state == VoiceTurnState.idle)
-              FilledButton(
-                onPressed: _canStart ? _begin : null,
-                child: const Text('开始说话'),
+              // CP6d：读出麦克风当前状态，而不是只说"开始说话"。
+              Semantics(
+                button: true,
+                enabled: _canStart,
+                label: '开始说话',
+                value: _capabilityLine,
+                excludeSemantics: true,
+                child: FilledButton(
+                  onPressed: _canStart ? _begin : null,
+                  child: const Text('开始说话'),
+                ),
               ),
             if (listening)
               FilledButton(

@@ -78,15 +78,18 @@ class StagePlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: theme.colorScheme.primaryContainer,
+            // CP6d：纯视觉元素，不进入语义树。
+            ExcludeSemantics(
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: theme.colorScheme.primaryContainer,
+                ),
+                alignment: Alignment.center,
+                child: Text('球友', style: theme.textTheme.labelLarge),
               ),
-              alignment: Alignment.center,
-              child: Text('球友', style: theme.textTheme.labelLarge),
             ),
             const SizedBox(height: 12),
             Text(_line, style: theme.textTheme.bodyMedium),

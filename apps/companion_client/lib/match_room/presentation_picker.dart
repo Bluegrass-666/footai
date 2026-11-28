@@ -33,10 +33,18 @@ class PresentationPicker extends StatelessWidget {
           runSpacing: 4,
           children: [
             for (final option in PresentationMode.values)
-              ChoiceChip(
-                label: Text(option.label),
+              // CP6d：读出"哪种呈现方式"与"当前是否选中"。
+              Semantics(
+                label: '呈现方式 ${option.label}',
+                button: true,
+                enabled: !disabled,
                 selected: mode == option,
-                onSelected: disabled ? null : (_) => onChanged(option),
+                excludeSemantics: true,
+                child: ChoiceChip(
+                  label: Text(option.label),
+                  selected: mode == option,
+                  onSelected: disabled ? null : (_) => onChanged(option),
+                ),
               ),
           ],
         ),

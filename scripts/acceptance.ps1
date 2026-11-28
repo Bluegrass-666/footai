@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -556,6 +556,19 @@ if ($Stage -eq 'CP6c') {
             Path = 'scripts/web-scenario.ps1'; Args = @('-Case', 'all')
         })
     [void]$checks.Add([pscustomobject]@{ Kind = 'client'; Name = '客户端测试全绿（含能力探测与降级）'; Path = '' })
+}
+
+if ($Stage -eq 'CP6d') {
+    # CP6d：语义、焦点、字号与四格矩阵（w16–w20）。
+    # 连 w1–w15 一起跑：本轮动的是页面结构，前三轮必须是回归。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：web-scenario.ps1 -Case all（w1–w15）'
+            Path = 'scripts/web-scenario.ps1'; Args = @('-Case', 'all')
+        })
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '矩阵：web-matrix.ps1 -Platform all（四格标未验证）'
+            Path = 'scripts/web-matrix.ps1'; Args = @('-Platform', 'all', '-NoServe')
+        })
 }
 
 if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {

@@ -87,11 +87,19 @@ class ControlSurface extends StatelessWidget {
           runSpacing: 4,
           children: [
             for (final entry in kSpoilerLabels.entries)
-              ChoiceChip(
-                label: Text(entry.value),
+              // CP6d：读屏要读出"哪一档"与"是否选中"，不只念一个词。
+              Semantics(
+                label: '防剧透档位 ${entry.value}',
+                button: true,
+                enabled: !disabled,
                 selected: spoilerMode == entry.key,
-                onSelected:
-                    disabled ? null : (_) => onSpoilerChanged(entry.key),
+                excludeSemantics: true,
+                child: ChoiceChip(
+                  label: Text(entry.value),
+                  selected: spoilerMode == entry.key,
+                  onSelected:
+                      disabled ? null : (_) => onSpoilerChanged(entry.key),
+                ),
               ),
           ],
         ),
@@ -106,11 +114,19 @@ class ControlSurface extends StatelessWidget {
           const SizedBox(height: 4),
           // 只有一个按钮：关着时是"开启声音"，开着时是"关闭声音"。
           // 关掉永远可点；开启在能力明确不可用时置灰并说明原因。
-          FilledButton.tonal(
-            onPressed: disabled || (muted && _soundBlocked)
-                ? null
-                : () => onMutedChanged(!muted),
-            child: Text(muted ? '开启声音' : '关闭声音'),
+          Semantics(
+            button: true,
+            enabled: !(disabled || (muted && _soundBlocked)),
+            label: muted ? '开启声音' : '关闭声音',
+            value: muted ? '本场声音已关闭' : '本场声音已开启',
+            hint: soundStatus,
+            excludeSemantics: true,
+            child: FilledButton.tonal(
+              onPressed: disabled || (muted && _soundBlocked)
+                  ? null
+                  : () => onMutedChanged(!muted),
+              child: Text(muted ? '开启声音' : '关闭声音'),
+            ),
           ),
         ],
         if (showEnd)

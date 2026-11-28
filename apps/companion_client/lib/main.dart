@@ -9,9 +9,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/semantics.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'accessibility/announcer.dart';
+import 'accessibility/semantic_order.dart';
 import 'ask/ask_panel.dart';
 import 'capabilities/capability_platform.dart';
 import 'capabilities/capability_probe.dart';
@@ -101,17 +104,16 @@ class MatchInfo {
   final bool stale;
 
   factory MatchInfo.fromJson(Map<String, dynamic> json) => MatchInfo(
-        id: json['match_id'] as String,
-        home: json['home_team'] as String? ?? '',
-        away: json['away_team'] as String? ?? '',
-        status: json['status'] as String? ?? 'unknown',
-        kickoffAt: json['kickoff_at'] as String? ?? '',
-        kickoffCurrent:
-            DateTime.tryParse(json['kickoff_current'] as String? ?? ''),
-        timeStatus: json['time_status'] as String? ?? 'unknown',
-        updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? ''),
-        stale: json['stale'] as bool? ?? false,
-      );
+    id: json['match_id'] as String,
+    home: json['home_team'] as String? ?? '',
+    away: json['away_team'] as String? ?? '',
+    status: json['status'] as String? ?? 'unknown',
+    kickoffAt: json['kickoff_at'] as String? ?? '',
+    kickoffCurrent: DateTime.tryParse(json['kickoff_current'] as String? ?? ''),
+    timeStatus: json['time_status'] as String? ?? 'unknown',
+    updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? ''),
+    stale: json['stale'] as bool? ?? false,
+  );
 
   String get title => away.isEmpty ? home : '$home vs $away';
 
@@ -192,22 +194,21 @@ class SessionInfo {
   bool get expired => ended && endedReason == 'expired';
 
   factory SessionInfo.fromJson(Map<String, dynamic> json) => SessionInfo(
-        id: json['session_id'] as String,
-        matchId: json['match_id'] as String? ?? '',
-        state: json['state'] as String? ?? 'active',
-        mode: json['mode'] as String? ?? 'quiet',
-        controlVersion: (json['control_version'] as num?)?.toInt() ?? 1,
-        quiet: json['quiet'] as bool? ?? true,
-        textOnly: json['text_only'] as bool? ?? true,
-        lowMotion: json['low_motion'] as bool? ?? false,
-        endedReason: json['ended_reason'] as String?,
-        retainedUntil:
-            DateTime.tryParse(json['retained_until'] as String? ?? ''),
-        displayMode: json['display_mode'] as String? ?? 'personal',
-        voiceCapability: json['voice_capability'] as String? ?? 'off',
-        visibilityProfile: json['visibility_profile'] as String? ?? 'private',
-        spoilerMode: json['spoiler_mode'] as String? ?? 'strict',
-      );
+    id: json['session_id'] as String,
+    matchId: json['match_id'] as String? ?? '',
+    state: json['state'] as String? ?? 'active',
+    mode: json['mode'] as String? ?? 'quiet',
+    controlVersion: (json['control_version'] as num?)?.toInt() ?? 1,
+    quiet: json['quiet'] as bool? ?? true,
+    textOnly: json['text_only'] as bool? ?? true,
+    lowMotion: json['low_motion'] as bool? ?? false,
+    endedReason: json['ended_reason'] as String?,
+    retainedUntil: DateTime.tryParse(json['retained_until'] as String? ?? ''),
+    displayMode: json['display_mode'] as String? ?? 'personal',
+    voiceCapability: json['voice_capability'] as String? ?? 'off',
+    visibilityProfile: json['visibility_profile'] as String? ?? 'private',
+    spoilerMode: json['spoiler_mode'] as String? ?? 'strict',
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -228,18 +229,19 @@ class _NoTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) =>
-      child;
+  ) => child;
 }
 
-const _noTransitionTheme = PageTransitionsTheme(builders: {
-  TargetPlatform.android: _NoTransitionsBuilder(),
-  TargetPlatform.iOS: _NoTransitionsBuilder(),
-  TargetPlatform.macOS: _NoTransitionsBuilder(),
-  TargetPlatform.windows: _NoTransitionsBuilder(),
-  TargetPlatform.linux: _NoTransitionsBuilder(),
-  TargetPlatform.fuchsia: _NoTransitionsBuilder(),
-});
+const _noTransitionTheme = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.android: _NoTransitionsBuilder(),
+    TargetPlatform.iOS: _NoTransitionsBuilder(),
+    TargetPlatform.macOS: _NoTransitionsBuilder(),
+    TargetPlatform.windows: _NoTransitionsBuilder(),
+    TargetPlatform.linux: _NoTransitionsBuilder(),
+    TargetPlatform.fuchsia: _NoTransitionsBuilder(),
+  },
+);
 
 class CompanionApp extends StatelessWidget {
   const CompanionApp({super.key});
@@ -256,8 +258,9 @@ class CompanionApp extends StatelessWidget {
           theme: ThemeData(
             // 中文字体随包分发，不依赖 fonts.gstatic.com 的兜底下载
             fontFamily: 'NotoSansSC',
-            colorScheme:
-                ColorScheme.fromSeed(seedColor: const Color(0xFF2047D4)),
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF2047D4),
+            ),
             pageTransitionsTheme: lowMotion ? _noTransitionTheme : null,
           ),
           home: sessionId == null
@@ -304,8 +307,7 @@ class _ResumePageState extends State<ResumePage> {
 
     try {
       final response = await http
-          .get(Uri.parse(
-              '$kGatewayBase/v1/watch-sessions/${widget.sessionId}'))
+          .get(Uri.parse('$kGatewayBase/v1/watch-sessions/${widget.sessionId}'))
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 404) {
@@ -330,7 +332,8 @@ class _ResumePageState extends State<ResumePage> {
       }
 
       final session = SessionInfo.fromJson(
-          jsonDecode(response.body) as Map<String, dynamic>);
+        jsonDecode(response.body) as Map<String, dynamic>,
+      );
 
       // 恢复时先取最新事实快照，不用本地记忆推演
       MatchInfo match = MatchInfo(
@@ -360,9 +363,12 @@ class _ResumePageState extends State<ResumePage> {
       }
 
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => RoomPage(match: match, session: session, resumed: true),
-      ));
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) =>
+              RoomPage(match: match, session: session, resumed: true),
+        ),
+      );
     } catch (_) {
       setState(() {
         _busy = false;
@@ -395,8 +401,7 @@ class _ResumePageState extends State<ResumePage> {
                 children: [
                   const EnvBanner(),
                   const SizedBox(height: 32),
-                  if (_busy)
-                    const Text('正在恢复本场…', textAlign: TextAlign.center),
+                  if (_busy) const Text('正在恢复本场…', textAlign: TextAlign.center),
                   if (_notFound) ...[
                     Text('上次的本场已无法恢复', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 8),
@@ -407,7 +412,8 @@ class _ResumePageState extends State<ResumePage> {
                     const SizedBox(height: 8),
                     const Text('不会再被引用，也无法恢复。你可以重新选择一场比赛。'),
                   ],
-                  if (_status != null) Text(_status!, textAlign: TextAlign.center),
+                  if (_status != null)
+                    Text(_status!, textAlign: TextAlign.center),
                   const SizedBox(height: 24),
                   if (!_busy && _status != null)
                     OutlinedButton(
@@ -445,9 +451,7 @@ class EnvBanner extends StatelessWidget {
       child: Text(
         '本机开发环境 · 演示数据，无真实赛事',
         textAlign: TextAlign.center,
-        style: Theme.of(context)
-            .textTheme
-            .bodySmall
+        style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(fontWeight: FontWeight.w600),
       ),
     );
@@ -540,7 +544,8 @@ class _MatchListPageState extends State<MatchListPage> {
                         }
                         return ListView.separated(
                           itemCount: matches.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 12),
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                             final m = matches[index];
                             return Card(
@@ -548,7 +553,8 @@ class _MatchListPageState extends State<MatchListPage> {
                                 isThreeLine: true,
                                 title: Text(m.title),
                                 subtitle: Text(
-                                    '状态：${m.statusLabel} · ${m.kickoffLabel}\n${m.updatedLabel}'),
+                                  '状态：${m.statusLabel} · ${m.kickoffLabel}\n${m.updatedLabel}',
+                                ),
                                 trailing: const Icon(Icons.chevron_right),
                                 onTap: () => Navigator.of(context).push(
                                   MaterialPageRoute(
@@ -597,8 +603,7 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
   }
 
   Future<void> _loadSnapshot() async {
-    final snapshot =
-        await fetchSnapshot(widget.match.id, baseUrl: kFactsBase);
+    final snapshot = await fetchSnapshot(widget.match.id, baseUrl: kFactsBase);
     if (snapshot != null && mounted) setState(() => _snapshot = snapshot);
   }
 
@@ -618,14 +623,17 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 201) {
-        final session =
-            SessionInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+        final session = SessionInfo.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
         if (!mounted) return;
         // 会话 id 进地址栏：刷新后能续接，关闭标签页即失效
         setSessionParam(session.id);
-        Navigator.of(context).pushReplacement(MaterialPageRoute(
-          builder: (_) => RoomPage(match: widget.match, session: session),
-        ));
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => RoomPage(match: widget.match, session: session),
+          ),
+        );
         return;
       }
       setState(() => _status = '暂时无法进入本场，请稍后再试。');
@@ -703,6 +711,7 @@ class RoomPage extends StatefulWidget {
     this.initialSnapshot,
     this.snapshotStore,
     this.capabilityPlatform,
+    this.announcer,
   });
 
   final MatchInfo match;
@@ -720,6 +729,9 @@ class RoomPage extends StatefulWidget {
   /// CP6c：测试注入的能力探测平台；生产环境按平台条件导入。
   final CapabilityPlatform? capabilityPlatform;
 
+  /// CP6d：测试注入的播报器；生产环境由房间页建一个接到语义服务的。
+  final Announcer? announcer;
+
   @override
   State<RoomPage> createState() => _RoomPageState();
 }
@@ -728,15 +740,17 @@ class _RoomPageState extends State<RoomPage> {
   late SessionInfo _session = widget.session;
 
   /// CP6a：界面上唯一的模式词。由会话初始状态推断，之后由用户选择。
-  late PresentationMode _presentationMode =
-      inferPresentationMode(quiet: widget.session.quiet);
+  late PresentationMode _presentationMode = inferPresentationMode(
+    quiet: widget.session.quiet,
+  );
 
   /// 用户是否已经手动选过模式；选过就不再被舞台加载结果覆盖。
   bool _modeChosen = false;
 
   /// CP6b：事实与同步状态由同步器统一驱动（轮询 + 版本比对 + 跳号重取）。
   /// 生命周期跟着房间页走：进房启动、离开释放。
-  late final SnapshotStore _snapshots = widget.snapshotStore ??
+  late final SnapshotStore _snapshots =
+      widget.snapshotStore ??
       SnapshotStore(
         matchId: widget.match.id,
         baseUrl: kFactsBase,
@@ -747,11 +761,33 @@ class _RoomPageState extends State<RoomPage> {
   SyncState get _syncState => _snapshots.state;
 
   /// CP6c：能力探测与降级级别。探测只在用户想用时发生（design D1）。
-  late final CapabilityProbe _probe =
-      CapabilityProbe(platform: widget.capabilityPlatform);
+  late final CapabilityProbe _probe = CapabilityProbe(
+    platform: widget.capabilityPlatform,
+  );
   CapabilityState? _audioState;
   CapabilityState? _micState;
   bool _soundBusy = false;
+
+  /// CP6d：受控播报。只有五类变化会主动念出来（design D2）。
+  late final Announcer _announcer =
+      widget.announcer ??
+      Announcer(
+        sink: (message) {
+          // 播报推迟到帧后：initState 期间取 View 会命中"依赖尚未完成"断言。
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            unawaited(
+              SemanticsService.sendAnnouncement(
+                View.of(context),
+                message,
+                TextDirection.ltr,
+              ),
+            );
+          });
+        },
+      );
+  String? _announcedCorrection;
+  bool _announcedDegradation = false;
 
   /// 只向更保守方向前进的客户端级别；用户主动恢复时可回落重算（design D6）。
   ClientLevel _level = ClientLevel.d0;
@@ -761,7 +797,16 @@ class _RoomPageState extends State<RoomPage> {
   void _onSnapshotsChanged() {
     if (!mounted) return;
     _recomputeLevel();
+    _announceCorrection();
     setState(() {});
+  }
+
+  /// 更正到达时播报一次；同一段说明不重复念。
+  void _announceCorrection() {
+    final notice = _snapshots.correctionNotice;
+    if (notice == null || notice == _announcedCorrection) return;
+    _announcedCorrection = notice;
+    _announcer.say(AnnouncementKind.factCorrection, notice);
   }
 
   /// 由模式、连接、失败次数与舞台能力派生级别，并只向保守方向合并。
@@ -777,6 +822,11 @@ class _RoomPageState extends State<RoomPage> {
         deleted: _deleted,
       ),
     );
+    // 严重降级只播报一次，恢复由用户触发后才有下一次。
+    if (_level.isAtLeastD2 && !_announcedDegradation) {
+      _announcedDegradation = true;
+      _announcer.say(AnnouncementKind.severeDegradation, _level.note);
+    }
     // 用户没选过模式时才收敛到文字优先；选过的只停能力（design D5）。
     final collapsed = modeAfterDegradation(
       current: _presentationMode,
@@ -794,8 +844,9 @@ class _RoomPageState extends State<RoomPage> {
   final GlobalKey<AskPanelState> _askKey = GlobalKey<AskPanelState>();
 
   /// 播放状态上报复用同一个客户端；director 不可达时播放会失败关闭。
-  late final PlaybackReporter _playbackReporter =
-      HttpPlaybackReporter(baseUrl: kDirectorBase);
+  late final PlaybackReporter _playbackReporter = HttpPlaybackReporter(
+    baseUrl: kDirectorBase,
+  );
 
   /// CP5a：舞台可见性。首次进入默认静态；隐藏本地先生效。
   late final StageController _stage = StageController(
@@ -931,8 +982,9 @@ class _RoomPageState extends State<RoomPage> {
           .get(Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}'))
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
-        final updated =
-            SessionInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+        final updated = SessionInfo.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
         if (updated.ended) _snapshots.markEnded();
         if (mounted) setState(() => _session = updated);
       }
@@ -952,7 +1004,9 @@ class _RoomPageState extends State<RoomPage> {
     try {
       final response = await http
           .patch(
-            Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/controls'),
+            Uri.parse(
+              '$kGatewayBase/v1/watch-sessions/${_session.id}/controls',
+            ),
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
               ...changes,
@@ -963,7 +1017,8 @@ class _RoomPageState extends State<RoomPage> {
 
       if (response.statusCode == 200) {
         final updated = SessionInfo.fromJson(
-            jsonDecode(response.body) as Map<String, dynamic>);
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
         if (!mounted) return false;
         setState(() => _session = updated);
         kLowMotion.value = updated.lowMotion;
@@ -985,7 +1040,13 @@ class _RoomPageState extends State<RoomPage> {
 
   /// 防剧透档位：走既有控制端点，带版本校验；冲突时重读并提示已更新。
   Future<void> _setSpoilerMode(String mode) async {
-    await _patchControls({'spoiler_mode': mode});
+    final ok = await _patchControls({'spoiler_mode': mode});
+    if (ok) {
+      _announcer.say(
+        AnnouncementKind.controlApplied,
+        '防剧透档位已切换为${kSpoilerLabels[mode] ?? mode}',
+      );
+    }
   }
 
   /// 切换呈现模式：舞台本地先生效，两个写入任一失败即回滚到原模式。
@@ -1030,8 +1091,8 @@ class _RoomPageState extends State<RoomPage> {
   }
 
   /// 允许/关闭声音。关闭等价于仅文字，并立刻停止正在播放的音频。
-  Future<void> _setVoice(bool allow) async {
-    await _patchControls({'text_only': !allow});
+  Future<bool> _setVoice(bool allow) async {
+    return _patchControls({'text_only': !allow});
   }
 
   /// CP6c：开启声音是一个显式动作。先探测播放能力（用户意图触发，
@@ -1049,7 +1110,13 @@ class _RoomPageState extends State<RoomPage> {
       _recomputeLevel(userAction: true);
       if (probed == CapabilityState.notSupported) return;
     }
-    await _setVoice(allow);
+    final ok = await _setVoice(allow);
+    if (ok) {
+      _announcer.say(
+        AnnouncementKind.controlApplied,
+        allow ? '本场声音已开启' : '本场声音已关闭',
+      );
+    }
   }
 
   /// 切换共享显示。共享下服务端只返回公开字段；界面不承诺私人内容。
@@ -1063,21 +1130,20 @@ class _RoomPageState extends State<RoomPage> {
       final response = await http
           .patch(
             Uri.parse(
-                '$kGatewayBase/v1/watch-sessions/${_session.id}/environment'),
+              '$kGatewayBase/v1/watch-sessions/${_session.id}/environment',
+            ),
             headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode(
-                {'display_mode': shared ? 'shared' : 'personal'}),
+            body: jsonEncode({'display_mode': shared ? 'shared' : 'personal'}),
           )
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         final updated = SessionInfo.fromJson(
-            jsonDecode(response.body) as Map<String, dynamic>);
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
         if (!mounted) return;
         setState(() {
           _session = updated;
-          _status = shared
-              ? '已切到共享显示：私人资料不会在这台设备显示。'
-              : '已切回个人显示。';
+          _status = shared ? '已切到共享显示：私人资料不会在这台设备显示。' : '已切回个人显示。';
         });
         return;
       }
@@ -1099,13 +1165,15 @@ class _RoomPageState extends State<RoomPage> {
     try {
       final action = paused ? 'pause' : 'resume';
       final response = await http
-          .post(Uri.parse(
-              '$kGatewayBase/v1/watch-sessions/${_session.id}/$action'))
+          .post(
+            Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/$action'),
+          )
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
         final updated = SessionInfo.fromJson(
-            jsonDecode(response.body) as Map<String, dynamic>);
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
         if (!mounted) return;
         setState(() => _session = updated);
         return;
@@ -1140,15 +1208,16 @@ class _RoomPageState extends State<RoomPage> {
     });
     try {
       final response = await http
-          .post(Uri.parse(
-              '$kGatewayBase/v1/watch-sessions/${_session.id}/end'))
+          .post(Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/end'))
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         final updated = SessionInfo.fromJson(
-            jsonDecode(response.body) as Map<String, dynamic>);
+          jsonDecode(response.body) as Map<String, dynamic>,
+        );
         if (!mounted) return;
         // CP6b：本场结束后不再请求快照，状态停在"已结束 · 不再更新比赛信息"。
         _snapshots.markEnded();
+        _announcer.say(AnnouncementKind.sessionEnded, '本场已结束，不会继续主动回应。');
         setState(() => _session = updated);
         return;
       }
@@ -1165,7 +1234,9 @@ class _RoomPageState extends State<RoomPage> {
     if (_session.ended) return '本场已结束，语音入口已关闭。';
     if (_micState == CapabilityState.notSupported) {
       return capabilityCopy(
-          CapabilityKey.microphone, CapabilityState.notSupported);
+        CapabilityKey.microphone,
+        CapabilityState.notSupported,
+      );
     }
     if (!_level.allowsVoice) return '当前网络或资源状况不允许语音；文字仍可用。';
     return null;
@@ -1186,8 +1257,9 @@ class _RoomPageState extends State<RoomPage> {
   /// CP6b：同步状态与更正说明。状态由同步器独占（design D7），
   /// 这里只负责呈现——不自己拼文案，也不用颜色单独表达。
   Widget _syncStatusLine(ThemeData theme) {
-    final muted =
-        theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73));
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: const Color(0xFF626A73),
+    );
     final label = _syncState.describe(
       factUpdatedAt: _snapshot?.updatedAt,
       lastConfirmedAt: _snapshots.lastConfirmedAt,
@@ -1214,9 +1286,7 @@ class _RoomPageState extends State<RoomPage> {
         if (notice != null)
           Row(
             children: [
-              Expanded(
-                child: Text(notice, style: theme.textTheme.bodyMedium),
-              ),
+              Expanded(child: Text(notice, style: theme.textTheme.bodyMedium)),
               TextButton(
                 onPressed: _snapshots.dismissCorrection,
                 child: const Text('知道了'),
@@ -1255,7 +1325,8 @@ class _RoomPageState extends State<RoomPage> {
                         setSessionParam(null);
                         Navigator.of(context).pushAndRemoveUntil(
                           MaterialPageRoute(
-                              builder: (_) => const MatchListPage()),
+                            builder: (_) => const MatchListPage(),
+                          ),
                           (route) => false,
                         );
                       },
@@ -1280,147 +1351,206 @@ class _RoomPageState extends State<RoomPage> {
             child: Column(
               children: [
                 Expanded(
-                  child: RoomShell(
+                  // CP6d：Tab 顺序与读屏顺序共用 SemanticSection.order。
+                  child: FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: RoomShell(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(m.title, style: theme.textTheme.titleLarge),
-                        const SizedBox(height: 8),
-                        Text('比赛状态：${m.statusLabel}'),
-                        const SizedBox(height: 4),
-                        // CP6a：事实头与比分/状态同屏；比分未知时不给数字。
-                        FactHeader(
-                          homeTeam: m.home,
-                          awayTeam: m.away,
-                          scoreHome: _snapshot?.scoreHome,
-                          scoreAway: _snapshot?.scoreAway,
-                          completeness: _snapshot?.completeness ?? '',
-                          factStatus: _snapshot?.state ?? 'unknown',
-                          // 用快照自带的事实更新时间；没有才回落到赛程更新时间。
-                          updatedAt: _snapshot?.updatedAt ?? m.updatedAt,
+                        SemanticSection(
+                          section: RoomSection.matchFacts,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(m.title, style: theme.textTheme.titleLarge),
+                              const SizedBox(height: 8),
+                              Text('比赛状态：${m.statusLabel}'),
+                              const SizedBox(height: 4),
+                              // CP6a：事实头与比分/状态同屏；比分未知时不给数字。
+                              FactHeader(
+                                homeTeam: m.home,
+                                awayTeam: m.away,
+                                scoreHome: _snapshot?.scoreHome,
+                                scoreAway: _snapshot?.scoreAway,
+                                completeness: _snapshot?.completeness ?? '',
+                                factStatus: _snapshot?.state ?? 'unknown',
+                                // 用快照自带的事实更新时间；没有才回落到赛程更新时间。
+                                updatedAt: _snapshot?.updatedAt ?? m.updatedAt,
+                              ),
+                            ],
+                          ),
                         ),
-                        // CP6b：同步状态一行。五类状态各有自己的话，
-                        // 断网、跳号与"一切都好"不会被说成同一件事。
-                        _syncStatusLine(theme),
-                        const SizedBox(height: 4),
-                        Text('控制版本：v${_session.controlVersion}'),
-                        if (!_session.ended && _session.retainedUntil != null) ...[
-                          const SizedBox(height: 4),
-                          Text('本场保留到 ${_clock(_session.retainedUntil)}'),
-                          const SizedBox(height: 2),
-                          Text(
-                            '长时间无互动或到达期限会结束，不会重放旧内容。',
-                            style: theme.textTheme.bodySmall
-                                ?.copyWith(color: const Color(0xFF626A73)),
+                        SemanticSection(
+                          section: RoomSection.status,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // CP6b：同步状态一行。五类状态各有自己的话，
+                              // 断网、跳号与"一切都好"不会被说成同一件事。
+                              _syncStatusLine(theme),
+                              const SizedBox(height: 4),
+                              Text('控制版本：v${_session.controlVersion}'),
+                              if (!_session.ended &&
+                                  _session.retainedUntil != null) ...[
+                                const SizedBox(height: 4),
+                                Text('本场保留到 ${_clock(_session.retainedUntil)}'),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '长时间无互动或到达期限会结束，不会重放旧内容。',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: const Color(0xFF626A73),
+                                  ),
+                                ),
+                              ],
+                              if (widget.resumed) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  '已恢复本场；不会重放之前的内容。',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: const Color(0xFF16794B),
+                                  ),
+                                ),
+                              ],
+                              if (_session.paused) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  '已暂停本场；不会继续回应，恢复后也不会重放之前的内容。',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: const Color(0xFF8A5A00),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ],
-                        if (widget.resumed) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            '已恢复本场；不会重放之前的内容。',
-                            style: theme.textTheme.bodyMedium
-                                ?.copyWith(color: const Color(0xFF16794B)),
-                          ),
-                        ],
-                        if (_session.paused) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            '已暂停本场；不会继续回应，恢复后也不会重放之前的内容。',
-                            style: theme.textTheme.bodyMedium
-                                ?.copyWith(color: const Color(0xFF8A5A00)),
-                          ),
-                        ],
+                        ),
                         // CP6c：级别决定能不能出现，模式决定出现成什么样。
-                        StagePlaceholder(
-                          visibility: _level.showsStage
-                              ? _effectiveStage
-                              : (_session.ended
-                                  ? StageVisibility.closed
-                                  : StageVisibility.hidden),
-                          state: _stage.config.state,
-                          degradation: _stage.config.degradation,
-                          statusLine: _session.ended
-                              ? '本场已经结束。'
-                              : '这场我在，按你的节奏看。',
+                        // CP6d：舞台排在对话之后读，且不抢初始焦点。
+                        SemanticSection(
+                          section: RoomSection.stage,
+                          child: StagePlaceholder(
+                            visibility: _level.showsStage
+                                ? _effectiveStage
+                                : (_session.ended
+                                      ? StageVisibility.closed
+                                      : StageVisibility.hidden),
+                            state: _stage.config.state,
+                            degradation: _stage.config.degradation,
+                            statusLine: _session.ended
+                                ? '本场已经结束。'
+                                : '这场我在，按你的节奏看。',
+                          ),
                         ),
-                        if (!_session.ended && _session.displayMode == 'personal') ...[
+                        if (!_session.ended &&
+                            _session.displayMode == 'personal') ...[
                           const SizedBox(height: 8),
                           // CP6a：界面上唯一的模式入口。共享显示下不给入口。
-                          PresentationPicker(
-                            mode: _presentationMode,
-                            onChanged: (v) => unawaited(_setMode(v)),
-                            disabled: _busy,
+                          // CP6d：读屏与 Tab 都把它放在控制区（控制面之前）。
+                          SemanticSection(
+                            section: RoomSection.controls,
+                            offset: 0.05,
+                            label: '呈现方式',
+                            child: PresentationPicker(
+                              mode: _presentationMode,
+                              onChanged: (v) => unawaited(_setMode(v)),
+                              disabled: _busy,
+                            ),
                           ),
                           const Text(
                             '呈现方式只影响角色与动效；事实、文字与结束不受影响。',
-                            style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF626A73),
+                            ),
                           ),
                         ],
                         // 文字提问放在语音之前：文字始终可用，语音只是可选入口
                         const Divider(height: 32),
-                        AskPanel(
-                          key: _askKey,
-                          sessionId: _session.id,
-                          baseUrl: kCompanionBase,
-                          sessionEnded: _session.ended,
-                          // 共享显示或仅文字时，前端不发起任何播放。
-                          // D2 及以下停自动声音：迟到的音频也不出声。
-                          voiceAllowed: !_session.textOnly &&
-                              _session.displayMode == 'personal' &&
-                              _level.allowsAutoAudio,
-                          voiceStopReason: _session.displayMode == 'shared'
-                              ? 'shared_display'
-                              : 'voice_off',
-                          controlVersion: _session.controlVersion,
-                          playbackReporter: _playbackReporter,
-                          onEndSession: _endSession,
+                        SemanticSection(
+                          section: RoomSection.conversation,
+                          label: '文字提问',
+                          child: AskPanel(
+                            key: _askKey,
+                            sessionId: _session.id,
+                            baseUrl: kCompanionBase,
+                            sessionEnded: _session.ended,
+                            // 共享显示或仅文字时，前端不发起任何播放。
+                            // D2 及以下停自动声音：迟到的音频也不出声。
+                            voiceAllowed:
+                                !_session.textOnly &&
+                                _session.displayMode == 'personal' &&
+                                _level.allowsAutoAudio,
+                            voiceStopReason: _session.displayMode == 'shared'
+                                ? 'shared_display'
+                                : 'voice_off',
+                            controlVersion: _session.controlVersion,
+                            playbackReporter: _playbackReporter,
+                            onEndSession: _endSession,
+                          ),
                         ),
                         if (!_session.ended) ...[
                           const Divider(height: 32),
-                          VoicePanel(
-                            sessionId: _session.id,
-                            baseUrl: kVoiceBase,
-                            disabledReason: _voiceDisabledReason,
-                            probeMicrophone: () =>
-                                _probe.probe(CapabilityKey.microphone),
-                            onCapabilityChanged: _onMicCapability,
-                            onAdopted: (text, voiceTurnId) {
-                              _askKey.currentState?.prefillFromVoice(
-                                text: text,
-                                voiceTurnId: voiceTurnId,
-                              );
-                            },
+                          SemanticSection(
+                            section: RoomSection.conversation,
+                            offset: 0.3,
+                            label: '语音输入',
+                            child: VoicePanel(
+                              sessionId: _session.id,
+                              baseUrl: kVoiceBase,
+                              disabledReason: _voiceDisabledReason,
+                              probeMicrophone: () =>
+                                  _probe.probe(CapabilityKey.microphone),
+                              onCapabilityChanged: _onMicCapability,
+                              onAnnouncement: (kind, message) =>
+                                  _announcer.say(kind, message),
+                              onAdopted: (text, voiceTurnId) {
+                                _askKey.currentState?.prefillFromVoice(
+                                  text: text,
+                                  voiceTurnId: voiceTurnId,
+                                );
+                              },
+                            ),
                           ),
                         ],
                         const SizedBox(height: 8),
                         // CP6a：本场控制面。安静与低动态已由呈现模式派生，
                         // 不再作为独立开关出现（避免两套开关互相矛盾）。
                         // 结束入口保留在页面底部常驻按钮，这里不重复。
-                        ControlSurface(
-                          spoilerMode: _session.spoilerMode,
-                          muted: _session.textOnly,
-                          audioState: _audioState,
-                          voiceAvailable: _session.voiceAvailable &&
-                              _session.displayMode == 'personal',
-                          disabled: _session.ended ||
-                              _busy ||
-                              _session.displayMode != 'personal',
-                          onSpoilerChanged: (v) =>
-                              unawaited(_setSpoilerMode(v)),
-                          onMutedChanged: (muted) =>
-                              unawaited(_setSound(!muted)),
-                          onEnd: () => unawaited(_endSession()),
-                          showEnd: false,
+                        SemanticSection(
+                          section: RoomSection.controls,
+                          offset: 0.2,
+                          child: ControlSurface(
+                            spoilerMode: _session.spoilerMode,
+                            muted: _session.textOnly,
+                            audioState: _audioState,
+                            voiceAvailable:
+                                _session.voiceAvailable &&
+                                _session.displayMode == 'personal',
+                            disabled:
+                                _session.ended ||
+                                _busy ||
+                                _session.displayMode != 'personal',
+                            onSpoilerChanged: (v) =>
+                                unawaited(_setSpoilerMode(v)),
+                            onMutedChanged: (muted) =>
+                                unawaited(_setSound(!muted)),
+                            onEnd: () => unawaited(_endSession()),
+                            showEnd: false,
+                          ),
                         ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('共享显示'),
-                          subtitle: const Text(
-                              '投到大屏时只显示公开信息；偏好、提醒与共同记录不会返回'),
-                          value: _session.displayMode == 'shared',
-                          onChanged: _session.ended || _busy
-                              ? null
-                              : (v) => _setSharedDisplay(v),
+                        SemanticSection(
+                          section: RoomSection.controls,
+                          offset: 0.4,
+                          label: '共享显示',
+                          child: SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('共享显示'),
+                            subtitle: const Text('投到大屏时只显示公开信息；偏好、提醒与共同记录不会返回'),
+                            value: _session.displayMode == 'shared',
+                            onChanged: _session.ended || _busy
+                                ? null
+                                : (v) => _setSharedDisplay(v),
+                          ),
                         ),
                         // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
                         // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
@@ -1460,91 +1590,117 @@ class _RoomPageState extends State<RoomPage> {
                             ),
                           ),
                         const Divider(height: 32),
-                        TextButton(
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ProfilePage(
-                                sessionId: _session.id,
-                                baseUrl: kGatewayBase,
-                                banner: const EnvBanner(),
+                        SemanticSection(
+                          section: RoomSection.controls,
+                          offset: 0.6,
+                          child: TextButton(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ProfilePage(
+                                  sessionId: _session.id,
+                                  baseUrl: kGatewayBase,
+                                  banner: const EnvBanner(),
+                                ),
                               ),
                             ),
+                            child: const Text('资料与偏好'),
                           ),
-                          child: const Text('资料与偏好'),
                         ),
-                        const Divider(height: 32),
-                        if (_deleted) ...[
-                          Text('本场数据已删除', style: theme.textTheme.titleMedium),
-                          const SizedBox(height: 8),
-                          const Text('不会再被引用，也无法恢复。你可以返回列表重新选一场。'),
-                        ] else if (_session.ended) ...[
-                          Text(
-                            _session.expired ? '本场已到期结束' : '本场已结束',
-                            style: theme.textTheme.titleMedium,
+                        SemanticSection(
+                          section: RoomSection.input,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Divider(height: 32),
+                              if (_deleted) ...[
+                                Text(
+                                  '本场数据已删除',
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 8),
+                                const Text('不会再被引用，也无法恢复。你可以返回列表重新选一场。'),
+                              ] else if (_session.ended) ...[
+                                Text(
+                                  _session.expired ? '本场已到期结束' : '本场已结束',
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                const SizedBox(height: 8),
+                                const Text('不会继续主动回应，也不会保存这场的内容。'),
+                                const SizedBox(height: 16),
+                                OutlinedButton(
+                                  onPressed: _busy ? null : _deleteSession,
+                                  child: const Text('删除本场数据'),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  '删除会先说明影响范围，再执行。',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF626A73),
+                                  ),
+                                ),
+                              ] else ...[
+                                const Text('你可以随时结束本场；结束后不会继续主动回应。'),
+                              ],
+                            ],
                           ),
-                          const SizedBox(height: 8),
-                          const Text('不会继续主动回应，也不会保存这场的内容。'),
-                          const SizedBox(height: 16),
-                          OutlinedButton(
-                            onPressed: _busy ? null : _deleteSession,
-                            child: const Text('删除本场数据'),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            '删除会先说明影响范围，再执行。',
-                            style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
-                          ),
-                        ] else ...[
-                          const Text('你可以随时结束本场；结束后不会继续主动回应。'),
-                        ],
+                        ),
                       ],
                     ),
                   ),
+                  ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_status != null) ...[
-                        Text(_status!, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                      ],
-                      if (!_session.ended) ...[
-                        SizedBox(
-                          height: 48,
-                          child: OutlinedButton(
-                            onPressed: _busy || _deleted
+                SemanticSection(
+                  section: RoomSection.input,
+                  offset: 0.5,
+                  label: '本场操作',
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_status != null) ...[
+                          Text(_status!, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                        ],
+                        if (!_session.ended) ...[
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: OutlinedButton(
+                              onPressed: _busy || _deleted
+                                  ? null
+                                  : () => _setPaused(!_session.paused),
+                              child: Text(
+                                _session.paused ? '继续本场' : '暂时离开（暂停本场）',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: FilledButton(
+                            onPressed: _session.ended || _busy || _deleted
                                 ? null
-                                : () => _setPaused(!_session.paused),
-                            child: Text(
-                                _session.paused ? '继续本场' : '暂时离开（暂停本场）'),
+                                : _endSession,
+                            child: const Text('结束本场'),
                           ),
                         ),
                         const SizedBox(height: 8),
-                      ],
-                      SizedBox(
-                        height: 48,
-                        child: FilledButton(
-                          onPressed: _session.ended || _busy || _deleted
-                              ? null
-                              : _endSession,
-                          child: const Text('结束本场'),
+                        TextButton(
+                          onPressed: () {
+                            setSessionParam(null);
+                            Navigator.of(context).pushAndRemoveUntil(
+                              MaterialPageRoute(
+                                builder: (_) => const MatchListPage(),
+                              ),
+                              (route) => false,
+                            );
+                          },
+                          child: const Text('返回比赛列表'),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () {
-                          setSessionParam(null);
-                          Navigator.of(context).pushAndRemoveUntil(
-                            MaterialPageRoute(
-                                builder: (_) => const MatchListPage()),
-                            (route) => false,
-                          );
-                        },
-                        child: const Text('返回比赛列表'),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
