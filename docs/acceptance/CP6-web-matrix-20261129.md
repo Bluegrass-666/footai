@@ -1,17 +1,17 @@
 # Web 矩阵汇总（20261129）
 
-- 生成时间：2026-11-29 01:59:04
+- 生成时间：2026-11-29 02:07:40
 - 脚本：scripts/web-matrix.ps1 -Platform all
 - 脚本自身检查：通过 4 / 失败 0
 - 确定性测试用例数（按输出行计）：5
-- 四格结论：Windows · Chrome=通过；Windows · Edge=未验证；macOS · Chrome=未验证；macOS · Safari=未验证
+- 四格结论：Windows · Chrome=通过；Windows · Edge=通过；macOS · Chrome=未验证；macOS · Safari=未验证
 
 ## 四格
 
 | 格 | 结论 | 报告 |
 |---|---|---|
 | Windows · Chrome | 通过 | docs/acceptance/CP6-web-windows-chrome-20261129.md |
-| Windows · Edge | 未验证 | docs/acceptance/CP6-web-windows-edge-20261129.md |
+| Windows · Edge | 通过 | docs/acceptance/CP6-web-windows-edge-20261129.md |
 | macOS · Chrome | 未验证 | docs/acceptance/CP6-web-macos-chrome-20261129.md |
 | macOS · Safari | 未验证 | docs/acceptance/CP6-web-macos-safari-20261129.md |
 
@@ -21,7 +21,7 @@
 
 | 编号 | 场景 | 归属 | 结论 |
 |---|---|---|---|
-| V1 | Web 窄窗口进入 | w1 + 格 1 | 确定性通过 / 人工未验证 |
+| V1 | Web 窄窗口进入 | w1 + 格 1/2 | 确定性通过；Windows 两格人工通过（结论见各格报告） |
 | V2 | 横竖切换、分屏 | w1 布局重排 | 未验证（需人工） |
 | V3 | 严格保护收到呈现动作 | w4 | 确定性通过 |
 | V4 | 播放中静音 | w12/w14 | 确定性通过 |
