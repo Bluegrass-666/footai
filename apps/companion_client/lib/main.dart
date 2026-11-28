@@ -803,6 +803,9 @@ class _RoomPageState extends State<RoomPage> {
   /// CP6a：界面上唯一的模式词。由会话初始状态推断，之后由用户选择。
   late PresentationMode _presentationMode =
       inferPresentationMode(quiet: widget.session.quiet);
+
+  /// 用户是否已经手动选过模式；选过就不再被舞台加载结果覆盖。
+  bool _modeChosen = false;
   late SnapshotInfo? _snapshot = widget.initialSnapshot;
   String? _status;
   bool _busy = false;
@@ -916,8 +919,26 @@ class _RoomPageState extends State<RoomPage> {
     kLowMotion.value = widget.session.lowMotion;
     if (_snapshot == null) _loadSnapshot();
     // CP5a：舞台可见性首次读取；失败时保持默认 static。
-    unawaited(_stage.configureStage());
+    // CP6a：读完后按可见性校准模式，避免重进房间时界面与实际呈现不一致。
+    unawaited(_syncModeFromStage());
     _stage.addListener(_onStageChanged);
+  }
+
+  /// 读取舞台配置，并在用户没有手动选过模式时与之对齐。
+  ///
+  /// 场景：用户选过「文字优先」后舞台持久化为 hidden，重进房间时
+  /// `quiet` 仍是 true；只按会话推断会显示「安静陪看」，与实际不符。
+  Future<void> _syncModeFromStage() async {
+    final result = await _stage.configureStage();
+    if (!mounted || _modeChosen) return;
+    if (_session.ended || _session.displayMode != 'personal') return;
+    if (result != StageResult.applied && result != StageResult.ignoredStale) {
+      return;
+    }
+    final reconciled = presentationModeForVisibility(_stage.visibility);
+    if (reconciled != null && reconciled != _presentationMode) {
+      setState(() => _presentationMode = reconciled);
+    }
   }
 
   Future<void> _reloadSession() async {
@@ -988,6 +1009,7 @@ class _RoomPageState extends State<RoomPage> {
   /// `text_first` 写进去的低动态会在回滚时被当成"用户的设置"留下来。
   Future<void> _setMode(PresentationMode next) async {
     if (_busy || _session.ended) return;
+    _modeChosen = true;
     final previous = _presentationMode;
     final rollbackVisibility = _stage.visibility;
     final rollbackControls = {

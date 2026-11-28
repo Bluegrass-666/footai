@@ -96,3 +96,19 @@ PresentationDerivation derivePresentation(PresentationMode mode) {
 /// 不能由状态反推出来。
 PresentationMode inferPresentationMode({required bool quiet}) =>
     quiet ? PresentationMode.quiet : PresentationMode.compact;
+
+/// 从已加载的舞台可见性还原模式，用于重进房间时与持久化状态对齐。
+///
+/// `closed` 由会话边界派生，不对应任何用户模式，返回 null。
+PresentationMode? presentationModeForVisibility(StageVisibility visibility) {
+  switch (visibility) {
+    case StageVisibility.hidden:
+      return PresentationMode.textFirst;
+    case StageVisibility.compact:
+      return PresentationMode.compact;
+    case StageVisibility.static_:
+      return PresentationMode.quiet;
+    case StageVisibility.closed:
+      return null;
+  }
+}

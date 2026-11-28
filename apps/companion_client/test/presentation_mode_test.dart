@@ -54,4 +54,15 @@ void main() {
     expect(inferPresentationMode(quiet: true), PresentationMode.quiet);
     expect(inferPresentationMode(quiet: false), PresentationMode.compact);
   });
+
+  test('重进房间时按舞台可见性还原模式', () {
+    expect(presentationModeForVisibility(StageVisibility.hidden),
+        PresentationMode.textFirst);
+    expect(presentationModeForVisibility(StageVisibility.compact),
+        PresentationMode.compact);
+    expect(presentationModeForVisibility(StageVisibility.static_),
+        PresentationMode.quiet);
+    // closed 由会话边界派生，不对应任何用户模式。
+    expect(presentationModeForVisibility(StageVisibility.closed), isNull);
+  });
 }

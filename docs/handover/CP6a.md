@@ -73,6 +73,7 @@ w1–w5 覆盖：进房 3 秒内可读且控制可见（接口时延 + widget �
 1. **比分未确认仍显示 `0 : 0`。** facts 的投影在任何状态下都给非空比分（`ledger.go` 的 `Project`），页面又直接透传，导致 `waiting` 时也显示数字。`FactHeader` 现在接收 `completeness`，只在 confirmed / corrected / retracted 时给数字（与 `SnapshotInfo.display` 同一规则）。
 2. **已更正 / 已撤回被标成「已确认」。** facts 在 corrected/retracted 时 `state` 仍是 `confirmed`，语义在 `completeness`；事实头改为完整性优先。
 3. **共享显示下控制面仍可点，且档位会显示错。** `disabled` 现在包含 `displayMode != 'personal'`；`sharedSessionView` 补 `spoiler_mode`，投屏时看得到真实档位但改不了。
+4. **重进房间时模式与舞台不一致。** 用户选过「文字优先」后舞台持久化为 `hidden`，但 `quiet` 仍是 true，只按会话推断会显示「安静陪看」。舞台配置读完后现在按可见性校准一次；用户手动选过后不再覆盖。
 
 新增测试：确认中同传 0/0 不显示比分、已撤回显示「此前事件已撤回」、共享显示下三档禁用但仍可见、共享投影带 `spoiler_mode`。
 
