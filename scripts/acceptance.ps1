@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -472,6 +472,22 @@ if ($Stage -eq 'CP4d') {
             Path = 'scripts/redteam-scenario.ps1'; Args = @('-Case', 'all')
         })
     [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
+}
+
+if ($Stage -eq 'CP4-closeout') {
+    # 51 号收尾：指标可读 + 许可到期可设。两项都靠既有场景与静态检查证明。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '指标：relationship-metrics.ps1'
+            Path = 'scripts/relationship-metrics.ps1'
+        })
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：relationship-scenario.ps1 -Case all'
+            Path = 'scripts/relationship-scenario.ps1'; Args = @('-Case', 'all')
+        })
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：memory-lifecycle-scenario.ps1 -Case all'
+            Path = 'scripts/memory-lifecycle-scenario.ps1'; Args = @('-Case', 'all')
+        })
 }
 
 if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {
