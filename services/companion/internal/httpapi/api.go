@@ -51,6 +51,8 @@ type Config struct {
 	TTS Synthesizer
 	// RecallEnabled 为真时才向 gateway 拉取召回上下文；关闭时一次请求都不发。
 	RecallEnabled bool
+	// GuardrailEnabled 为假时视为护栏不可用：按 G4 处理，退到无记忆的最小路径。
+	GuardrailEnabled bool
 }
 
 // Synthesizer 是本包需要的合成能力。抽成接口便于离线测试。

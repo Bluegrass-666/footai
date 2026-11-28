@@ -116,6 +116,10 @@ func main() {
 	if cfg.Features["feature_stable_identity"] && relationshipEnabled {
 		registerRecallRoutes(mux, st, logger)
 	}
+	// CP4d：边界反馈；同一条开关，关闭时不注册。
+	if cfg.Features["feature_stable_identity"] && relationshipEnabled {
+		registerFeedbackRoutes(mux, st, logger)
+	}
 
 	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
 	srv := httpserver.New(cfg.Addr, chain)

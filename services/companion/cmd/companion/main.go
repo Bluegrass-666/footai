@@ -107,6 +107,8 @@ func main() {
 		TTS:      speaker,
 		// CP4b：召回与许可同属一条开关；关闭时 companion 一次也不请求召回。
 		RecallEnabled: cfg.Features["feature_stable_identity"] && cfg.Features["feature_relationship_memory"],
+		// CP4d：护栏默认可用；关掉时按 G4 退到无记忆最小路径，用于演练与排障。
+		GuardrailEnabled: strings.TrimSpace(os.Getenv("COMPANION_GUARDRAIL_MODE")) != "off",
 	}).Register(mux)
 
 	go staleLoop(logger, st)

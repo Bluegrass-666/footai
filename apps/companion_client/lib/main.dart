@@ -1142,6 +1142,7 @@ class _RoomPageState extends State<RoomPage> {
                               : 'voice_off',
                           controlVersion: _session.controlVersion,
                           playbackReporter: _playbackReporter,
+                          onEndSession: _endSession,
                         ),
                         if (!_session.ended) ...[
                           const Divider(height: 32),

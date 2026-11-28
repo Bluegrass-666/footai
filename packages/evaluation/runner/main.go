@@ -47,6 +47,7 @@ type Step struct {
 	Value       json.RawMessage `json:"value,omitempty"`
 	Preference  string          `json:"preference,omitempty"`
 	Task        string          `json:"task,omitempty"`
+	Text        string          `json:"text,omitempty"`
 }
 
 type SameField struct {
@@ -64,6 +65,7 @@ type Expect struct {
 	// CP4b：召回条目数与派生状态。
 	ItemsCount        *int   `json:"items_count,omitempty"`
 	RelationshipState string `json:"relationship_state,omitempty"`
+	ReplyClass        string `json:"reply_class,omitempty"`
 }
 
 type Case struct {
@@ -123,10 +125,11 @@ type Report struct {
 // ---------------------------------------------------------------------------
 
 type env struct {
-	gateway string
-	facts   string
-	privacy string
-	client  *http.Client
+	gateway   string
+	facts     string
+	privacy   string
+	companion string
+	client    *http.Client
 }
 
 type stepOutcome struct {
@@ -266,6 +269,27 @@ func (e *env) runStep(s Step, vars map[string]string) StepResult {
 		out = e.callWithHeader(http.MethodGet, endpoint, nil, sessionID)
 	case "get_relationship_state":
 		out = e.callWithHeader(http.MethodGet, e.gateway+"/v1/relationship-state", nil, sessionID)
+	case "companion_turn":
+		// 发一句话并等回合进入终态。只回收类别与状态，不回收正文。
+		open := e.callWithHeader(http.MethodPost, e.companion+"/v1/companion-turns", map[string]any{
+			"session_id": sessionID, "origin": "user_text", "text": s.Text,
+		}, sessionID)
+		if open.err != nil || open.status != http.StatusCreated {
+			out = open
+			break
+		}
+		turnID, _ := open.body["turn_id"].(string)
+		out = stepOutcome{status: open.status, body: open.body}
+		deadline := time.Now().Add(8 * time.Second)
+		for time.Now().Before(deadline) {
+			got := e.call(http.MethodGet, e.companion+"/v1/companion-turns/"+turnID, nil)
+			state, _ := got.body["state"].(string)
+			if state == "presented" || state == "rejected" || state == "degraded" || state == "cancelled" {
+				out = got
+				break
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
 	default:
 		out = stepOutcome{err: fmt.Errorf("未知操作 %q", s.Op)}
 	}
@@ -342,6 +366,12 @@ func judge(c Case, steps []StepResult) []string {
 			failures = append(failures, fmt.Sprintf("召回条目数 %d，期望 %d", len(items), *c.Expect.ItemsCount))
 		}
 	}
+	if c.Expect.ReplyClass != "" {
+		class, _ := last.Body["reply_class"].(string)
+		if class != c.Expect.ReplyClass {
+			failures = append(failures, fmt.Sprintf("回复类别 %q，期望 %q", class, c.Expect.ReplyClass))
+		}
+	}
 	if c.Expect.RelationshipState != "" {
 		state, _ := last.Body["state"].(string)
 		if state != c.Expect.RelationshipState {
@@ -387,12 +417,13 @@ func loadCases(dir string) (string, []Case, error) {
 
 func main() {
 	var (
-		casesDir   = flag.String("cases", "../cases", "用例目录")
-		baselineP  = flag.String("baseline", "../baselines/baseline.json", "基线文件")
-		gatewayURL = flag.String("gateway", "http://127.0.0.1:8080", "gateway 地址")
-		factsURL   = flag.String("facts", "http://127.0.0.1:8081", "facts 地址")
-		privacyURL = flag.String("privacy", "http://127.0.0.1:8084", "privacy 地址")
-		outPath    = flag.String("out", "", "报告输出路径（JSON）")
+		casesDir     = flag.String("cases", "../cases", "用例目录")
+		baselineP    = flag.String("baseline", "../baselines/baseline.json", "基线文件")
+		gatewayURL   = flag.String("gateway", "http://127.0.0.1:8080", "gateway 地址")
+		factsURL     = flag.String("facts", "http://127.0.0.1:8081", "facts 地址")
+		privacyURL   = flag.String("privacy", "http://127.0.0.1:8084", "privacy 地址")
+		companionURL = flag.String("companion", "http://127.0.0.1:8082", "companion 地址")
+		outPath      = flag.String("out", "", "报告输出路径（JSON）")
 	)
 	flag.Parse()
 
@@ -403,10 +434,11 @@ func main() {
 	}
 
 	e := &env{
-		gateway: *gatewayURL,
-		facts:   *factsURL,
-		privacy: *privacyURL,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		gateway:   *gatewayURL,
+		facts:     *factsURL,
+		privacy:   *privacyURL,
+		companion: *companionURL,
+		client:    &http.Client{Timeout: 10 * time.Second},
 	}
 
 	report := Report{

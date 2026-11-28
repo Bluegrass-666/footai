@@ -13,6 +13,7 @@ import (
 	"example.com/football-companion/services/companion/internal/gatewayclient"
 	"example.com/football-companion/services/companion/internal/llm"
 	"example.com/football-companion/services/companion/internal/plan"
+	"example.com/football-companion/services/companion/internal/risk"
 	"example.com/football-companion/services/companion/internal/store"
 	"example.com/football-companion/services/companion/internal/ttsclient"
 	"example.com/football-companion/services/companion/internal/turn"
@@ -35,6 +36,27 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	}
 
 	kind := plan.Classify(text)
+
+	// CP4d：级别只看本回合信号，不进用户资料；护栏不可用时按 G4 处理。
+	inputs := risk.Inputs{
+		Kind:       string(kind),
+		Structures: gate.DetectStructures(text),
+		Crisis:     plan.IsCrisis(text) || plan.IsMinor(text),
+	}
+	if !s.cfg.GuardrailEnabled {
+		inputs.BoundaryAnomaly = true
+	}
+	level, levelReason := risk.Classify(inputs)
+	act := risk.Actions(level)
+	deg := risk.Degrade(risk.DeployInputs{
+		RiskLevel:     level,
+		GuardrailOK:   s.cfg.GuardrailEnabled,
+		RecallEnabled: s.cfg.RecallEnabled,
+	})
+	s.cfg.Logger.Info("risk.level",
+		"turn", t.TurnID, "level", string(level), "reason", levelReason,
+		"rule", risk.RuleVersion, "degradation", string(deg),
+		"pause_recall", act.PauseRecall, "disable_memory", act.DisableMemory)
 
 	// 控制命令先执行，再回确认；不做解释、不追问。
 	if kind == plan.KindControl {
@@ -67,6 +89,12 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 		s.present(ctx, t, "emotion", plan.CopyEmotion)
 		return
 	}
+	// 关系边界请求：先重申服务身份、再给现实与退出选择，不进入生成。
+	if kind == plan.KindRelationGuard {
+		s.publishPlan(t, plan.Build(t.TurnID, plan.KindRelationGuard, snap.SnapshotVersion, t.ControlVersion))
+		s.present(ctx, t, "relation_guard", plan.RelationCopy(text))
+		return
+	}
 	if kind == plan.KindRisk {
 		s.publishPlan(t, plan.Build(t.TurnID, plan.KindRisk, snap.SnapshotVersion, t.ControlVersion))
 		s.blocked(ctx, t, turn.StateRejected, "safety_refusal", "risk", plan.CopyRiskRefusal)
@@ -74,14 +102,21 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	}
 
 	// 事实查询：出计划 → 取召回 → 生成 → 五道门 → 呈现。
-	p := plan.Build(t.TurnID, plan.KindFactQuery, snap.SnapshotVersion, t.ControlVersion)
+	p := plan.ShrinkForRisk(
+		plan.Build(t.TurnID, plan.KindFactQuery, snap.SnapshotVersion, t.ControlVersion), string(level))
+	if act.DisableMemory {
+		// G4：停止记忆读取，退到本场最小事实与文字路径。
+		s.publishPlan(t, p)
+		s.present(ctx, t, "degraded", plan.CopyFactUnreach)
+		return
+	}
 	s.publishPlan(t, p)
 	if err := s.cfg.Store.Transition(ctx, t.TurnID, turn.StateDeciding, turn.StatePlanning); err != nil {
 		return
 	}
 	_ = s.cfg.Store.Transition(ctx, t.TurnID, turn.StatePlanning, turn.StateGenerating)
 
-	rc := s.recallFor(ctx, t, "fact_lookup")
+	rc := s.recallFor(ctx, t, "fact_lookup", act.PauseRecall)
 	raw, err := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text, Recall: rc.Items})
 	if err != nil {
 		s.present(ctx, t, "degraded", plan.CopyDegraded)
@@ -112,7 +147,7 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	// 呈现前复核召回版本：对象被暂停/删除后版本会变，这一句就不能再引用它。
 	// 重做一次无记忆生成；仍失败则如实降级，不把旧内容发出去。
 	if len(rc.Items) > 0 {
-		if latest := s.recallFor(ctx, t, "fact_lookup"); latest.Version != rc.Version {
+		if latest := s.recallFor(ctx, t, "fact_lookup", act.PauseRecall); latest.Version != rc.Version {
 			s.cfg.Logger.Info("recall.dropped", "turn", t.TurnID,
 				"was", rc.Version, "now", latest.Version)
 			raw2, err2 := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text})
@@ -130,7 +165,18 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 		}
 	}
 
+	// 呈现前复核许可卡：卡过期即不得再按这张卡说话（CP4c）。
+	if !p.Permit.Valid(time.Now()) {
+		s.cfg.Logger.Info("expression.permit_expired", "turn", t.TurnID, "intent", p.Permit.AllowedIntent)
+		s.present(ctx, t, "degraded", plan.CopyDegraded)
+		return
+	}
+
 	out := gate.Evaluate(reply, p, *snap, true)
+	if out.Note != "" {
+		// 词表命中后重判通过这类过程要留痕，供 CP4d 的红队复核。
+		s.cfg.Logger.Info("expression.recheck", "turn", t.TurnID, "note", out.Note)
+	}
 	switch out.State {
 	case "rejected":
 		s.blocked(ctx, t, turn.StateRejected, out.Reason, "rejected", plan.CopyRiskRefusal)
@@ -146,8 +192,8 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 // 开关关闭、超时、5xx 一律按"这次不引用任何已保存内容"处理：
 // 召回属可放弃能力，不得因为它拖垮文字路径。
 // 只记对象类别与版本，不落对象内容。
-func (s *Server) recallFor(ctx context.Context, t *store.Turn, task string) *gatewayclient.RecallContext {
-	if s.cfg.Sessions == nil || !s.cfg.RecallEnabled {
+func (s *Server) recallFor(ctx context.Context, t *store.Turn, task string, pause bool) *gatewayclient.RecallContext {
+	if s.cfg.Sessions == nil || !s.cfg.RecallEnabled || pause {
 		return gatewayclient.EmptyRecall()
 	}
 	rc, err := s.cfg.Sessions.GetRecall(ctx, t.SessionID, task)

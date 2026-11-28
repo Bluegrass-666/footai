@@ -8,7 +8,7 @@
 
       1. packages/contracts/openapi/openapi.yaml
          · 声明 openapi: 3.x
-         · info.version = 1.10.0（CP4b 召回上下文增量）
+         · info.version = 1.12.0（CP4d 风险动作与修复增量）
          · 三个健康端点路径齐全：/healthz、/readyz、/version
          · 业务路径齐全：会话、观察、偏好、主体、删除
          · 私人资料头 X-Watch-Session 与幂等键 Idempotency-Key 已登记
@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.10\.0\s*$'
-    Add-Check -Name '契约版本 1.10.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.10.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.12\.0\s*$'
+    Add-Check -Name '契约版本 1.12.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.12.0'
 
     $hasSpoilerMode = $openapi -match 'spoiler_mode' -and $openapi -match 'enum:\s*\[strict,\s*balanced,\s*fast\]'
     Add-Check -Name '防剧透档位字段已登记' -Ok $hasSpoilerMode -Detail 'spoiler_mode: strict | balanced | fast'
@@ -126,7 +126,8 @@ if ($null -eq $openapi) {
         '/v1/consents:',
         '/v1/consents/reset:',
         '/v1/relationship-state:',
-        '/v1/recall-context:'
+        '/v1/recall-context:',
+        '/v1/feedback/boundary:'
     )
     $missingBusiness = @()
     foreach ($p in $businessPaths) {

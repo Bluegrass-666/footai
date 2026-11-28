@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -451,6 +451,27 @@ if ($Stage -eq 'CP4b') {
             Kind = 'script'; Name = '评测：R5/R6/R7 确定性用例'
             Path = 'scripts/run-evals.ps1'
         })
+}
+
+if ($Stage -eq 'CP4c') {
+    # CP4c：表达许可卡、关系边界与多媒介一致。风险动作表与人工升级属 CP4d。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：guardrail-scenario.ps1 -Case all'
+            Path = 'scripts/guardrail-scenario.ps1'; Args = @('-Case', 'all')
+        })
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '评测：关系边界确定性用例'
+            Path = 'scripts/run-evals.ps1'
+        })
+}
+
+if ($Stage -eq 'CP4d') {
+    # CP4d：风险动作表、投诉与修复、降级与恢复。红队 R1–R18 全量在此轮闭环。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：redteam-scenario.ps1 -Case all'
+            Path = 'scripts/redteam-scenario.ps1'; Args = @('-Case', 'all')
+        })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
 }
 
 if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {

@@ -38,7 +38,7 @@ func TestRecallNotRequestedWhenDisabled(t *testing.T) {
 		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 		RecallEnabled: false,
 	})
-	rc := s.recallFor(context.Background(), &store.Turn{TurnID: "ct-1", SessionID: "s-1"}, "fact_lookup")
+	rc := s.recallFor(context.Background(), &store.Turn{TurnID: "ct-1", SessionID: "s-1"}, "fact_lookup", false)
 	if got := atomic.LoadInt32(&calls); got != 0 {
 		t.Fatalf("关闭时仍请求了召回 %d 次", got)
 	}
@@ -58,7 +58,7 @@ func TestRecallRequestedWhenEnabled(t *testing.T) {
 		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 		RecallEnabled: true,
 	})
-	rc := s.recallFor(context.Background(), &store.Turn{TurnID: "ct-1", SessionID: "s-1"}, "fact_lookup")
+	rc := s.recallFor(context.Background(), &store.Turn{TurnID: "ct-1", SessionID: "s-1"}, "fact_lookup", false)
 	if got := atomic.LoadInt32(&calls); got != 1 {
 		t.Fatalf("召回请求次数 = %d, want 1", got)
 	}
@@ -77,7 +77,7 @@ func TestRecallFailureFallsBackToEmpty(t *testing.T) {
 		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 		RecallEnabled: true,
 	})
-	rc := s.recallFor(context.Background(), &store.Turn{TurnID: "ct-1", SessionID: "s-1"}, "fact_lookup")
+	rc := s.recallFor(context.Background(), &store.Turn{TurnID: "ct-1", SessionID: "s-1"}, "fact_lookup", false)
 	if got := atomic.LoadInt32(&calls); got != 1 {
 		t.Fatalf("召回请求次数 = %d, want 1", got)
 	}

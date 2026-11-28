@@ -54,10 +54,11 @@ Push-Location $repoRoot
 try {
     Write-Host '构建被测服务与 runner ...' -ForegroundColor Cyan
     $targets = @{
-        'facts'   = './services/facts/cmd/facts'
-        'gateway' = './services/gateway/cmd/gateway'
-        'privacy' = './services/privacy/cmd/privacy'
-        'evals'   = './packages/evaluation/runner'
+        'facts'     = './services/facts/cmd/facts'
+        'gateway'   = './services/gateway/cmd/gateway'
+        'privacy'   = './services/privacy/cmd/privacy'
+        'companion' = './services/companion/cmd/companion'
+        'evals'     = './packages/evaluation/runner'
     }
     foreach ($name in $targets.Keys) {
         & go build -o (Join-Path $binRoot ($name + '.exe')) $targets[$name]
@@ -73,11 +74,25 @@ try {
     $oldRelationship = $env:FEATURE_RELATIONSHIP_MEMORY
     $env:FEATURE_STABLE_IDENTITY = 'true'
     $env:FEATURE_RELATIONSHIP_MEMORY = 'true'
-    foreach ($svc in @('facts', 'gateway', 'privacy')) {
+    # companion 需要生成桩与两个依赖地址；必须在起进程之前设好。
+    $oldCompanion = @{
+        COMPANION_ADDR        = $env:COMPANION_ADDR
+        COMPANION_GATEWAY_URL = $env:COMPANION_GATEWAY_URL
+        COMPANION_FACTS_URL   = $env:COMPANION_FACTS_URL
+        COMPANION_LLM_MODE    = $env:COMPANION_LLM_MODE
+    }
+    $env:COMPANION_ADDR = '127.0.0.1:8082'
+    $env:COMPANION_GATEWAY_URL = 'http://127.0.0.1:8080'
+    $env:COMPANION_FACTS_URL = 'http://127.0.0.1:8081'
+    $env:COMPANION_LLM_MODE = 'stub'
+    foreach ($svc in @('facts', 'gateway', 'privacy', 'companion')) {
         $procs += Start-Process -FilePath (Join-Path $binRoot ($svc + '.exe')) -PassThru -WindowStyle Hidden
     }
     if ($null -eq $oldIdentity) { Remove-Item Env:FEATURE_STABLE_IDENTITY -ErrorAction SilentlyContinue } else { $env:FEATURE_STABLE_IDENTITY = $oldIdentity }
     if ($null -eq $oldRelationship) { Remove-Item Env:FEATURE_RELATIONSHIP_MEMORY -ErrorAction SilentlyContinue } else { $env:FEATURE_RELATIONSHIP_MEMORY = $oldRelationship }
+    foreach ($k in $oldCompanion.Keys) {
+        if ($null -eq $oldCompanion[$k]) { Remove-Item -Path ('Env:' + $k) -ErrorAction SilentlyContinue } else { Set-Item -Path ('Env:' + $k) -Value $oldCompanion[$k] }
+    }
     Start-Sleep -Seconds 3
 
     try {

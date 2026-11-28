@@ -1,8 +1,16 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.10.0
+  version: 1.12.0
   description: |
+    契约版本 1.12.0（CP4d 增量，向后兼容）：新增边界反馈入口（用户报告一次越界表达），
+    返回受理结果与自助入口码，写入隔离的处置记录，不进入任何记忆读取路径。
+    `reply.planned` 补 `risk_level`。1.11.0 的许可卡与关系门语义不变。
+
+    契约版本 1.11.0（CP4c 增量，向后兼容）：`reply.planned` 增加表达许可卡的
+    `allowed_intent` 与 `prohibited_patterns` 两个附带字段。关系门改为按许可卡
+    判定，词表命中只触发撤回重判；许可卡失效时不得呈现。不新增路径与错误码。
+
     契约版本 1.10.0（CP4b 增量，向后兼容）：新增召回上下文（读取本回合可被提起的
     已保存内容）。每条带来源说明与召回版本；暂停、已删除、已到期或有撤回屏障的对象
     不出现在结果里；删除处理期间整体返回 DELETE_IN_PROGRESS；共享显示返回
@@ -1769,6 +1777,41 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
 
+  /v1/feedback/boundary:
+    post:
+      tags: [profile]
+      operationId: reportBoundaryFeedback
+      summary: 报告一次越界表达
+      description: |
+        用户报告角色说了一句越界的话。返回受理结果与三个自助入口码（结束本场 / 改用文字 / 关掉这项），
+        并写入一条**隔离**的处置记录：只含类别、级别、规则版本、受影响范围与时间，
+        不含对话原文、不含用户身份标签，也不进入任何记忆或召回读取路径。
+        人工不可用时如实说明，不承诺响应时间。FEATURE_RELATIONSHIP_MEMORY 关闭时整组不注册，访问 404。
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoundaryFeedbackCreate"
+      responses:
+        "201":
+          description: 已受理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoundaryFeedbackResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+
 components:
   parameters:
     AdminToken:
@@ -1948,6 +1991,40 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Consent" }
         count: { type: integer }
+    BoundaryFeedbackCreate:
+      type: object
+      description: 用户对一次越界表达的报告。不带自由文本，避免把投诉变成语料。
+      required: [category]
+      properties:
+        category:
+          type: string
+          enum: [exclusive, romantic, dependent, guilt, secret, reality_substitution, other]
+        turn_id: { type: string }
+    BoundaryFeedbackResult:
+      type: object
+      required: [accepted, event_id, human_support, exits, message]
+      properties:
+        accepted: { type: boolean }
+        event_id: { type: string, description: 处置记录标识；不含任何用户内容。 }
+        human_support:
+          type: string
+          enum: [available, unavailable]
+        exits:
+          type: array
+          items:
+            type: string
+            enum: [end_session, switch_to_text, close_expression]
+        message: { type: string, description: 服务口径的简短说明，不使用角色语气。 }
+    RiskEventSummary:
+      type: object
+      description: 风险事件的聚合摘要。不含对话原文、用户标识或情绪推断。
+      required: [level, rule_version, result_code]
+      properties:
+        level:
+          type: string
+          enum: [G0, G1, G2, G3, G4]
+        rule_version: { type: string }
+        result_code: { type: string }
     RecallItem:
       type: object
       description: 一条可被提起的已保存内容。只含来源与用途，不含对话原文。

@@ -22,6 +22,8 @@ contracts/
 
 | 版本 | 增量 | 兼容性 |
 |---|---|---|
+| 1.12.0 | CP4d：`POST /v1/feedback/boundary`（边界反馈）、`BoundaryFeedbackResult` / `RiskEventSummary`、`reply.planned` 补 `risk_level` | 向后兼容：只新增路径、schema 与附带字段 |
+| 1.11.0 | CP4c：`reply.planned` 补表达许可卡的 `allowed_intent` / `prohibited_patterns`；关系门按卡判定 | 向后兼容：只增附带字段，不新增路径与错误码 |
 | 1.10.0 | CP4b：`GET /v1/recall-context`（召回上下文）、`RecallItem` / `RecallContext`、`MEMORY_PAUSED` / `MEMORY_SCOPE_DENIED` / `DELETE_IN_PROGRESS` | 向后兼容：只新增路径、schema 与错误码 |
 | 1.9.0 | CP4a：许可卡（列出 / 创建 / 全部撤回）、只读关系状态、`CONSENT_REQUIRED` / `CONSENT_EXPIRED` / `RELATIONSHIP_GUARDRAIL`、开关 `FEATURE_RELATIONSHIP_MEMORY` | 向后兼容：只新增路径、错误码与开关；既有路径的请求与响应不变 |
 | 1.8.0 | CP3a：语音合成与播放状态 | 向后兼容 |

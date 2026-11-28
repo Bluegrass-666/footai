@@ -30,6 +30,7 @@ class AskPanel extends StatefulWidget {
     this.voiceStopReason = 'voice_off',
     this.replyTimeout = const Duration(seconds: 12),
     this.recallBaseUrl,
+    this.onEndSession,
   });
 
   final String sessionId;
@@ -37,6 +38,9 @@ class AskPanel extends StatefulWidget {
 
   /// gateway 地址（许可与召回）；为空时用内置默认值。
   final String? recallBaseUrl;
+
+  /// 边界情境下的"结束本场"入口；为空时不显示该按钮。
+  final Future<void> Function()? onEndSession;
 
   /// 本场是否已结束。结束后整块面板禁用，不再发起任何请求。
   final bool sessionEnded;
@@ -93,6 +97,9 @@ class AskPanelState extends State<AskPanel> {
   /// 本次回答之后可以关掉的已保存内容；来源说明由服务端给出。
   List<RecallItem> _recallItems = const [];
   String _recallNote = '';
+
+  /// 边界情境（情绪、风险、被拦下）下要给出三个出口。
+  bool _needsExit = false;
   String? _turnId;
 
   /// 当前回合的播放上报状态。director 是单一事实源。
@@ -282,10 +289,16 @@ class AskPanelState extends State<AskPanel> {
       // 文字已经到了，不再计时；但允许声音时还要等 audio.ready，不能提前退订。
       _timeoutTimer?.cancel();
       _timeoutTimer = null;
+      final replyClass = (event.data['class'] as String?) ?? '';
       setState(() {
         _inFlight = false;
         _status = '';
         _answer = text;
+        // 情绪、风险、关系边界与被拦下的回合要给出可结束、可改文字、可关闭三个出口。
+        _needsExit = replyClass == 'emotion' ||
+            replyClass == 'risk' ||
+            replyClass == 'relation_guard' ||
+            replyClass == 'rejected';
       });
       unawaited(_refreshRecall());
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -528,6 +541,35 @@ class AskPanelState extends State<AskPanel> {
         if (_answer != null) ...[
           const SizedBox(height: 8),
           Text(_answer!, style: theme.textTheme.bodyLarge),
+        ],
+        if (_needsExit) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton(
+                onPressed: _disabled ? null : _stop,
+                child: const Text('改用文字继续'),
+              ),
+              if (_recallItems.isNotEmpty)
+                TextButton(
+                  onPressed: () => unawaited(_closeRecall(_recallItems.first)),
+                  child: Text('关掉「${_recallItems.first.label}」'),
+                ),
+              if (widget.onEndSession != null)
+                TextButton(
+                  onPressed: _disabled
+                      ? null
+                      : () => unawaited(widget.onEndSession!()),
+                  child: const Text('结束本场'),
+                ),
+            ],
+          ),
+          const Text(
+            '这三个入口随时可用，不需要说明理由。',
+            style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
+          ),
         ],
         if (_recallItems.isNotEmpty) ...[
           const SizedBox(height: 8),
