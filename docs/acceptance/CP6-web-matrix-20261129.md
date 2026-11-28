@@ -1,19 +1,21 @@
 # Web 矩阵汇总（20261129）
 
-- 生成时间：2026-11-29 01:24:23
+- 生成时间：2026-11-29 01:59:04
 - 脚本：scripts/web-matrix.ps1 -Platform all
 - 脚本自身检查：通过 4 / 失败 0
 - 确定性测试用例数（按输出行计）：5
-- **四格结论：四格均为"未验证"** —— 本机没有在真实浏览器里操作过页面
+- 四格结论：Windows · Chrome=通过；Windows · Edge=未验证；macOS · Chrome=未验证；macOS · Safari=未验证
 
 ## 四格
 
 | 格 | 结论 | 报告 |
 |---|---|---|
-| Windows · Chrome | 未验证 | docs/acceptance/CP6-web-windows-chrome-20261129.md |
+| Windows · Chrome | 通过 | docs/acceptance/CP6-web-windows-chrome-20261129.md |
 | Windows · Edge | 未验证 | docs/acceptance/CP6-web-windows-edge-20261129.md |
 | macOS · Chrome | 未验证 | docs/acceptance/CP6-web-macos-chrome-20261129.md |
 | macOS · Safari | 未验证 | docs/acceptance/CP6-web-macos-safari-20261129.md |
+
+> 结论从各格报告读取；已有报告不会被本脚本覆盖，人工回填的结论与证据保留原样。
 
 ## V1–V15 归属
 

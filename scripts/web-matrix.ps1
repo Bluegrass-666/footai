@@ -15,6 +15,8 @@
     all（默认）= 四格都出一份；或 windows-chrome / windows-edge / macos-chrome / macos-safari
 .PARAMETER NoServe
     只做构建与确定性测试，不起静态服务（用于 CI 或无网环境）
+.PARAMETER Hold
+    起服务后停在原地等 Ctrl+C（人工执行矩阵时用）。默认跑完即退出。
 
 .NOTES
     退出码：0 = 脚本自身的检查通过（四格仍为未验证）；1 = 脚本检查失败；2 = 前置条件不满足。
@@ -24,7 +26,10 @@ param(
     [ValidateSet('all', 'windows-chrome', 'windows-edge', 'macos-chrome', 'macos-safari')]
     [string]$Platform = 'all',
     [switch]$NoServe,
-    [int]$Port = 18300,
+    [switch]$Hold,
+    # 默认 5173：CORS_ALLOWED_ORIGINS 里已登记 http://127.0.0.1:5173，
+    # 换别的端口浏览器会拦掉所有接口请求（页面能开、数据全是空）。
+    [int]$Port = 5173,
     [string]$ReportPath
 )
 
@@ -135,6 +140,19 @@ New-Item -ItemType Directory -Force -Path $acceptDir | Out-Null
 $cellRows = New-Object System.Collections.ArrayList
 foreach ($c in $cells) {
     $file = Join-Path $acceptDir ('CP6-web-{0}-{1}.md' -f $c.key, $today)
+    # 已有报告一律不覆盖：里面可能是执行人回填的结论与证据。
+    if (Test-Path -LiteralPath $file -PathType Leaf) {
+        $existing = Get-Content -LiteralPath $file -Raw
+        $conclusion = '未验证'
+        if ($existing -match '\*\*结论：(通过|未通过|未验证)\*\*') { $conclusion = $Matches[1] }
+        Write-Host ('[SKIP] 已有报告，保留不覆盖：{0}（结论：{1}）' -f (Split-Path -Leaf $file), $conclusion) -ForegroundColor DarkGray
+        [void]$cellRows.Add([pscustomobject]@{
+                Title = $c.title
+                File = ('docs/acceptance/' + (Split-Path -Leaf $file))
+                Conclusion = $conclusion
+            })
+        continue
+    }
     $reason = if ($c.key -like 'macos-*') { '需负责人在自己 Mac 上执行（本机无法启动 macOS 浏览器）' }
     else { '待执行：按 CP6-web-manual-check.md 逐项走并回填' }
     $body = @"
@@ -206,13 +224,15 @@ $body = @"
 - 脚本：scripts/web-matrix.ps1 -Platform $Platform
 - 脚本自身检查：通过 $($script:checks.Count - $failed.Count) / 失败 $($failed.Count)
 - 确定性测试用例数（按输出行计）：$passCount
-- **四格结论：四格均为"未验证"** —— 本机没有在真实浏览器里操作过页面
+- 四格结论：$(($cellRows | ForEach-Object { $_.Title + '=' + $_.Conclusion }) -join '；')
 
 ## 四格
 
 | 格 | 结论 | 报告 |
 |---|---|---|
 $rows
+
+> 结论从各格报告读取；已有报告不会被本脚本覆盖，人工回填的结论与证据保留原样。
 
 ## V1–V15 归属
 
@@ -231,8 +251,13 @@ Write-Host ('[INFO] 汇总报告：{0}' -f (Split-Path -Leaf $summary)) -Foregro
 
 if ($null -ne $server) {
     Write-Host ''
-    Write-Host ('本地地址：http://127.0.0.1:{0}/  （手工执行期间保持本脚本运行，Ctrl+C 结束）' -f $Port) -ForegroundColor Cyan
-    if (-not $Platform -eq 'all') { }
+    Write-Host ('本地地址：http://127.0.0.1:{0}/' -f $Port) -ForegroundColor Cyan
+    if ($Hold) {
+        Write-Host '服务已就绪，按 Ctrl+C 结束。执行完请回填 docs/acceptance/CP6-web-<platform>-<date>.md。' -ForegroundColor Cyan
+        try { while ($true) { Start-Sleep -Seconds 1 } } finally { $server | Stop-Job -ErrorAction SilentlyContinue }
+    } else {
+        Write-Host '（未加 -Hold：本次不保持服务；人工执行请加 -Hold 或改用 flutter run -d chrome）' -ForegroundColor DarkGray
+    }
 } elseif ($buildCode -eq 0 -and -not $NoServe) {
     Write-Host '[WARN] 静态服务未启动成功，可改用 flutter run -d chrome' -ForegroundColor Yellow
 }
@@ -252,6 +277,8 @@ if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
 }
 
 Write-Host ''
-Write-Host ('脚本检查：通过 {0} / 失败 {1}；四格结论：未验证（需人工执行）' -f ($script:checks.Count - $failed.Count), $failed.Count) -ForegroundColor Cyan
+$cellLine = ($cellRows | ForEach-Object { $_.Title + '=' + $_.Conclusion }) -join '；'
+Write-Host ('脚本检查：通过 {0} / 失败 {1}' -f ($script:checks.Count - $failed.Count), $failed.Count) -ForegroundColor Cyan
+Write-Host ('四格结论：{0}' -f $cellLine) -ForegroundColor Cyan
 if ($failed.Count -gt 0) { exit 1 }
 exit 0
