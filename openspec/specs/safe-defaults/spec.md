@@ -25,6 +25,16 @@
 - **WHEN** `.env.example` 缺少某一必需开关
 - **THEN** 红线扫描输出 `FEATURE_MISSING` 阻断项并返回非零
 
+#### Scenario: 九项齐全且关闭
+
+- **WHEN** `.env.example` 登记九项 `FEATURE_*`（含新增的 `FEATURE_RELATIONSHIP_MEMORY`）且全部为 `false`
+- **THEN** 红线扫描通过，报告列出九项
+
+#### Scenario: 新增开关未登记
+
+- **WHEN** 代码读取了 `FEATURE_RELATIONSHIP_MEMORY` 但 `.env.example` 未登记该项
+- **THEN** 红线扫描输出 `FEATURE_MISSING` 阻断项并返回非零
+
 ### Requirement: 红线扫描 MUST 阻断敏感与外部配置
 
 红线扫描 MUST 阻断真实密钥前缀、指向非本机且非保留域名的服务地址，以及被 git 跟踪的 `.env.local`；扫描 MUST NOT 打印密钥值。
