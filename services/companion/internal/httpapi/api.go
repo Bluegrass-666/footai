@@ -73,8 +73,9 @@ type Server struct {
 	cfg      Config
 	broker   *broker
 	mu       sync.Mutex
-	fails    map[string]int  // session_id -> 连续合成失败次数
-	degraded map[string]bool // session_id -> 已转无声
+	fails    map[string]int       // session_id -> 连续合成失败次数
+	cooldown map[string]time.Time // session_id -> 冷却截止时间
+	now      func() time.Time
 }
 
 // New 创建并注册路由。
@@ -83,7 +84,8 @@ func New(cfg Config) *Server {
 		cfg:      cfg,
 		broker:   newBroker(),
 		fails:    map[string]int{},
-		degraded: map[string]bool{},
+		cooldown: map[string]time.Time{},
+		now:      time.Now,
 	}
 }
 

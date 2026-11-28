@@ -77,7 +77,9 @@ for _text in ("热身一句，不算成绩。", "第二句热身，把算子选�
     for _ in cv.inference_zero_shot(_text, "", "", zero_shot_spk_id=SPK_ID):
         pass
 
-pool = ThreadPoolExecutor(max_workers=CONCURRENCY)
+# 单工作位：忙时直接拒绝，不排队。排队会让超时任务堆在显存里互相拖死。
+busy = threading.Lock()
+pool = ThreadPoolExecutor(max_workers=1)
 app = FastAPI(title="companion tts engine")
 
 
@@ -116,11 +118,21 @@ def synthesize(req: SynthRequest) -> Response:
     text = req.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="empty_text")
-    future = pool.submit(_infer, text)
+    # 忙的时候最多等 500ms：不排队雪崩，也不一撞就失败。
+    if not busy.acquire(timeout=0.5):
+        raise HTTPException(status_code=503, detail="engine_busy")
+
+    def run() -> tuple[bytes, int]:
+        try:
+            return _infer(text)
+        finally:
+            busy.release()
+
+    future = pool.submit(run)
     try:
         wav, duration_ms = future.result(timeout=TIMEOUT_S)
     except FutureTimeout:
-        sys.stderr.write("合成超时，放弃本次请求（引擎内仍在计算）\n")
+        sys.stderr.write("合成超时，放弃本次请求（工作位仍占用，新请求会被拒绝）\n")
         raise HTTPException(status_code=504, detail="engine_timeout")
     except Exception as exc:  # noqa: BLE001
         sys.stderr.write("合成失败: %s\n" % exc)

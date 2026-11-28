@@ -6,7 +6,7 @@ import "strings"
 const segmentBreakers = "，。！？；"
 
 // maxSegments 是一句话最多拆成的段数。超出部分并入最后一段，避免把话切碎。
-const maxSegments = 2
+const maxSegments = 3
 
 // SplitSegments 把定稿文本按标点拆成最多两段。
 // 无标点时整句为一段；空文本返回空切片。
@@ -33,8 +33,8 @@ func SplitSegments(text string) []string {
 		return []string{text}
 	}
 	if len(parts) > maxSegments {
-		merged := strings.Join(parts[1:], "")
-		parts = []string{parts[0], merged}
+		merged := strings.Join(parts[maxSegments-1:], "")
+		parts = append(parts[:maxSegments-1], merged)
 	}
 	return parts
 }

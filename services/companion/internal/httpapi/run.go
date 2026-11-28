@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"strings"
+	"time"
 
 	"example.com/football-companion/services/companion/internal/factsclient"
 	"example.com/football-companion/services/companion/internal/gate"
@@ -209,11 +210,15 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 		return
 	}
 	s.mu.Lock()
-	degraded := s.degraded[t.SessionID]
-	s.mu.Unlock()
-	if degraded {
+	until, cooling := s.cooldown[t.SessionID]
+	if cooling && s.now().Before(until) {
+		s.mu.Unlock()
 		return
 	}
+	if cooling {
+		delete(s.cooldown, t.SessionID)
+	}
+	s.mu.Unlock()
 
 	cur, err := s.cfg.Store.Get(ctx, t.TurnID)
 	if err != nil || cur.State != string(turn.StatePresented) {
@@ -286,21 +291,26 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 	}
 }
 
-// noteSpeechFailure 计数连续失败；第三次起本场转无声，不再请求合成。
+// speechCooldown 是连续失败后暂停合成的时间；到点自动恢复，不整场降级。
+const speechCooldown = 30 * time.Second
+
+// noteSpeechFailure 计数连续失败；达到阈值进入冷却，冷却结束后自动重试。
 func (s *Server) noteSpeechFailure(t *store.Turn, err error) {
 	s.mu.Lock()
 	s.fails[t.SessionID]++
 	n := s.fails[t.SessionID]
-	first := n >= maxSpeechFailures && !s.degraded[t.SessionID]
-	if first {
-		s.degraded[t.SessionID] = true
+	enter := n >= maxSpeechFailures
+	if enter {
+		s.cooldown[t.SessionID] = s.now().Add(speechCooldown)
+		s.fails[t.SessionID] = 0
 	}
 	s.mu.Unlock()
 
-	if first {
-		s.cfg.Logger.Warn("合成连续失败，本场转无声", "session", t.SessionID, "fails", n, "err", err.Error())
+	if enter {
+		s.cfg.Logger.Warn("合成连续失败，本场暂停声音", "session", t.SessionID, "fails", n,
+			"cooldown_s", int(speechCooldown.Seconds()), "err", err.Error())
 		s.broker.publish(t.TurnID, EventSessionDegraded, map[string]any{
-			"turn_id": t.TurnID, "capability": "text_only", "reason": "speech_failed",
+			"turn_id": t.TurnID, "capability": "text_only", "reason": "speech_cooldown",
 		})
 	}
 }

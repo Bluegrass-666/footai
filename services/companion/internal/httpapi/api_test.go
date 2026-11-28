@@ -5,17 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"strconv"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"example.com/football-companion/services/companion/internal/gatewayclient"
-	"example.com/football-companion/services/companion/internal/ttsclient"
 	"example.com/football-companion/services/companion/internal/store"
+	"example.com/football-companion/services/companion/internal/ttsclient"
 	"example.com/football-companion/services/companion/internal/turn"
 )
 
@@ -415,14 +415,13 @@ func TestTextOnlyTurnSkipsSynthesis(t *testing.T) {
 	}
 }
 
-func TestSynthesisFailuresDegradeSession(t *testing.T) {
+func TestSynthesisFailuresEnterCooldownAndRecover(t *testing.T) {
 	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
 	tts := &fakeTTS{err: errors.New("boom")}
 	s.cfg.TTS = tts
 
 	fs := s.cfg.Store.(*fakeStore)
-	for i := 0; i < maxSpeechFailures+1; i++ {
-		id := "ct-f" + strconv.Itoa(i)
+	present := func(id string) {
 		row := &store.Turn{
 			TurnID: id, SessionID: "s-1", State: string(turn.StateReceived),
 			PresentationPolicy: "voice_optional", ControlVersion: 7, OpenedAt: time.Now(),
@@ -430,11 +429,24 @@ func TestSynthesisFailuresDegradeSession(t *testing.T) {
 		fs.turns[id] = row
 		s.present(context.Background(), row, "fact_answer", "这场一比零")
 	}
-	if tts.calls != maxSpeechFailures {
-		t.Fatalf("转无声后不应继续请求，期望 %d 次，得到 %d", maxSpeechFailures, tts.calls)
+
+	for i := 0; i < maxSpeechFailures; i++ {
+		present("ct-c" + strconv.Itoa(i))
 	}
-	if !s.degraded["s-1"] {
-		t.Fatal("连续失败后本场应转无声")
+	if _, ok := s.cooldown["s-1"]; !ok {
+		t.Fatal("连续失败后应进入冷却")
+	}
+
+	before := tts.calls
+	present("ct-cooling")
+	if tts.calls != before {
+		t.Fatalf("冷却期间不应请求合成，得到 %d -> %d", before, tts.calls)
+	}
+
+	s.now = func() time.Time { return time.Now().Add(speechCooldown + time.Second) }
+	present("ct-recover")
+	if tts.calls != before+1 {
+		t.Fatalf("冷却结束后应恢复尝试，得到 %d -> %d", before, tts.calls)
 	}
 }
 
