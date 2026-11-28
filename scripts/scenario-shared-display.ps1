@@ -127,6 +127,15 @@ try {
     Check '共享投影不含时间线字段' (($r.Raw -notmatch 'started_at') -and ($r.Raw -notmatch 'ended_at'))
     Check '共享投影仍含控制与期限' (($r.Raw -match 'control_version') -and ($r.Raw -match 'retained_until'))
 
+    # 写入型响应也不能把主体信息带回共享设备。
+    $w = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/controls" @{ quiet = $true } $hdr
+    Check '共享下改控制的响应同样走白名单' (
+        $w.Status -eq 200 -and
+        ($w.Raw -notmatch 'subject_kind') -and
+        ($w.Raw -notmatch 'last_seen_at') -and
+        ($w.Raw -match 'spoiler_mode')
+    )
+
     $r = Invoke-Api 'GET' '/v1/preferences' $null $hdr
     Check '共享下偏好被拒' ($r.Status -eq 403 -and $r.Json.code -eq 'unauthorized_scope')
     $r = Invoke-Api 'GET' '/v1/subjects/me' $null $hdr

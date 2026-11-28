@@ -94,6 +94,7 @@ class _FakeSink implements AudioSink {
   void Function()? lastEnded;
   void Function()? lastPlaying;
   void Function()? lastHidden;
+  void Function()? lastError;
 
   @override
   Future<void> play(
@@ -101,11 +102,20 @@ class _FakeSink implements AudioSink {
     void Function()? onEnded,
     void Function()? onPlaying,
     void Function()? onHidden,
+    void Function()? onError,
   }) async {
     played.add(url);
     lastEnded = onEnded;
     lastPlaying = onPlaying;
     lastHidden = onHidden;
+    lastError = onError;
+  }
+
+  /// 模拟当前这段播放失败（段失效或被浏览器拦截）。
+  void failCurrent() {
+    final f = lastError;
+    lastError = null;
+    f?.call();
   }
 
   /// 模拟当前这段真正开始出声。
@@ -304,6 +314,46 @@ void _audioTests() {
     await tester.tap(find.text('停止'));
     await tester.pump();
     expect(sink.stops, greaterThan(before), reason: '停止应先本地静音');
+  });
+
+  testWidgets('播放失败时结束本轮声音，文字与输入恢复', (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true, player: AudioPlayer(sink: sink))));
+
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'state': 'presented',
+      'class': 'fact_answer',
+      'text': '目前一比零。',
+    });
+    await tester.pump();
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'speech_id': 'sp-1',
+      'segment_index': 0,
+      'segment_count': 2,
+    });
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('正在说话'), findsOneWidget);
+
+    // 下一段请求失败（例如 410）或浏览器拒绝播放。
+    sink.failCurrent();
+    await tester.pump();
+
+    expect(find.text('正在说话'), findsNothing, reason: '失败后不能停在播放中');
+    expect(find.textContaining('这段声音没能播放'), findsOneWidget);
+    expect(find.text('发送'), findsOneWidget, reason: '输入入口恢复');
+    expect(sink.played, hasLength(1), reason: '失败后不再尝试本轮剩余音频');
   });
 
   testWidgets('仅文字会话忽略 audio.ready', (tester) async {

@@ -8,6 +8,7 @@ package main
 import (
 	"log/slog"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -68,12 +69,12 @@ func handleRecallContext(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 
 		// 会话已结束：不再产生任何召回驱动的表达。
 		if v.SessionState != "active" && v.SessionState != "paused" {
-			writeRecall(w, nil, "0.0")
+			writeRecall(w, nil, store.RecallVersion(nil, 0, ""))
 			return
 		}
 		// 访客没有持久资料：空结果，不引导建立身份。
 		if v.SubjectKind != "verified" {
-			writeRecall(w, nil, "0.0")
+			writeRecall(w, nil, store.RecallVersion(nil, 0, ""))
 			return
 		}
 
@@ -128,12 +129,25 @@ func handleRecallContext(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 				Version:    o.Version,
 			})
 		}
-		writeRecall(w, recall.Build(in, task, time.Now()), store.RecallVersion(objects, barriers))
+		writeRecall(w, recall.Build(in, task, time.Now()),
+			store.RecallVersion(objects, barriers, consentSignature(granted)))
 	}
 }
 
-// consented 判断某个对象类别是否仍有生效许可。
-//
+// consentSignature 把生效中的许可类别压成稳定字符串（排序后拼接），
+// 让召回版本能反映"对象没动但资格变了"。
+func consentSignature(granted map[string]bool) string {
+	kinds := make([]string, 0, len(granted))
+	for k, ok := range granted {
+		if ok {
+			kinds = append(kinds, k)
+		}
+	}
+	sort.Strings(kinds)
+	return strings.Join(kinds, ",")
+}
+
+// consented 判断某个对象类别是否仍有生效许可。//
 // 共同记录没有对应的许可卡类型（CP4a 只建了表达与观赛两类），
 // 它的可见性由"本人主体 + 私有可见性"承担，这里按已许可处理。
 func consented(kind string, granted map[string]bool) bool {

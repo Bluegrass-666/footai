@@ -18,10 +18,14 @@ class AudioPlayer {
     void Function()? onEnded,
     void Function()? onPlaying,
     void Function()? onHidden,
+    void Function()? onError,
   }) async {
     _sink.stop();
     await _sink.play(url,
-        onEnded: onEnded, onPlaying: onPlaying, onHidden: onHidden);
+        onEnded: onEnded,
+        onPlaying: onPlaying,
+        onHidden: onHidden,
+        onError: onError);
   }
 
   /// 立刻静音。幂等，可重复调用。

@@ -5,11 +5,13 @@
 abstract class AudioSink {
   /// 开始播放。`onPlaying` 在真正出声时回调；`onHidden` 只在页面不可见
   /// 导致播放器自行停止时回调，显式 stop() 不触发。
+  /// `onError` 在获取音频失败或浏览器拒绝播放时回调；调用方据此结束本轮。
   Future<void> play(
     String url, {
     void Function()? onEnded,
     void Function()? onPlaying,
     void Function()? onHidden,
+    void Function()? onError,
   });
 
   void stop();
@@ -23,6 +25,7 @@ class NoopSink implements AudioSink {
     void Function()? onEnded,
     void Function()? onPlaying,
     void Function()? onHidden,
+    void Function()? onError,
   }) async {}
 
   @override

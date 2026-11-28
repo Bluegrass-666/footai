@@ -328,6 +328,64 @@ func TestEventsReplaysRetainedReplyForPresentedTurn(t *testing.T) {
 	}
 }
 
+// 语音回合：合成可能先于订阅发生。迟到订阅必须既拿到正文，又拿到音频事件。
+func TestEventsReplaysReplyBeforeAudio(t *testing.T) {
+	fs := newFakeStore()
+	fs.turns["ct-voice"] = &store.Turn{
+		TurnID: "ct-voice", SessionID: "s-1", State: string(turn.StatePresented),
+		PresentationPolicy: "voice_optional", OpenedAt: time.Now(),
+	}
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	s.broker.publish("ct-voice", EventReplyReady, map[string]any{
+		"turn_id": "ct-voice", "state": "presented", "class": "fact_query", "text": "比分 1 比 0。",
+	})
+	s.broker.publish("ct-voice", EventAudioReady, map[string]any{
+		"turn_id": "ct-voice", "segment_index": 0, "segment_count": 1,
+	})
+
+	rec := do(s, "GET", "/v1/companion-turns/ct-voice/events", "", nil)
+	body := rec.Body.String()
+	replyAt := strings.Index(body, "event: "+EventReplyReady)
+	audioAt := strings.Index(body, "event: "+EventAudioReady)
+	if replyAt < 0 || audioAt < 0 {
+		t.Fatalf("应同时补发 reply.ready 与 audio.ready，得到: %s", body)
+	}
+	if replyAt > audioAt {
+		t.Fatalf("必须按发布顺序补发，正文在音频之前；得到: %s", body)
+	}
+	if !strings.Contains(body, "比分 1 比 0。") {
+		t.Fatalf("补发事件应带正文: %s", body)
+	}
+}
+
+func TestBrokerRetainsEventsInOrder(t *testing.T) {
+	b := newBroker()
+	b.publish("ct-1", EventReplyPlanned, map[string]any{"turn_id": "ct-1"})
+	b.publish("ct-1", EventReplyReady, map[string]any{"turn_id": "ct-1", "text": "在。"})
+	b.publish("ct-1", EventAudioReady, map[string]any{"turn_id": "ct-1", "segment_index": 0, "segment_count": 1})
+
+	events := b.retainedEvents("ct-1")
+	if len(events) != 3 {
+		t.Fatalf("应按发布顺序保留全部事件，得到 %d 条", len(events))
+	}
+	if events[0].seq >= events[1].seq || events[1].seq >= events[2].seq {
+		t.Fatalf("序号应递增，得到 %+v", events)
+	}
+	if events[1].name != EventReplyReady {
+		t.Fatalf("第二条应是 reply.ready，得到 %s", events[1].name)
+	}
+}
+
+func TestBrokerTrimsRetainedEvents(t *testing.T) {
+	b := newBroker()
+	for i := 0; i < maxRetained+3; i++ {
+		b.publish("ct-1", EventReplyPlanned, map[string]any{"i": i})
+	}
+	if got := len(b.retainedEvents("ct-1")); got != maxRetained {
+		t.Fatalf("保留条数应封顶在 %d，得到 %d", maxRetained, got)
+	}
+}
+
 func TestEventsTerminalWithoutRetentionUsesRealState(t *testing.T) {
 	fs := newFakeStore()
 	fs.turns["ct-gone"] = &store.Turn{

@@ -165,7 +165,7 @@ func handleCreateSession(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 				"暂时无法进入本场，请稍后再试")
 			return
 		}
-		httpx.WriteJSON(w, http.StatusCreated, sess)
+		writeSession(w, http.StatusCreated, sess)
 	}
 }
 
@@ -183,7 +183,7 @@ func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		// 重复调用返回同一 ended 结果，状态码保持 200
-		httpx.WriteJSON(w, http.StatusOK, sess)
+		writeSession(w, http.StatusOK, sess)
 	}
 }
 
@@ -223,7 +223,7 @@ func handleSetPaused(st *store.Store, paused bool, logger *slog.Logger) http.Han
 			}
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, sess)
+		writeSession(w, http.StatusOK, sess)
 	}
 }
 
@@ -278,7 +278,7 @@ func handleUpdateEnvironment(st *store.Store, logger *slog.Logger) http.HandlerF
 			}
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, sess)
+		writeSession(w, http.StatusOK, sess)
 	}
 }
 
@@ -349,7 +349,7 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			}
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, sess)
+		writeSession(w, http.StatusOK, sess)
 	}
 }
 
@@ -366,26 +366,7 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		// D6：共享显示只返回公开与低敏感字段；私人字段不出现在响应里。
-		if sess.DisplayMode == "shared" || sess.VisibilityProfile == "shared" {
-			httpx.WriteJSON(w, http.StatusOK, sharedSessionView{
-				SessionID:         sess.ID,
-				MatchID:           sess.MatchID,
-				State:             sess.State,
-				Mode:              sess.Mode,
-				Quiet:             sess.Quiet,
-				TextOnly:          sess.TextOnly,
-				LowMotion:         sess.LowMotion,
-				SpoilerMode:       sess.SpoilerMode,
-				ControlVersion:    sess.ControlVersion,
-				ExpiresAt:         sess.ExpiresAt,
-				RetainedUntil:     sess.RetainedUntil,
-				DisplayMode:       sess.DisplayMode,
-				VisibilityProfile: sess.VisibilityProfile,
-				VoiceCapability:   sess.VoiceCapability,
-			})
-			return
-		}
-		httpx.WriteJSON(w, http.StatusOK, sess)
+		writeSession(w, http.StatusOK, sess)
 	}
 }
 
@@ -407,4 +388,35 @@ type sharedSessionView struct {
 	DisplayMode       string    `json:"display_mode"`
 	VisibilityProfile string    `json:"visibility_profile"`
 	VoiceCapability   string    `json:"voice_capability"`
+}
+
+// writeSession 是会话响应的统一出口。
+//
+// 共享显示或共享可见时一律返回白名单投影：读取、控制、显示方式、暂停与
+// 结束都不能因为走的是写入接口就把主体信息带回给共享设备。
+func writeSession(w http.ResponseWriter, status int, sess *store.Session) {
+	if sess.DisplayMode == "shared" || sess.VisibilityProfile == "shared" {
+		httpx.WriteJSON(w, status, sharedViewOf(sess))
+		return
+	}
+	httpx.WriteJSON(w, status, sess)
+}
+
+func sharedViewOf(sess *store.Session) sharedSessionView {
+	return sharedSessionView{
+		SessionID:         sess.ID,
+		MatchID:           sess.MatchID,
+		State:             sess.State,
+		Mode:              sess.Mode,
+		Quiet:             sess.Quiet,
+		TextOnly:          sess.TextOnly,
+		LowMotion:         sess.LowMotion,
+		SpoilerMode:       sess.SpoilerMode,
+		ControlVersion:    sess.ControlVersion,
+		ExpiresAt:         sess.ExpiresAt,
+		RetainedUntil:     sess.RetainedUntil,
+		DisplayMode:       sess.DisplayMode,
+		VisibilityProfile: sess.VisibilityProfile,
+		VoiceCapability:   sess.VoiceCapability,
+	}
 }

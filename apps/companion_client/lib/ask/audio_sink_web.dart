@@ -19,6 +19,7 @@ class WebAudioSink implements AudioSink {
     void Function()? onEnded,
     void Function()? onPlaying,
     void Function()? onHidden,
+    void Function()? onError,
   }) async {
     stop();
     _onHidden = onHidden;
@@ -43,8 +44,10 @@ class WebAudioSink implements AudioSink {
     try {
       await el.play();
     } catch (_) {
-      // 浏览器拦截自动播放时静默放弃：文字已经在屏上，不提示、不重试。
+      // 段已失效（例如 410）或被浏览器拦截自动播放：文字已经在屏上，
+      // 本地静音并通知面板结束本轮，不重试。
       stop();
+      onError?.call();
     }
   }
 

@@ -182,7 +182,7 @@ try {
         $s = New-VerifiedSession
         $r = Invoke-Api 'GET' '/v1/recall-context?task=fact_lookup' $null $s.Headers
         Check 'ml1' '没有保存过时召回为空' ($r.Status -eq 200 -and @($r.Json.items).Count -eq 0) ("status=" + $r.Status + " items=" + @($r.Json.items).Count)
-        Check 'ml1' '空召回也带版本' ($r.Json.recall_version -eq '0.0') ("version=" + $r.Json.recall_version)
+        Check 'ml1' '空召回也带版本' (-not [string]::IsNullOrWhiteSpace($r.Json.recall_version) -and $r.Json.recall_version -match '^\d+\.\d+\.') ("version=" + $r.Json.recall_version)
         $g = Invoke-Api 'GET' '/v1/recall-context' $null @{ 'X-Watch-Session' = ($script:created[-1]) }
         Check 'ml1' '访客召回为空且不引导身份' ($g.Status -eq 200 -and @($g.Json.items).Count -eq 0)
     }

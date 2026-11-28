@@ -114,15 +114,23 @@ func (s *Store) DeletionInProgress(ctx context.Context, sessionID string) (bool,
 	return ok, err
 }
 
-// RecallVersion 把对象版本与屏障数合成一个只增不减的字符串。
-func RecallVersion(objects []RecallObject, barriers int) string {
-	maxVersion := 0
+// RecallVersion 把对象版本、撤回屏障与许可状态合成一个稳定的字符串。
+//
+// 不能只取最大版本：暂停一个非最大版本的对象不会改变最大值，已生成的
+// 回复就会继续引用它。版本求和对任意对象的变化都敏感；许可签名覆盖
+// "对象没动但资格变了"（撤回、到期）的情况。
+func RecallVersion(objects []RecallObject, barriers int, consentSignature string) string {
+	maxVersion, sum := 0, 0
 	for _, o := range objects {
+		sum += o.Version
 		if o.Version > maxVersion {
 			maxVersion = o.Version
 		}
 	}
-	return fmt.Sprintf("%d.%d", maxVersion, barriers)
+	if consentSignature == "" {
+		consentSignature = "-"
+	}
+	return fmt.Sprintf("%d.%d.%d.%s", maxVersion, sum, barriers, consentSignature)
 }
 
 func mustJSON(s string) []byte {

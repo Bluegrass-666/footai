@@ -489,6 +489,14 @@ class AskPanelState extends State<AskPanel> {
         mark('segment_ended', <String, Object?>{'segment': seg.index});
         unawaited(_playNext());
       },
+      onError: () {
+        if (!mounted || seq != _playbackSeq) return;
+        // 失败关闭：这一段没播出来，也不再尝试本轮剩余音频。
+        _revokeAudio('playback_failed');
+        setState(() {
+          _status = '这段声音没能播放，文字仍在上方。';
+        });
+      },
     ).then((_) {
       mark('play_called', <String, Object?>{'speech_id': seg.speechId});
     });

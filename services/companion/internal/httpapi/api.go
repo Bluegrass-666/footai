@@ -271,22 +271,31 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	ch, cancel := s.broker.subscribe(turnID)
 	defer cancel()
 
-	// 订阅建立后先看保留事件：回合可能在建立到订阅之间就已呈现。
-	if ev, ok := s.broker.lastEvent(turnID); ok {
-		writeEvent(w, flusher, ev.name, ev.data)
+	// 订阅建立后先补发保留事件：回合可能在建立到订阅之间就已呈现，
+	// 而且语音回合的 reply.ready 之后还有 audio.ready——只补最后一条
+	// 会把正文丢掉。补发按发布顺序进行，并记下最后一个序号用于去重。
+	var replayedSeq int64
+	if events := s.broker.retainedEvents(turnID); len(events) > 0 {
+		for _, ev := range events {
+			writeEvent(w, flusher, ev.name, ev.data)
+			replayedSeq = ev.seq
+		}
+		last := events[len(events)-1]
 		switch {
-		case ev.name == EventReplyCancelled:
+		case last.name == EventReplyCancelled:
 			return
-		case ev.name == EventAudioReady:
-			if isLastSegment(ev.data) {
+		case last.name == EventAudioReady:
+			if isLastSegment(last.data) {
 				return
 			}
 			// 回放的是中间段：继续等后面的段，别被终态分支关流。
 			audioWait = time.After(audioWaitLimit)
-		case ev.name == EventReplyReady && !voicePending:
+		case last.name == EventReplyReady && !voicePending:
 			return
-		case ev.name == EventReplyReady:
+		case last.name == EventReplyReady:
 			audioWait = time.After(audioWaitLimit)
+		case last.name == EventSessionDegraded && voicePending && speechUnavailable(last.data):
+			return
 		}
 	}
 
@@ -298,7 +307,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		var wrote event
 		select {
 		case ev := <-ch:
-			wrote = ev
+			if replayedSeq > 0 && ev.seq <= replayedSeq {
+				// 补发过的事件不重复写；用真实终态收尾。
+				wrote = event{name: terminalEventName(t.State), data: map[string]any{"turn_id": turnID, "state": t.State}}
+			} else {
+				wrote = ev
+			}
 		case <-time.After(100 * time.Millisecond):
 			wrote = event{name: terminalEventName(t.State), data: map[string]any{"turn_id": turnID, "state": t.State}}
 		}
@@ -332,6 +346,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case ev, ok := <-ch:
 			if !ok {
 				return
+			}
+			// 订阅窗口内发布的事件可能既在保留列表又在通道里，按序号去重。
+			if replayedSeq > 0 && ev.seq <= replayedSeq {
+				continue
 			}
 			writeEvent(w, flusher, ev.name, ev.data)
 			switch {
@@ -422,15 +440,24 @@ const retainedTTL = 60 * time.Second
 // audioWaitLimit 是 reply.ready 之后再等声音的上限；超时即关流，前端按无声处理。
 const audioWaitLimit = 10 * time.Second
 
+// maxRetained 是每回合保留的事件条数上限。
+//
+// 正文（reply.ready）是第二条；多段音频的迟到订阅也能拿到此前各段。
+// 再早的事件按过期处理，不无限攒内存。
+const maxRetained = 8
+
 type broker struct {
-	mu   sync.Mutex
-	subs map[string]map[chan event]struct{}
-	last map[string]retained
+	mu       sync.Mutex
+	subs     map[string]map[chan event]struct{}
+	retained map[string][]retained
+	seq      map[string]int64
 }
 
 type event struct {
 	name string
 	data any
+	// seq 是回合内递增序号；补发与实时流用它去重。
+	seq int64
 }
 
 type retained struct {
@@ -440,20 +467,33 @@ type retained struct {
 
 func newBroker() *broker {
 	return &broker{
-		subs: map[string]map[chan event]struct{}{},
-		last: map[string]retained{},
+		subs:     map[string]map[chan event]struct{}{},
+		retained: map[string][]retained{},
+		seq:      map[string]int64{},
 	}
+}
+
+// retainedEvents 返回回合尚未过期的保留事件，按发布顺序。
+func (b *broker) retainedEvents(turnID string) []event {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	rows := b.retained[turnID]
+	out := make([]event, 0, len(rows))
+	for _, r := range rows {
+		if time.Since(r.at) <= retainedTTL {
+			out = append(out, r.ev)
+		}
+	}
+	return out
 }
 
 // lastEvent 返回回合最近一条事件（未过期时）。
 func (b *broker) lastEvent(turnID string) (event, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	r, ok := b.last[turnID]
-	if !ok || time.Since(r.at) > retainedTTL {
+	events := b.retainedEvents(turnID)
+	if len(events) == 0 {
 		return event{}, false
 	}
-	return r.ev, true
+	return events[len(events)-1], true
 }
 
 func (b *broker) subscribe(turnID string) (<-chan event, func()) {
@@ -480,17 +520,30 @@ func (b *broker) subscribe(turnID string) (<-chan event, func()) {
 func (b *broker) publish(turnID, name string, data any) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ev := event{name: name, data: data}
-	b.last[turnID] = retained{ev: ev, at: time.Now()}
+	b.seq[turnID]++
+	ev := event{name: name, data: data, seq: b.seq[turnID]}
+	rows := append(b.retained[turnID], retained{ev: ev, at: time.Now()})
+	if len(rows) > maxRetained {
+		rows = append([]retained(nil), rows[len(rows)-maxRetained:]...)
+	}
+	b.retained[turnID] = rows
 	// 过期条目只在发布时顺手清理：回合量小，不值得为它单开清扫协程。
-	for id, r := range b.last {
-		if time.Since(r.at) > retainedTTL {
-			delete(b.last, id)
+	for id, list := range b.retained {
+		kept := list[:0]
+		for _, r := range list {
+			if time.Since(r.at) <= retainedTTL {
+				kept = append(kept, r)
+			}
+		}
+		if len(kept) == 0 {
+			delete(b.retained, id)
+		} else {
+			b.retained[id] = kept
 		}
 	}
 	for ch := range b.subs[turnID] {
 		select {
-		case ch <- event{name: name, data: data}:
+		case ch <- ev:
 		default:
 			// 订阅方读得慢时丢事件，不阻塞回合推进。
 		}

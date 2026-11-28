@@ -13,6 +13,7 @@ class _FakeSink implements AudioSink {
     void Function()? onEnded,
     void Function()? onPlaying,
     void Function()? onHidden,
+    void Function()? onError,
   }) async =>
       played.add(url);
 
