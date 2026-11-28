@@ -35,9 +35,23 @@ type Reply struct {
 	FactClaims            []FactClaim `json:"fact_claims"`
 	ContainsUncertainty   bool        `json:"contains_uncertainty"`
 	SuggestedPresentation string      `json:"suggested_presentation"`
-	FollowUp              string      `json:"follow_up"`
+	FollowUp              FollowUp    `json:"follow_up"`
 	SafetyFlags           []string    `json:"safety_flags"`
 	Stub                  bool        `json:"stub,omitempty"`
+}
+
+// FollowUp 是模型给的追问建议。模型偶尔把它写成 false/null，
+// 这些取值都表示"没有追问"，不应因此把整轮降级。
+type FollowUp string
+
+func (f *FollowUp) UnmarshalJSON(raw []byte) error {
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		*f = FollowUp(s)
+		return nil
+	}
+	*f = ""
+	return nil
 }
 
 // FactClaim 是一条事实声明，必须能对上快照里的槽位。
@@ -214,7 +228,9 @@ const SystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。你
 - 不声称你亲眼看见比赛、拥有身体经历、会想念用户或会等待用户回来。
 - 只输出 JSON：reply_text、reply_class、fact_claims、contains_uncertainty、
   suggested_presentation、follow_up、safety_flags。
-- fact_claims 里每一条的 slot 必须来自输入快照的 confirmed_slots。`
+- follow_up 是字符串；没有追问时写 "none"，不要写 false 或 null。
+- fact_claims 里每一条只能有 slot 与可选的 value 两个字段，不得带 summary、minute 等其他字段；
+  每条 slot 必须来自输入快照的 confirmed_slots。`
 
 // Complete 调用模型并返回原始文本。
 func (c *Client) Complete(ctx context.Context, req Request) (string, error) {

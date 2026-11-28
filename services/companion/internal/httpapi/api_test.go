@@ -558,3 +558,55 @@ func TestLaterSegmentFailureKeepsFirst(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+// 回合在订阅前就已呈现：流仍要等 audio.ready，不能只写一条 reply.ready 就收尾。
+func TestLateSubscribeWaitsForAudioAfterReply(t *testing.T) {
+	fs := newFakeStore()
+	fs.turns["ct-late2"] = &store.Turn{
+		TurnID: "ct-late2", SessionID: "s-1", State: string(turn.StatePresented),
+		PresentationPolicy: "voice_optional", OpenedAt: time.Now(),
+	}
+	s := testServer(t, fs, activeSession, http.StatusOK)
+	s.cfg.TTS = &fakeTTS{}
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- do(s, "GET", "/v1/companion-turns/ct-late2/events", "", nil)
+	}()
+
+	time.Sleep(30 * time.Millisecond)
+	s.broker.publish("ct-late2", EventReplyReady, map[string]any{"turn_id": "ct-late2", "text": "这场一比零"})
+	time.Sleep(30 * time.Millisecond)
+	s.broker.publish("ct-late2", EventAudioReady, map[string]any{
+		"turn_id": "ct-late2", "speech_id": "sp-1", "segment_index": 0, "segment_count": 1,
+	})
+
+	select {
+	case rec := <-done:
+		body := rec.Body.String()
+		if !strings.Contains(body, EventReplyReady) || !strings.Contains(body, EventAudioReady) {
+			t.Fatalf("应同时收到文字与声音事件，得到: %s", body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("流没有在声音事件后收尾")
+	}
+}
+
+// 生成失败只影响文字类别，声音仍会合成；只有合成自身不可用才提前收尾。
+func TestSpeechUnavailable(t *testing.T) {
+	cases := []struct {
+		name string
+		data any
+		want bool
+	}{
+		{"生成失败仍等声音", map[string]any{"reason": "generation_failed"}, false},
+		{"合成失败", map[string]any{"reason": "speech_failed"}, true},
+		{"合成冷却", map[string]any{"reason": "speech_cooldown"}, true},
+		{"无结构按不可用处理", "boom", true},
+	}
+	for _, c := range cases {
+		if got := speechUnavailable(c.data); got != c.want {
+			t.Fatalf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}

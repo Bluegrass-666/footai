@@ -289,13 +289,28 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if turn.IsTerminal(turn.State(t.State)) && audioWait == nil {
 		// 终态却还没有保留事件：发布可能正在路上，给一个很短的窗口，
 		// 超时再按真实终态回一条，绝不把 presented 说成 cancelled。
+		// 写完之后仍要按事件类型决定是否继续等声音：允许声音的回合，
+		// reply.ready 之后还有 audio.ready，不能在这里直接收尾。
+		var wrote event
 		select {
 		case ev := <-ch:
-			writeEvent(w, flusher, ev.name, ev.data)
+			wrote = ev
 		case <-time.After(100 * time.Millisecond):
-			writeEvent(w, flusher, terminalEventName(t.State), map[string]any{"turn_id": turnID, "state": t.State})
+			wrote = event{name: terminalEventName(t.State), data: map[string]any{"turn_id": turnID, "state": t.State}}
 		}
-		return
+		writeEvent(w, flusher, wrote.name, wrote.data)
+		switch {
+		case wrote.name == EventReplyCancelled:
+			return
+		case wrote.name == EventAudioReady && isLastSegment(wrote.data):
+			return
+		case wrote.name == EventReplyReady && !voicePending:
+			return
+		case wrote.name == EventReplyReady:
+			audioWait = time.After(audioWaitLimit)
+		case wrote.name == EventAudioReady:
+			audioWait = time.After(audioWaitLimit)
+		}
 	}
 
 	heartbeat := time.NewTicker(15 * time.Second)
@@ -326,7 +341,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			case ev.name == EventReplyReady:
 				audioWait = time.After(audioWaitLimit)
-			case ev.name == EventSessionDegraded && voicePending:
+			case ev.name == EventSessionDegraded && voicePending && speechUnavailable(ev.data):
 				return
 			}
 		}
@@ -345,6 +360,17 @@ func segmentOf(data any) (int, int) {
 		cnt = 1
 	}
 	return idx, cnt
+}
+
+// speechUnavailable 判断 session.degraded 是否表示"这一轮不会有声音"。
+// 生成失败时文字仍会走合成，必须继续等 audio.ready；只有合成自身不可用才收尾。
+func speechUnavailable(data any) bool {
+	m, ok := data.(map[string]any)
+	if !ok {
+		return true
+	}
+	reason, _ := m["reason"].(string)
+	return reason == "speech_failed" || reason == "speech_cooldown"
 }
 
 func isLastSegment(data any) bool {
