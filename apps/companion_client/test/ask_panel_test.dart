@@ -84,9 +84,20 @@ AskPanel _panel(
 class _FakeSink implements AudioSink {
   final List<String> played = <String>[];
   int stops = 0;
+  void Function()? lastEnded;
 
   @override
-  Future<void> play(String url, {void Function()? onEnded}) async => played.add(url);
+  Future<void> play(String url, {void Function()? onEnded}) async {
+    played.add(url);
+    lastEnded = onEnded;
+  }
+
+  /// 模拟当前这段播完。
+  void endCurrent() {
+    final f = lastEnded;
+    lastEnded = null;
+    f?.call();
+  }
 
   @override
   void stop() => stops += 1;
@@ -196,6 +207,7 @@ void main() {
   });
 
   _audioTests();
+  _queueTests();
 }
 
 void _audioTests() {
@@ -254,5 +266,65 @@ void _audioTests() {
 
     expect(sink.played, isEmpty);
     expect(find.text('正在说话'), findsNothing);
+  });
+}
+
+void _queueTests() {
+  testWidgets('两段按序播放，最后一段播完才复位', (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true, player: AudioPlayer(sink: sink))));
+
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+
+    api.emit('reply.ready', <String, dynamic>{'text': '这场一比零，主队领先。', 'class': 'fact_answer'});
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{'speech_id': 'sp-0', 'segment_index': 0, 'segment_count': 2});
+    await tester.pump();
+    await tester.pump();
+    expect(sink.played.length, 1, reason: '首段先播');
+
+    api.emit('audio.ready', <String, dynamic>{'speech_id': 'sp-1', 'segment_index': 1, 'segment_count': 2});
+    await tester.pump();
+    expect(sink.played.length, 1, reason: '第二段应排队，不并发');
+
+    sink.endCurrent();
+    await tester.pump();
+    await tester.pump();
+    expect(sink.played.length, 2, reason: '首段播完接第二段');
+    expect(find.text('正在说话'), findsOneWidget);
+
+    sink.endCurrent();
+    await tester.pump();
+    expect(find.text('正在说话'), findsNothing, reason: '最后一段播完才复位');
+  });
+
+  testWidgets('停止清空队列，第二段不再播', (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true, player: AudioPlayer(sink: sink))));
+
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{'text': '这场一比零，主队领先。'});
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{'speech_id': 'sp-0', 'segment_index': 0, 'segment_count': 2});
+    await tester.pump();
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{'speech_id': 'sp-1', 'segment_index': 1, 'segment_count': 2});
+    await tester.pump();
+
+    await tester.tap(find.text('停止'));
+    await tester.pump();
+    expect(sink.played.length, 1, reason: '停止后队列应清空');
   });
 }

@@ -487,3 +487,62 @@ func TestEventsReplaysRetainedAudioReady(t *testing.T) {
 		t.Fatalf("补发事件应带语音包标识: %s", body)
 	}
 }
+
+func presentSegments(t *testing.T, tts *fakeTTS, text string) []event {
+	t.Helper()
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	s.cfg.TTS = tts
+	row := &store.Turn{
+		TurnID: "ct-seg", SessionID: "s-1", State: string(turn.StateReceived),
+		PresentationPolicy: "voice_optional", ControlVersion: 7, OpenedAt: time.Now(),
+	}
+	s.cfg.Store.(*fakeStore).turns["ct-seg"] = row
+	ch, cancel := s.broker.subscribe("ct-seg")
+	defer cancel()
+	go s.present(context.Background(), row, "fact_answer", text)
+	return collect(t, ch, 3)
+}
+
+func TestPresentSplitsReplyIntoSegments(t *testing.T) {
+	tts := &fakeTTS{res: &ttsclient.Result{SpeechID: "sp-x", Mode: "stub", DurationMs: 1000}}
+	events := presentSegments(t, tts, "这场目前一比零，主队领先。")
+	if tts.calls != 2 {
+		t.Fatalf("应请求两次合成，得到 %d", tts.calls)
+	}
+	if events[1].name != EventAudioReady || events[2].name != EventAudioReady {
+		t.Fatalf("应收到两段 audio.ready，得到 %+v", events)
+	}
+}
+
+type failSecondTTS struct{ calls int }
+
+func (f *failSecondTTS) Synthesize(context.Context, ttsclient.Request) (*ttsclient.Result, error) {
+	f.calls++
+	if f.calls == 2 {
+		return nil, ttsclient.ErrTimeout
+	}
+	return &ttsclient.Result{SpeechID: "sp-ok", Mode: "stub", DurationMs: 1000}, nil
+}
+
+func TestLaterSegmentFailureKeepsFirst(t *testing.T) {
+	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
+	s.cfg.TTS = &failSecondTTS{}
+	row := &store.Turn{
+		TurnID: "ct-f", SessionID: "s-1", State: string(turn.StateReceived),
+		PresentationPolicy: "voice_optional", ControlVersion: 7, OpenedAt: time.Now(),
+	}
+	s.cfg.Store.(*fakeStore).turns["ct-f"] = row
+	ch, cancel := s.broker.subscribe("ct-f")
+	defer cancel()
+	s.present(context.Background(), row, "fact_answer", "这场目前一比零，主队领先。")
+
+	events := collect(t, ch, 2)
+	if events[1].name != EventAudioReady {
+		t.Fatalf("首段应发出 audio.ready，得到 %+v", events)
+	}
+	select {
+	case extra := <-ch:
+		t.Fatalf("后段失败不应再发事件，得到 %s", extra.name)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

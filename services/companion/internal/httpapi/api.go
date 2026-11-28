@@ -272,7 +272,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case ev.name == EventReplyCancelled:
 			return
 		case ev.name == EventAudioReady:
-			return
+			if isLastSegment(ev.data) {
+				return
+			}
+			// 回放的是中间段：继续等后面的段，别被终态分支关流。
+			audioWait = time.After(audioWaitLimit)
 		case ev.name == EventReplyReady && !voicePending:
 			return
 		case ev.name == EventReplyReady:
@@ -310,8 +314,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			writeEvent(w, flusher, ev.name, ev.data)
 			switch {
-			case ev.name == EventReplyCancelled || ev.name == EventAudioReady:
+			case ev.name == EventReplyCancelled:
 				return
+			case ev.name == EventAudioReady:
+				if isLastSegment(ev.data) {
+					return
+				}
 			case ev.name == EventReplyReady && !voicePending:
 				return
 			case ev.name == EventReplyReady:
@@ -321,6 +329,33 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+}
+
+// isLastSegment 判断这条 audio.ready 是不是最后一段；缺字段时按单段处理。
+func segmentOf(data any) (int, int) {
+	m, ok := data.(map[string]any)
+	if !ok {
+		return 0, 1
+	}
+	idx, _ := m["segment_index"].(int)
+	cnt, _ := m["segment_count"].(int)
+	if cnt <= 0 {
+		cnt = 1
+	}
+	return idx, cnt
+}
+
+func isLastSegment(data any) bool {
+	m, ok := data.(map[string]any)
+	if !ok {
+		return true
+	}
+	idx, _ := m["segment_index"].(int)
+	cnt, _ := m["segment_count"].(int)
+	if cnt <= 0 {
+		return true
+	}
+	return idx+1 >= cnt
 }
 
 // terminalEventName 把终态映射成对应事件；presented/rejected/degraded 都是"有话说"。

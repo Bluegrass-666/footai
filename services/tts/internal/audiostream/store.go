@@ -22,6 +22,8 @@ type Item struct {
 	SessionID      string
 	ControlVersion int
 	Mode           string
+	SegmentIndex   int
+	SegmentCount   int
 	Data           []byte
 	DurationMs     int
 	ExpiresAt      time.Time

@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -89,6 +90,8 @@ type speechRequest struct {
 	VoicePolicy         string `json:"voice_policy"`
 	Text                string `json:"text"`
 	MaxDurationMs       int    `json:"max_duration_ms"`
+	SegmentIndex        int    `json:"segment_index"`
+	SegmentCount        int    `json:"segment_count"`
 	Lang                string `json:"lang"`
 }
 
@@ -115,6 +118,13 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusConflict, "speech_not_eligible", "本场没有声音输出")
 		return
 	}
+	if req.SegmentCount <= 0 {
+		req.SegmentCount = 1
+	}
+	if req.SegmentIndex < 0 || req.SegmentIndex >= req.SegmentCount {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "段序号不合法")
+		return
+	}
 	if len([]rune(req.Text)) > s.cfg.MaxChars {
 		httpx.WriteError(w, r, http.StatusConflict, "speech_too_long", "这条回答太长，只有文字")
 		return
@@ -124,16 +134,17 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 幂等：同一回合返回同一个语音包。
+	// 幂等：同一回合的同一段返回同一个语音包；不同段互不覆盖。
+	key := fmt.Sprintf("%s|%d", req.TurnID, req.SegmentIndex)
 	s.mu.Lock()
-	if id, ok := s.turn[req.TurnID]; ok {
+	if id, ok := s.turn[key]; ok {
 		s.mu.Unlock()
 		if it, err := s.cfg.Store.Get(id); err == nil {
 			writeAccepted(w, it)
 			return
 		}
 		s.mu.Lock()
-		delete(s.turn, req.TurnID)
+		delete(s.turn, key)
 	}
 	s.mu.Unlock()
 
@@ -195,23 +206,27 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		SessionID:      req.SessionID,
 		ControlVersion: req.ControlVersion,
 		Mode:           string(s.cfg.Mode),
+		SegmentIndex:   req.SegmentIndex,
+		SegmentCount:   req.SegmentCount,
 		Data:           res.pcm,
 		DurationMs:     res.dur,
 	}
 	expires := s.cfg.Store.Put(item)
 
 	s.mu.Lock()
-	s.turn[req.TurnID] = item.ID
+	s.turn[key] = item.ID
 	delete(s.fails, req.SessionID)
 	s.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"speech_id":   item.ID,
-		"mode":        item.Mode,
-		"duration_ms": item.DurationMs,
-		"expires_at":  expires.UTC().Format(time.RFC3339Nano),
+		"speech_id":     item.ID,
+		"mode":          item.Mode,
+		"segment_index": item.SegmentIndex,
+		"segment_count": item.SegmentCount,
+		"duration_ms":   item.DurationMs,
+		"expires_at":    expires.UTC().Format(time.RFC3339Nano),
 	})
 }
 
@@ -280,10 +295,12 @@ func writeAccepted(w http.ResponseWriter, it *audiostream.Item) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"speech_id":   it.ID,
-		"mode":        it.Mode,
-		"duration_ms": it.DurationMs,
-		"expires_at":  it.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		"speech_id":     it.ID,
+		"mode":          it.Mode,
+		"segment_index": it.SegmentIndex,
+		"segment_count": it.SegmentCount,
+		"duration_ms":   it.DurationMs,
+		"expires_at":    it.ExpiresAt.UTC().Format(time.RFC3339Nano),
 	})
 }
 

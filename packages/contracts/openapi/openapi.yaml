@@ -2515,6 +2515,8 @@ components:
           enum: [text_only, voice_optional]
         text: { type: string, maxLength: 200 }
         max_duration_ms: { type: integer, minimum: 500, maximum: 30000 }
+        segment_index: { type: integer, minimum: 0, default: 0, description: 段序号，从 0 开始；缺省视为整句一段。 }
+        segment_count: { type: integer, minimum: 1, default: 1, description: 本回合总段数。 }
         lang: { type: string, enum: [ZH] }
 
     SpeechAccepted:
@@ -2526,6 +2528,8 @@ components:
           type: string
           enum: [stub, local]
           description: stub 产物为等长静音，只用于门禁与联调。
+        segment_index: { type: integer, minimum: 0 }
+        segment_count: { type: integer, minimum: 1 }
         duration_ms: { type: integer, minimum: 0 }
         expires_at: { type: string, format: date-time }
 

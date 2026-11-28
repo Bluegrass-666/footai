@@ -257,3 +257,29 @@ func TestCreateMapsEngineTimeoutTo504(t *testing.T) {
 		t.Fatalf("引擎超时应映射为 504，得到 %d", rec.Code)
 	}
 }
+
+func TestSegmentIdempotencyIsPerSegment(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, nil)
+	seg0 := `{"speech_id":"sp-a0","turn_id":"ct-seg","session_id":"s-1","control_version":7,"voice_policy":"voice_optional","text":"这场一比零，","max_duration_ms":15000,"segment_index":0,"segment_count":2}`
+	seg1 := `{"speech_id":"sp-a1","turn_id":"ct-seg","session_id":"s-1","control_version":7,"voice_policy":"voice_optional","text":"主队领先。","max_duration_ms":15000,"segment_index":1,"segment_count":2}`
+
+	a := do(s, "POST", "/v1/speech", seg0)
+	b := do(s, "POST", "/v1/speech", seg0)
+	c := do(s, "POST", "/v1/speech", seg1)
+	if a.Code != 202 || c.Code != 202 {
+		t.Fatalf("两段都应 202，得到 %d / %d", a.Code, c.Code)
+	}
+	var ra, rb, rc map[string]any
+	_ = json.NewDecoder(a.Body).Decode(&ra)
+	_ = json.NewDecoder(b.Body).Decode(&rb)
+	_ = json.NewDecoder(c.Body).Decode(&rc)
+	if ra["speech_id"] != rb["speech_id"] {
+		t.Fatalf("同段重复应同一语音包: %v vs %v", ra["speech_id"], rb["speech_id"])
+	}
+	if ra["speech_id"] == rc["speech_id"] {
+		t.Fatal("不同段不应共用一个语音包")
+	}
+	if ra["segment_index"] != float64(0) || rc["segment_index"] != float64(1) || rc["segment_count"] != float64(2) {
+		t.Fatalf("响应应带段字段: %v / %v", ra, rc)
+	}
+}

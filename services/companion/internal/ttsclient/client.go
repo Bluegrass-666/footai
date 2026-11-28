@@ -39,15 +39,19 @@ type Request struct {
 	VoicePolicy         string `json:"voice_policy"`
 	Text                string `json:"text"`
 	MaxDurationMs       int    `json:"max_duration_ms"`
+	SegmentIndex        int    `json:"segment_index"`
+	SegmentCount        int    `json:"segment_count"`
 	Lang                string `json:"lang,omitempty"`
 }
 
 // Result 是合成结果。
 type Result struct {
-	SpeechID   string `json:"speech_id"`
-	Mode       string `json:"mode"`
-	DurationMs int    `json:"duration_ms"`
-	ExpiresAt  string `json:"expires_at"`
+	SpeechID     string `json:"speech_id"`
+	Mode         string `json:"mode"`
+	DurationMs   int    `json:"duration_ms"`
+	SegmentIndex int    `json:"segment_index"`
+	SegmentCount int    `json:"segment_count"`
+	ExpiresAt    string `json:"expires_at"`
 }
 
 // Client 是合成服务的 HTTP 客户端。

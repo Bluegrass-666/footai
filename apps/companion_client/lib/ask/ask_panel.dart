@@ -67,6 +67,7 @@ class AskPanelState extends State<AskPanel> {
   String? _answer;
   bool _inFlight = false;
   bool _speaking = false;
+  final List<_SpeechSegment> _queue = <_SpeechSegment>[];
   String? _turnId;
 
   /// 只有通过语音采用带进来的发送才带这个 id；用过一次即清空。
@@ -129,6 +130,7 @@ class AskPanelState extends State<AskPanel> {
     _sourceVoiceTurnId = null;
 
     _player.stop();
+    _queue.clear();
     _speaking = false;
     final seq = ++_requestSeq;
     setState(() {
@@ -186,21 +188,11 @@ class AskPanelState extends State<AskPanel> {
       if (!widget.voiceAllowed) return;
       final speechId = event.data['speech_id'];
       if (speechId is! String || speechId.isEmpty) return;
-      mark('audio_event', <String, Object?>{'speech_id': speechId});
-      _player.play(speechAudioUrl(speechId, widget.sessionId), onEnded: () {
-        if (!mounted) return;
-        setState(() {
-          _speaking = false;
-          _status = '';
-        });
-      }).then((_) {
-        mark('play_called', <String, Object?>{'speech_id': speechId});
-      });
-      _stopWaiting();
-      setState(() {
-        _speaking = true;
-        _status = _speakingMessage;
-      });
+      final index = (event.data['segment_index'] as num?)?.toInt() ?? 0;
+      final count = (event.data['segment_count'] as num?)?.toInt() ?? 1;
+      mark('audio_event', <String, Object?>{'speech_id': speechId, 'segment': index});
+      _queue.add(_SpeechSegment(speechId, index, count));
+      if (!_speaking) _playNext();
       return;
     }
     if (event.name == 'reply.cancelled') {
@@ -249,8 +241,9 @@ class AskPanelState extends State<AskPanel> {
 
   Future<void> _stop() async {
     if (!_inFlight && !_speaking) return;
-    // 先本地静音，再上报；服务端确认与否都不改变"已停止"的显示。
+    // 先本地静音并清空队列，再上报；服务端确认与否都不改变"已停止"的显示。
     _player.stop();
+    _queue.clear();
     _speaking = false;
     if (!_inFlight) {
       // 正在说话时按停止：只静音，不说"这一轮已停止"。
@@ -279,6 +272,7 @@ class AskPanelState extends State<AskPanel> {
 
   void _abortForEnded() {
     _player.stop();
+    _queue.clear();
     _speaking = false;
     _requestSeq += 1;
     _stopWaiting();
@@ -292,6 +286,31 @@ class AskPanelState extends State<AskPanel> {
       _inFlight = false;
       _status = _endedMessage;
       _answer = null;
+    });
+  }
+
+  /// 播放队列里的下一段；队列空时说明整轮声音结束。
+  void _playNext() {
+    if (!mounted) return;
+    if (_queue.isEmpty) {
+      setState(() {
+        _speaking = false;
+        _status = '';
+      });
+      mark('audio_ended');
+      return;
+    }
+    final seg = _queue.removeAt(0);
+    setState(() {
+      _speaking = true;
+      _status = _speakingMessage;
+    });
+    _player.play(speechAudioUrl(seg.speechId, widget.sessionId), onEnded: () {
+      if (!mounted) return;
+      mark('segment_ended', <String, Object?>{'segment': seg.index});
+      _playNext();
+    }).then((_) {
+      mark('play_called', <String, Object?>{'speech_id': seg.speechId});
     });
   }
 
@@ -346,4 +365,13 @@ class AskPanelState extends State<AskPanel> {
       ],
     );
   }
+}
+
+
+/// 一段待播音频。
+class _SpeechSegment {
+  const _SpeechSegment(this.speechId, this.index, this.count);
+  final String speechId;
+  final int index;
+  final int count;
 }

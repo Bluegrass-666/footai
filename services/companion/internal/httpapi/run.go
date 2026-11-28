@@ -236,38 +236,54 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 		}
 	}
 
-	id, err := newSpeechID()
-	if err != nil {
-		return
-	}
-	res, err := s.cfg.TTS.Synthesize(ctx, ttsclient.Request{
-		SpeechID:            id,
-		TurnID:              t.TurnID,
-		SessionID:           t.SessionID,
-		ControlVersion:      t.ControlVersion,
-		FactSnapshotVersion: snapshot,
-		VoicePolicy:         t.PresentationPolicy,
-		Text:                text,
-		MaxDurationMs:       maxSpeechMs,
-		Lang:                "ZH",
-	})
-	if err != nil {
-		s.noteSpeechFailure(t, err)
+	segs := SplitSegments(text)
+	if len(segs) == 0 {
 		return
 	}
 
-	s.mu.Lock()
-	delete(s.fails, t.SessionID)
-	s.mu.Unlock()
+	for i, seg := range segs {
+		// 每一段之前重新确认回合仍在呈现态：取消与结束都不得补发。
+		if cur, err := s.cfg.Store.Get(ctx, t.TurnID); err != nil || cur.State != string(turn.StatePresented) {
+			return
+		}
+		id, err := newSpeechID()
+		if err != nil {
+			return
+		}
+		res, err := s.cfg.TTS.Synthesize(ctx, ttsclient.Request{
+			SpeechID:            id,
+			TurnID:              t.TurnID,
+			SessionID:           t.SessionID,
+			ControlVersion:      t.ControlVersion,
+			FactSnapshotVersion: snapshot,
+			VoicePolicy:         t.PresentationPolicy,
+			Text:                seg,
+			MaxDurationMs:       maxSpeechMs,
+			SegmentIndex:        i,
+			SegmentCount:        len(segs),
+			Lang:                "ZH",
+		})
+		if err != nil {
+			// 后段失败不影响已发的段，也不整段重试。
+			s.noteSpeechFailure(t, err)
+			continue
+		}
 
-	s.broker.publish(t.TurnID, EventAudioReady, map[string]any{
-		"turn_id":             t.TurnID,
-		"speech_id":           res.SpeechID,
-		"duration_ms":         res.DurationMs,
-		"expires_at":          res.ExpiresAt,
-		"presentation_policy": t.PresentationPolicy,
-		"mode":                res.Mode,
-	})
+		s.mu.Lock()
+		delete(s.fails, t.SessionID)
+		s.mu.Unlock()
+
+		s.broker.publish(t.TurnID, EventAudioReady, map[string]any{
+			"turn_id":             t.TurnID,
+			"speech_id":           res.SpeechID,
+			"segment_index":       i,
+			"segment_count":       len(segs),
+			"duration_ms":         res.DurationMs,
+			"expires_at":          res.ExpiresAt,
+			"presentation_policy": t.PresentationPolicy,
+			"mode":                res.Mode,
+		})
+	}
 }
 
 // noteSpeechFailure 计数连续失败；第三次起本场转无声，不再请求合成。
