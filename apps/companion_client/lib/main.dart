@@ -13,6 +13,12 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'ask/ask_panel.dart';
+import 'match_room/control_surface.dart';
+import 'match_room/fact_header.dart';
+import 'match_room/presentation_picker.dart';
+import 'match_room/room_shell.dart';
+import 'presentation/mode_switch.dart';
+import 'presentation/presentation_mode.dart';
 import 'stage/stage_controller.dart';
 import 'stage/stage_models.dart';
 import 'stage/stage_placeholder.dart';
@@ -240,6 +246,7 @@ class SessionInfo {
     this.displayMode = 'personal',
     this.visibilityProfile = 'private',
     this.voiceCapability = 'off',
+    this.spoilerMode = 'strict',
   });
 
   final String id;
@@ -255,6 +262,9 @@ class SessionInfo {
   final String displayMode;
   final String visibilityProfile;
   final String voiceCapability;
+
+  /// 防剧透档位：strict / balanced / fast。默认 strict（48 §2.4）。
+  final String spoilerMode;
 
   /// 本部署是否允许声音；off 时开关不出现。
   bool get voiceAvailable => voiceCapability != 'off';
@@ -278,6 +288,7 @@ class SessionInfo {
         displayMode: json['display_mode'] as String? ?? 'personal',
         voiceCapability: json['voice_capability'] as String? ?? 'off',
         visibilityProfile: json['visibility_profile'] as String? ?? 'private',
+        spoilerMode: json['spoiler_mode'] as String? ?? 'strict',
       );
 }
 
@@ -788,6 +799,10 @@ class RoomPage extends StatefulWidget {
 
 class _RoomPageState extends State<RoomPage> {
   late SessionInfo _session = widget.session;
+
+  /// CP6a：界面上唯一的模式词。由会话初始状态推断，之后由用户选择。
+  late PresentationMode _presentationMode =
+      inferPresentationMode(quiet: widget.session.quiet);
   late SnapshotInfo? _snapshot = widget.initialSnapshot;
   String? _status;
   bool _busy = false;
@@ -818,15 +833,14 @@ class _RoomPageState extends State<RoomPage> {
     return _stage.visibility;
   }
 
-  Future<void> _setStage(StageVisibility want) async {
-    await _stage.setVisibility(want);
-  }
-
   /// 离开房间时释放舞台；已结束的会话直接置为本场关闭。
+  ///
+  /// 顺序不能反：disposeSession 会通知监听者，此时 Element 还在拆，
+  /// 先 setState 会命中 defunct 断言，所以先摘监听再置关闭。
   @override
   void dispose() {
-    if (_session.ended) _stage.disposeSession();
     _stage.removeListener(_onStageChanged);
+    if (_session.ended) _stage.disposeSession();
     _stage.dispose();
     super.dispose();
   }
@@ -922,8 +936,9 @@ class _RoomPageState extends State<RoomPage> {
   }
 
   /// 更新本场控制。带 expected_version，冲突时重新读取而不是盲目覆盖。
-  Future<void> _patchControls(Map<String, dynamic> changes) async {
-    if (_busy || _session.ended) return;
+  /// 返回是否真的写成功：切模式需要据此决定是否回滚。
+  Future<bool> _patchControls(Map<String, dynamic> changes) async {
+    if (_busy || _session.ended) return false;
     setState(() {
       _busy = true;
       _status = null;
@@ -943,28 +958,68 @@ class _RoomPageState extends State<RoomPage> {
       if (response.statusCode == 200) {
         final updated = SessionInfo.fromJson(
             jsonDecode(response.body) as Map<String, dynamic>);
-        if (!mounted) return;
+        if (!mounted) return false;
         setState(() => _session = updated);
         kLowMotion.value = updated.lowMotion;
+        return true;
       } else if (response.statusCode == 409) {
         setState(() => _status = '设置已被更新，已重新读取最新状态。');
         await _reloadSession();
       } else {
         setState(() => _status = '暂时无法更改设置，请稍后再试。');
       }
+      return false;
     } catch (_) {
       setState(() => _status = '暂时无法更改设置，请稍后再试。');
+      return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _setQuiet(bool value) => _patchControls({'quiet': value});
+  /// 防剧透档位：走既有控制端点，带版本校验；冲突时重读并提示已更新。
+  Future<void> _setSpoilerMode(String mode) async {
+    await _patchControls({'spoiler_mode': mode});
+  }
 
-  Future<void> _setLowMotion(bool value) => _patchControls({'low_motion': value});
+  /// 切换呈现模式：舞台本地先生效，两个写入任一失败即回滚到原模式。
+  ///
+  /// 回滚用的是切换前的**实际值**，不是上一个模式的派生值——否则
+  /// `text_first` 写进去的低动态会在回滚时被当成"用户的设置"留下来。
+  Future<void> _setMode(PresentationMode next) async {
+    if (_busy || _session.ended) return;
+    final previous = _presentationMode;
+    final rollbackVisibility = _stage.visibility;
+    final rollbackControls = {
+      'quiet': _session.quiet,
+      'low_motion': _session.lowMotion,
+    };
+
+    setState(() => _presentationMode = next);
+
+    final report = await switchPresentationMode(
+      target: next,
+      rollbackVisibility: rollbackVisibility,
+      rollbackControls: rollbackControls,
+      writeStage: _stage.setVisibility,
+      writeControls: _patchControls,
+    );
+
+    if (!mounted) return;
+    if (report.applied) {
+      setState(() => _status = null);
+      return;
+    }
+    setState(() {
+      _presentationMode = previous;
+      _status = report.message;
+    });
+  }
 
   /// 允许/关闭声音。关闭等价于仅文字，并立刻停止正在播放的音频。
-  Future<void> _setVoice(bool allow) => _patchControls({'text_only': !allow});
+  Future<void> _setVoice(bool allow) async {
+    await _patchControls({'text_only': !allow});
+  }
 
   /// 切换共享显示。共享下服务端只返回公开字段；界面不承诺私人内容。
   Future<void> _setSharedDisplay(bool shared) async {
@@ -1125,8 +1180,7 @@ class _RoomPageState extends State<RoomPage> {
             child: Column(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+                  child: RoomShell(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -1134,9 +1188,16 @@ class _RoomPageState extends State<RoomPage> {
                         const SizedBox(height: 8),
                         Text('比赛状态：${m.statusLabel}'),
                         const SizedBox(height: 4),
-                        Text('事实状态：${_snapshot?.display ?? '状态暂不可用'}'),
-                        const SizedBox(height: 4),
-                        const Text('本场模式：安静看球'),
+                        // CP6a：事实头与比分/状态同屏；比分未知时不给数字。
+                        FactHeader(
+                          homeTeam: m.home,
+                          awayTeam: m.away,
+                          scoreHome: _snapshot?.scoreHome,
+                          scoreAway: _snapshot?.scoreAway,
+                          completeness: _snapshot?.completeness ?? '',
+                          factStatus: _snapshot?.state ?? 'unknown',
+                          updatedAt: m.updatedAt,
+                        ),
                         const SizedBox(height: 4),
                         Text('控制版本：v${_session.controlVersion}'),
                         if (!_session.ended && _session.retainedUntil != null) ...[
@@ -1176,14 +1237,14 @@ class _RoomPageState extends State<RoomPage> {
                         ),
                         if (!_session.ended && _session.displayMode == 'personal') ...[
                           const SizedBox(height: 8),
-                          const Text('角色画面'),
-                          const SizedBox(height: 4),
-                          StageVisibilityPicker(
-                            current: _effectiveStage,
-                            onChanged: (v) => unawaited(_setStage(v)),
+                          // CP6a：界面上唯一的模式入口。共享显示下不给入口。
+                          PresentationPicker(
+                            mode: _presentationMode,
+                            onChanged: (v) => unawaited(_setMode(v)),
+                            disabled: _busy,
                           ),
                           const Text(
-                            '只影响角色画面是否存在；事实、文字与结束不受影响。',
+                            '呈现方式只影响角色与动效；事实、文字与结束不受影响。',
                             style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
                           ),
                         ],
@@ -1218,34 +1279,23 @@ class _RoomPageState extends State<RoomPage> {
                           ),
                         ],
                         const SizedBox(height: 8),
-                        if (_session.voiceAvailable &&
-                            _session.displayMode == 'personal')
-                          SwitchListTile(
-                            value: !_session.textOnly,
-                            onChanged: _busy ? null : _setVoice,
-                            title: const Text('声音'),
-                            subtitle: const Text('允许本场出声；关闭后只用文字'),
-                          ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('安静看球'),
-                          subtitle: Text(_session.quiet
-                              ? '它不会主动说话；你开口时才回应'
-                              : '已记录「允许主动提示」；当前版本还没有主动输出，该设置暂不产生声音或文字'),
-                          value: _session.quiet,
-                          onChanged: _session.ended || _busy
-                              ? null
-                              : (v) => _setQuiet(v),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('低动态'),
-                          subtitle:
-                              const Text('开启后关闭页面切换动画；状态仍以文字表达'),
-                          value: _session.lowMotion,
-                          onChanged: _session.ended || _busy
-                              ? null
-                              : (v) => _setLowMotion(v),
+                        // CP6a：本场控制面。安静与低动态已由呈现模式派生，
+                        // 不再作为独立开关出现（避免两套开关互相矛盾）。
+                        // 结束入口保留在页面底部常驻按钮，这里不重复。
+                        ControlSurface(
+                          spoilerMode: _session.spoilerMode,
+                          muted: _session.textOnly,
+                          voiceAvailable: _session.voiceAvailable &&
+                              _session.displayMode == 'personal',
+                          disabled: _session.ended ||
+                              _busy ||
+                              _session.displayMode != 'personal',
+                          onSpoilerChanged: (v) =>
+                              unawaited(_setSpoilerMode(v)),
+                          onMutedChanged: (muted) =>
+                              unawaited(_setVoice(!muted)),
+                          onEnd: () => unawaited(_endSession()),
+                          showEnd: false,
                         ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,

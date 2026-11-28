@@ -1,6 +1,8 @@
 // S3 垂直切片的验收测试：只证明「房间页把关键信息与控制放到位」。
 // 不做联网测试——网络路径由后端 curl 验收覆盖。
 import 'package:companion_client/main.dart';
+import 'package:companion_client/match_room/control_surface.dart';
+import 'package:companion_client/match_room/presentation_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,7 +33,9 @@ void main() {
     ));
 
     expect(find.text('测试主队 vs 测试客队'), findsOneWidget);
-    expect(find.text('本场模式：安静看球'), findsOneWidget);
+    // CP6a：模式只以「呈现方式」出现，默认安静陪看。
+    expect(find.text('呈现方式'), findsOneWidget);
+    expect(find.text('安静陪看'), findsOneWidget);
     expect(find.text('结束本场'), findsOneWidget);
 
     // 进入后立刻告知"结束会发生什么"，不靠用户猜
@@ -52,7 +56,7 @@ void main() {
     expect(button.onPressed, isNull, reason: '已结束的会话不应再触发结束请求');
   });
 
-  testWidgets('房间页：安静与低动态可切换，仅文字为只读说明', (tester) async {
+  testWidgets('房间页：只有呈现方式一个模式词，安静与低动态不再是独立开关', (tester) async {
     const session =
         SessionInfo(id: 's1', state: 'active', mode: 'quiet', controlVersion: 1);
 
@@ -60,15 +64,30 @@ void main() {
       home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
-    expect(find.text('安静看球'), findsOneWidget);
-    expect(find.text('低动态'), findsOneWidget);
+    // 四种模式都在，且默认选中安静陪看。
+    expect(find.text('文字优先'), findsOneWidget);
+    expect(find.text('安静陪看'), findsOneWidget);
+    expect(find.text('紧凑陪看'), findsOneWidget);
+    expect(find.text('舞台陪看'), findsOneWidget);
+    final chips = tester
+        .widgetList<ChoiceChip>(find.descendant(
+          of: find.byType(PresentationPicker),
+          matching: find.byType(ChoiceChip),
+        ))
+        .toList();
+    expect(chips, hasLength(4), reason: '呈现方式只有四种模式');
+    expect(chips.where((c) => c.selected).length, 1,
+        reason: '同一时刻只有一个模式被选中');
 
+    // 旧的三档可见性与低动态开关都不应再出现。
+    expect(find.text('安静看球'), findsNothing);
+    expect(find.text('低动态'), findsNothing);
+    expect(find.text('隐藏'), findsNothing);
+
+    // 剩下的开关只有共享显示（语音能力为 off 时没有静音开关）。
     final switches =
         tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
-    expect(switches.length, 3, reason: '安静、低动态、共享显示各一个开关');
-    expect(switches[0].onChanged, isNotNull, reason: '安静应可切换');
-    expect(switches[1].onChanged, isNotNull, reason: '低动态应可切换');
-    expect(switches[2].onChanged, isNotNull, reason: '共享显示应可切换');
+    expect(switches, hasLength(1), reason: '只剩共享显示一个开关');
     expect(find.text('共享显示'), findsOneWidget);
 
     // 仅文字是只读事实说明，不提供可点击控件，避免"看起来能打开"
@@ -213,7 +232,7 @@ void main() {
     expect(switches.last.value, isTrue, reason: '共享显示开关应反映服务端状态');
   });
 
-  testWidgets('房间页：共享显示时隐藏声音开关', (tester) async {
+  testWidgets('房间页：共享显示时隐藏静音开关', (tester) async {
     const session = SessionInfo(
       id: 's1',
       state: 'active',
@@ -234,7 +253,7 @@ void main() {
     expect(find.text('投屏时本场不出声；回到个人显示后可再打开声音'), findsOneWidget);
   });
 
-  testWidgets('房间页：个人显示且有语音能力时显示声音开关', (tester) async {
+  testWidgets('房间页：个人显示且有语音能力时显示静音开关', (tester) async {
     const session = SessionInfo(
       id: 's1',
       state: 'active',
@@ -247,8 +266,34 @@ void main() {
       home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
-    expect(find.text('声音'), findsOneWidget);
+    expect(find.text('静音'), findsOneWidget);
     expect(find.text('本版本没有声音输出，已固定开启'), findsNothing);
+  });
+
+  testWidgets('房间页：共享显示下控制面禁用但仍可见', (tester) async {
+    const session = SessionInfo(
+      id: 's1',
+      state: 'active',
+      mode: 'quiet',
+      controlVersion: 3,
+      displayMode: 'shared',
+      visibilityProfile: 'shared',
+    );
+
+    await tester.pumpWidget(const MaterialApp(
+      home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
+    ));
+
+    expect(find.text('严格保护'), findsOneWidget, reason: '投屏时仍看得到当前档位');
+    final chips = tester
+        .widgetList<ChoiceChip>(find.descendant(
+          of: find.byType(ControlSurface),
+          matching: find.byType(ChoiceChip),
+        ))
+        .toList();
+    expect(chips, hasLength(3));
+    expect(chips.every((c) => c.onSelected == null), isTrue,
+        reason: '共享设备不得更改本场控制');
   });
 
   group('快照完整性文案', () {

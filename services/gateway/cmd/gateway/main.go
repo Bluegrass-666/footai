@@ -375,6 +375,7 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 				Quiet:             sess.Quiet,
 				TextOnly:          sess.TextOnly,
 				LowMotion:         sess.LowMotion,
+				SpoilerMode:       sess.SpoilerMode,
 				ControlVersion:    sess.ControlVersion,
 				ExpiresAt:         sess.ExpiresAt,
 				RetainedUntil:     sess.RetainedUntil,
@@ -399,6 +400,7 @@ type sharedSessionView struct {
 	Quiet             bool      `json:"quiet"`
 	TextOnly          bool      `json:"text_only"`
 	LowMotion         bool      `json:"low_motion"`
+	SpoilerMode       string    `json:"spoiler_mode"`
 	ControlVersion    int       `json:"control_version"`
 	ExpiresAt         time.Time `json:"expires_at"`
 	RetainedUntil     time.Time `json:"retained_until"`

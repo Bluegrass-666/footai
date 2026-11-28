@@ -1,0 +1,55 @@
+// CP6a：呈现模式选择——界面上唯一的模式入口。
+//
+// 约束（53 §3.2）：
+//   · 只有四种模式，不并列显示可见性三档与低动态开关；
+//   · `stage` 模式本版等同紧凑，必须在界面上说明，不能名不副实；
+//   · 这里只呈现与回调，不发请求。
+import 'package:material_ui/material_ui.dart';
+
+import '../presentation/presentation_mode.dart';
+
+class PresentationPicker extends StatelessWidget {
+  const PresentationPicker({
+    super.key,
+    required this.mode,
+    required this.onChanged,
+    this.disabled = false,
+  });
+
+  final PresentationMode mode;
+  final ValueChanged<PresentationMode> onChanged;
+  final bool disabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('呈现方式', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final option in PresentationMode.values)
+              ChoiceChip(
+                label: Text(option.label),
+                selected: mode == option,
+                onSelected: disabled ? null : (_) => onChanged(option),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(mode.description, style: theme.textTheme.bodySmall),
+        if (mode == PresentationMode.stage)
+          Text(
+            '完整舞台尚未开放，本版与「紧凑陪看」相同。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: const Color(0xFF8A5A00),
+            ),
+          ),
+      ],
+    );
+  }
+}
