@@ -1,23 +1,29 @@
 package stage
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"example.com/football-companion/packages/gokit/httpx"
+	"example.com/football-companion/services/director/internal/source"
 )
 
 // EventName 是登记事件名。
 const EventName = "stage.degraded"
 
-// Handler 提供舞台可见性的读取与切换。
+// Handler 提供舞台可见性、表演状态与动作请求。
 type Handler struct {
-	Store  *Store
+	Store   *Store
+	Runtime *Runtime
+	// Source 用于读取快照的确认状态；为 nil 时按"未知"处理（状态停在等待）。
+	Source *source.Client
 	Logger *slog.Logger
 }
 
@@ -25,11 +31,17 @@ type Handler struct {
 func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/stage", h.handleGet)
 	mux.HandleFunc("PATCH /v1/watch-sessions/{id}/stage", h.handleSet)
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/stage/actions", h.handleAction)
 }
 
 type updateBody struct {
 	Visibility      string `json:"visibility"`
 	ExpectedVersion int    `json:"expected_version"`
+}
+
+type actionBody struct {
+	ActionID            string `json:"action_id"`
+	FactSnapshotVersion string `json:"fact_snapshot_version"`
 }
 
 func (h Handler) handleGet(w http.ResponseWriter, r *http.Request) {
@@ -38,12 +50,19 @@ func (h Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "session_required", "缺少本场")
 		return
 	}
-	v, err := h.Store.Get(r.Context(), sessionID)
+	v, ctrl, matchID, err := h.Store.Get(r.Context(), sessionID)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
 	}
-	// 派生为隐藏时写一条降级日志：舞台因边界条件收缩，且用户看不到原因。
+	v.State = string(DeriveState(ctrl, h.factState(r.Context(), matchID), false))
+	if h.Runtime != nil {
+		if last := h.Runtime.LastAction(sessionID); last != "" {
+			v.LastAction = &last
+		}
+	}
+
+	// 派生为隐藏或关闭时写一条降级日志：舞台因边界条件收缩。
 	if v.DerivedFromSession != FromSelf {
 		h.logDegraded(r, sessionID, v)
 	}
@@ -57,12 +76,97 @@ func (h Handler) handleSet(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
 		return
 	}
-	v, err := h.Store.Set(r.Context(), sessionID, Visibility(strings.TrimSpace(req.Visibility)), req.ExpectedVersion)
+	want := Visibility(strings.TrimSpace(req.Visibility))
+	v, err := h.Store.Set(r.Context(), sessionID, want, req.ExpectedVersion)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
 	}
+	// 用户收紧呈现（隐藏）即视为打断：本场不再触发同类动作。
+	if want == Hidden && h.Runtime != nil {
+		h.Runtime.Shrink(sessionID)
+	}
 	httpx.WriteJSON(w, http.StatusOK, v)
+}
+
+// actionResponse 是一次动作请求的结论。
+type actionResponse struct {
+	SessionID   string `json:"session_id"`
+	ActionID    string `json:"action_id"`
+	Decision    string `json:"decision"`
+	State       string `json:"state"`
+	Intensity   string `json:"intensity,omitempty"`
+	MaxDuration int    `json:"max_duration_ms,omitempty"`
+	Fallback    string `json:"fallback,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+func (h Handler) handleAction(w http.ResponseWriter, r *http.Request) {
+	sessionID := strings.TrimSpace(r.PathValue("id"))
+	var req actionBody
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
+		return
+	}
+	v, ctrl, matchID, err := h.Store.Get(r.Context(), sessionID)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	state := DeriveState(ctrl, h.factState(r.Context(), matchID), false)
+	resp := actionResponse{SessionID: sessionID, ActionID: req.ActionID, State: string(state)}
+
+	// 可见性为隐藏或关闭时，任何动作都不执行。
+	if v.Visibility == string(Hidden) || v.Visibility == string(Closed) {
+		resp.Decision = string(DecisionNoMotion)
+		resp.Reason = "visibility_hidden"
+		httpx.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+	// 紧凑档才允许 L1；静态档只有 L0。
+	act := Lookup(req.ActionID, nil)
+	if act == nil {
+		resp.Decision = string(DecisionNoMotion)
+		resp.Reason = "not_in_catalog"
+		httpx.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+	if act.Intensity == IntensityL1 && v.Visibility != string(Compact) {
+		resp.Decision = string(DecisionNoMotion)
+		resp.Reason = "compact_required"
+		httpx.WriteJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	decision := h.Runtime.Allow(Request{
+		SessionID:    sessionID,
+		ActionID:     act.ID,
+		FactVersion:  req.FactSnapshotVersion,
+		CurrentState: state,
+		Now:          time.Now(),
+	}, act)
+	resp.Decision = string(decision)
+	switch decision {
+	case DecisionMotion:
+		resp.Intensity = string(act.Intensity)
+		resp.MaxDuration = act.MaxDuration
+		resp.Fallback = act.Fallback
+	case DecisionNoMotion:
+		resp.Reason = "state_not_playable"
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
+}
+
+// factState 读取快照的确认状态；取不到时按未知处理。
+func (h Handler) factState(ctx context.Context, matchID string) FactState {
+	if h.Source == nil || matchID == "" {
+		return FactUnknown
+	}
+	sn, err := h.Source.Snapshot(ctx, matchID)
+	if err != nil || sn == nil {
+		return FactUnknown
+	}
+	return NormalizeFact(sn.State, sn.Completeness)
 }
 
 // logDegraded 只写原因类别与版本，不含用户内容。
@@ -78,6 +182,7 @@ func (h Handler) logDegraded(r *http.Request, sessionID string, v *View) {
 		"route", r.URL.Path,
 		"reason", reason,
 		"visibility", v.Visibility,
+		"state", v.State,
 		"version", v.Version,
 		"derived", v.DerivedFromSession)
 }

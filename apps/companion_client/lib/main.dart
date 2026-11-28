@@ -1168,6 +1168,7 @@ class _RoomPageState extends State<RoomPage> {
                         // CP5a：角色画面与三档切换。共享显示下不给入口。
                         StagePlaceholder(
                           visibility: _effectiveStage,
+                          state: _stage.config.state,
                           statusLine: _session.ended
                               ? '本场已经结束。'
                               : '这场我在，按你的节奏看。',

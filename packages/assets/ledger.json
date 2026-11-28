@@ -1,0 +1,30 @@
+{
+  "ledger_version": "0.1.0",
+  "note": "首版只登记自制占位资产。任何第三方素材进入前必须先过授权门（52 号施工设计附录 A G-3）。",
+  "assets": [
+    {
+      "asset_id": "placeholder_static",
+      "asset_kind": "model",
+      "human_description": "静态角色标识：一个圆形头像位与文字状态，不含连续动画。",
+      "rights_basis": "self-made",
+      "permitted_uses": ["本机开发", "验收场景"],
+      "expiry_or_review_date": "2027-11-28",
+      "modification_rule": "可裁剪、可换色；不得再分发",
+      "risk_tags": [],
+      "fallback_asset": "none",
+      "withdrawal_action": "从目录移除并回退到纯文字舞台"
+    },
+    {
+      "asset_id": "placeholder_compact",
+      "asset_kind": "model",
+      "human_description": "紧凑角色标识：在静态标识基础上承载 L1 动作（本轮仅为状态文字变化）。",
+      "rights_basis": "self-made",
+      "permitted_uses": ["本机开发", "验收场景"],
+      "expiry_or_review_date": "2027-11-28",
+      "modification_rule": "可裁剪、可换色；不得再分发",
+      "risk_tags": [],
+      "fallback_asset": "placeholder_static",
+      "withdrawal_action": "从目录移除并回退到静态标识"
+    }
+  ]
+}

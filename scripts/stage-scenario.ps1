@@ -10,6 +10,11 @@
       st3 隐藏状态下事实与文字路径可用，界面文案不含关系化表述
       st4 共享显示 → hidden，且服务端拒绝舞台读取
       st5 结束本场 → closed，此后写入被拒
+      st6 待确认 → awaiting，动作请求被拒
+      st7 已确认 + 紧凑档 → 一次 L1 动作
+      st8 同一事实版本重复投递只执行一次
+      st9 隐藏后本场同类动作不再触发
+      st10 目录引用的资产缺失时动作不可用
 
     脚本自己启动 gateway（18100）、facts（18101）、director（18105），
     只使用演示场次 demo-001，结束时清理本脚本建立的会话。
@@ -35,7 +40,7 @@ $gatewayBase = 'http://127.0.0.1:18100'
 $factsBase = 'http://127.0.0.1:18101'
 $directorBase = 'http://127.0.0.1:18105'
 
-$validCases = @('st1', 'st2', 'st3', 'st4', 'st5')
+$validCases = @('st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10')
 $caseList = if ($Case -eq 'all') { $validCases } else { @($Case) }
 foreach ($c in $caseList) {
     if ($validCases -notcontains $c) { Write-Host ("[FAIL] 未知用例 {0}" -f $c) -ForegroundColor Red; exit 2 }
@@ -136,14 +141,19 @@ function New-Session {
 
 $script:created = New-Object System.Collections.ArrayList
 $oldEnv = @{}
-foreach ($k in @('GATEWAY_ADDR', 'FACTS_ADDR', 'DIRECTOR_ADDR')) {
+foreach ($k in @('GATEWAY_ADDR', 'FACTS_ADDR', 'DIRECTOR_ADDR', 'FACTS_BASE_URL', 'GATEWAY_BASE_URL')) {
     $oldEnv[$k] = (Get-Item -Path ('Env:' + $k) -ErrorAction SilentlyContinue).Value
 }
 $procs = @()
 try {
     $procs += Start-Svc -Name 'gateway' -Base $gatewayBase -EnvVars @{ GATEWAY_ADDR = '127.0.0.1:18100' }
     $procs += Start-Svc -Name 'st-facts' -Base $factsBase -EnvVars @{ FACTS_ADDR = '127.0.0.1:18101' }
-    $procs += Start-Svc -Name 'st-director' -Base $directorBase -EnvVars @{ DIRECTOR_ADDR = '127.0.0.1:18105' }
+    # director 读快照走 FACTS_BASE_URL（不是 FACTS_ADDR），必须显式指向本脚本起的事实服务。
+    $procs += Start-Svc -Name 'st-director' -Base $directorBase -EnvVars @{
+        DIRECTOR_ADDR     = '127.0.0.1:18105'
+        FACTS_BASE_URL    = $factsBase
+        GATEWAY_BASE_URL  = $gatewayBase
+    }
 
     $sid = New-Session
     $hdr = @{ 'X-Watch-Session' = $sid }
@@ -196,6 +206,65 @@ try {
         $w = Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$ended/stage") -Body @{ visibility = 'static' } -Headers @{ 'X-Watch-Session' = $ended }
         Check 'st5' '结束后写入被拒' ($w.Status -eq 403) ('状态 {0}' -f $w.Status)
     }
+    if (Want 'st6' -or Want 'st7' -or Want 'st8' -or Want 'st9') {
+        # 动作相关用例用新会话：前面的隐藏用例已把原会话收缩，不能复用。
+        $asid = New-Session
+        $ahdr = @{ 'X-Watch-Session' = $asid }
+        Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact', version = app.stage_config.version + 1" -f $asid) | Out-Null
+        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false where session_id = '{0}'" -f $asid) | Out-Null
+
+        if (Want 'st6') {
+            # 待确认：状态应为 awaiting，动作必须被拒。
+            Invoke-Sql "update app.match_snapshots set state = 'waiting', completeness = 'waiting' where match_id = 'demo-001'" | Out-Null
+            $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$asid/stage") -Headers $ahdr
+            Check 'st6' '待确认时状态为 awaiting' ($g.Json.state -eq 'awaiting') ('状态 {0}' -f $g.Json.state)
+            $a = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-pending' } -Headers $ahdr
+            Check 'st6' '待确认时动作被拒' ($a.Json.decision -eq 'no_motion') ('决定 {0} 原因 {1}' -f $a.Json.decision, $a.Json.reason)
+        }
+
+        if (Want 'st7') {
+            # 已确认：往账本追加一条确认条目，投影才会给出 confirmed。
+            Invoke-Sql ("insert into app.fact_ledger_entries (entry_id, match_id, position, entry_type, slot, payload, operation_id, actor) select 'e_st7_confirmed', 'demo-001', coalesce(max(position),0) + 1, 'confirmed', 'match_stage', '{}'::jsonb, 'op_st7_confirmed', 'stage-scenario' from app.fact_ledger_entries where match_id = 'demo-001' on conflict (entry_id) do nothing") | Out-Null
+            # 快照读的是投影缓存，两处一起改才不会停在 waiting。
+            Invoke-Sql "update app.match_snapshots set state = 'confirmed', completeness = 'confirmed' where match_id = 'demo-001'" | Out-Null
+            $g = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$asid/stage") -Headers $ahdr
+            Check 'st7' '已确认时状态回到 baseline' ($g.Json.state -eq 'baseline') ('状态 {0}' -f $g.Json.state)
+            $a = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v1' } -Headers $ahdr
+            Check 'st7' '已确认且紧凑档时执行一次 L1' ($a.Json.decision -eq 'motion' -and $a.Json.intensity -eq 'L1') ('决定 {0} 强度 {1}' -f $a.Json.decision, $a.Json.intensity)
+        }
+
+        if (Want 'st8') {
+            $again = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v1' } -Headers $ahdr
+            Check 'st8' '同一事实版本重复投递只执行一次' ($again.Json.decision -eq 'duplicate') ('决定 {0}' -f $again.Json.decision)
+            $cool = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v2' } -Headers $ahdr
+            Check 'st8' '冷却窗口内的新版本被抑制' ($cool.Json.decision -eq 'cooldown') ('决定 {0}' -f $cool.Json.decision)
+        }
+
+        if (Want 'st9') {
+            # 隐藏视为打断：本场不再触发同类动作，即使重新打开紧凑档。
+            Invoke-Api -Base $directorBase -Method PATCH -Path ("/v1/watch-sessions/$asid/stage") -Body @{ visibility = 'hidden' } -Headers $ahdr | Out-Null
+            Invoke-Sql ("update app.stage_config set visibility = 'compact' where session_id = '{0}'" -f $asid) | Out-Null
+            $a = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'glance_info'; fact_snapshot_version = 'fact-v3' } -Headers $ahdr
+            Check 'st9' '打断后本场同类动作不再触发' ($a.Json.decision -eq 'no_motion') ('决定 {0}' -f $a.Json.decision)
+        }
+    }
+
+    if (Want 'st10') {
+        # 资产缺失：把台账临时改成只剩静态占位，目录引用就断了。
+        $ledgerPath = Join-Path $repoRoot 'packages/assets/ledger.json'
+        $backup = [System.IO.File]::ReadAllText($ledgerPath, [System.Text.Encoding]::UTF8)
+        try {
+            $obj = $backup | ConvertFrom-Json
+            $obj.assets = @($obj.assets | Where-Object { $_.asset_id -ne 'placeholder_compact' })
+            [System.IO.File]::WriteAllText($ledgerPath, ($obj | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+            & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check-assets.ps1') *> $null
+            Check 'st10' '资产缺失时台账校验失败' ($LASTEXITCODE -ne 0) ('exit=' + $LASTEXITCODE)
+        } finally {
+            [System.IO.File]::WriteAllText($ledgerPath, $backup, (New-Object System.Text.UTF8Encoding($false)))
+        }
+        & pwsh -NoProfile -File (Join-Path $repoRoot 'scripts/check-assets.ps1') *> $null
+        Check 'st10' '台账恢复后校验通过' ($LASTEXITCODE -eq 0) ('exit=' + $LASTEXITCODE)
+    }
 } finally {
     foreach ($p in $procs) { Stop-Svc -Proc $p }
     foreach ($k in $oldEnv.Keys) {
@@ -204,6 +273,7 @@ try {
     if ($script:created.Count -gt 0) {
         $ids = ($script:created | ForEach-Object { "'$_'" }) -join ','
         try {
+            Invoke-Sql "delete from app.fact_ledger_entries where entry_id = 'e_st7_confirmed'" | Out-Null
             Invoke-Sql ("delete from app.stage_config where session_id in ($ids)") | Out-Null
             Invoke-Sql ("delete from app.watch_sessions where session_id in ($ids)") | Out-Null
         } catch { }

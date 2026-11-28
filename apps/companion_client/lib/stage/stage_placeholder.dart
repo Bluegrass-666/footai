@@ -14,11 +14,33 @@ class StagePlaceholder extends StatelessWidget {
   const StagePlaceholder({
     super.key,
     required this.visibility,
+    this.state = 'baseline',
     this.statusLine = '这场我在，按你的节奏看。',
   });
 
   final StageVisibility visibility;
+
+  /// 表演状态：只影响一句状态文字，不引入任何动画。
+  final String state;
   final String statusLine;
+
+  /// 状态文字：说明"此刻服务在做什么"，不描述角色感受。
+  String get _line {
+    switch (state) {
+      case 'awaiting':
+        return '正在核对，先等一等。';
+      case 'quiet':
+        return '安静看球中。';
+      case 'closing':
+        return '本场已经结束。';
+      case 'user_turn':
+        return '在听你说。';
+      case 'degraded':
+        return '本场使用简化呈现。';
+      default:
+        return statusLine;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,11 +72,11 @@ class StagePlaceholder extends StatelessWidget {
               child: Text('球友', style: theme.textTheme.labelLarge),
             ),
             const SizedBox(height: 12),
-            Text(statusLine, style: theme.textTheme.bodyMedium),
+            Text(_line, style: theme.textTheme.bodyMedium),
             if (visibility == StageVisibility.compact) ...[
               const SizedBox(height: 4),
               Text(
-                '更丰富的表现会在后续版本出现，本场两种模式的文字与控制完全一致。',
+                '紧凑档可以有一次很轻的动作；文字与控制两种模式始终一致。',
                 style: theme.textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),

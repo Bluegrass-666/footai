@@ -12,9 +12,11 @@ import (
 type View struct {
 	SessionID          string  `json:"session_id"`
 	Visibility         string  `json:"visibility"`
+	State              string  `json:"state"`
 	Version            int     `json:"version"`
 	DerivedFromSession string  `json:"derived_from_session"`
 	DegradedReason     *string `json:"degraded_reason"`
+	LastAction         *string `json:"last_action"`
 }
 
 // Store 是舞台配置的持久层。
@@ -37,25 +39,38 @@ func (s *Store) Close() { s.pool.Close() }
 // Ping 检查数据库可达性。
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
+// sessionRow 是派生状态所需的会话字段。
+type sessionRow struct {
+	State             string
+	MatchID           string
+	DisplayMode       string
+	VisibilityProfile string
+	Quiet             bool
+	TextOnly          bool
+	LowMotion         bool
+}
+
 // sessionContext 读取派生所需的会话条件；会话不存在返回 pgx.ErrNoRows。
-func (s *Store) sessionContext(ctx context.Context, sessionID string) (state, displayMode, visibilityProfile string, err error) {
-	err = s.pool.QueryRow(ctx, `
-		select state, display_mode, visibility_profile
+func (s *Store) sessionContext(ctx context.Context, sessionID string) (sessionRow, error) {
+	var row sessionRow
+	err := s.pool.QueryRow(ctx, `
+		select state, match_id, display_mode, visibility_profile, quiet, text_only, low_motion
 		from app.watch_sessions where session_id = $1`, sessionID).
-		Scan(&state, &displayMode, &visibilityProfile)
-	return
+		Scan(&row.State, &row.MatchID, &row.DisplayMode, &row.VisibilityProfile,
+			&row.Quiet, &row.TextOnly, &row.LowMotion)
+	return row, err
 }
 
 // Get 读取当前舞台视图。
 //
 // 没有行时按默认 static 返回（首次进入即默认最保守的可见形式）。
-func (s *Store) Get(ctx context.Context, sessionID string) (*View, error) {
-	state, displayMode, profile, err := s.sessionContext(ctx, sessionID)
+func (s *Store) Get(ctx context.Context, sessionID string) (*View, Control, string, error) {
+	row, err := s.sessionContext(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, pgx.ErrNoRows
+		return nil, Control{}, "", pgx.ErrNoRows
 	}
 	if err != nil {
-		return nil, err
+		return nil, Control{}, "", err
 	}
 
 	stored := Static
@@ -68,16 +83,23 @@ func (s *Store) Get(ctx context.Context, sessionID string) (*View, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		version = 0
 	} else if err != nil {
-		return nil, err
+		return nil, Control{}, "", err
 	}
 
-	vis, from := Derive(stored, state, displayMode, profile)
+	vis, from := Derive(stored, row.State, row.DisplayMode, row.VisibilityProfile)
 	v := &View{
 		SessionID:          sessionID,
 		Visibility:         string(vis),
 		Version:            version,
 		DerivedFromSession: from,
 		DegradedReason:     reason,
+	}
+	ctrl := Control{
+		Ended:      row.State == "ended" || row.State == "expired" || row.State == "deleted",
+		Quiet:      row.Quiet,
+		TextOnly:   row.TextOnly,
+		LowMotion:  row.LowMotion,
+		Visibility: vis,
 	}
 	switch from {
 	case FromDeleted:
@@ -90,7 +112,7 @@ func (s *Store) Get(ctx context.Context, sessionID string) (*View, error) {
 		r := ReasonSharedDisplay
 		v.DegradedReason = &r
 	}
-	return v, nil
+	return v, ctrl, row.MatchID, nil
 }
 
 // Set 写入用户选择并推进版本。
@@ -100,17 +122,17 @@ func (s *Store) Set(ctx context.Context, sessionID string, want Visibility, expe
 	if !Selectable(want) {
 		return nil, ErrInvalidVisibility
 	}
-	state, displayMode, profile, err := s.sessionContext(ctx, sessionID)
+	row, err := s.sessionContext(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, pgx.ErrNoRows
 	}
 	if err != nil {
 		return nil, err
 	}
-	if state == "deleted" || state == "ended" || state == "expired" {
+	if row.State == "deleted" || row.State == "ended" || row.State == "expired" {
 		return nil, ErrStageClosed
 	}
-	if displayMode == "shared" || profile == "shared" {
+	if row.DisplayMode == "shared" || row.VisibilityProfile == "shared" {
 		return nil, ErrStageClosed
 	}
 

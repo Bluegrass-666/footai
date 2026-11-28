@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.13.0
+  version: 1.14.0
   description: |
+    契约版本 1.14.0（CP5b 增量，向后兼容）：新增表演状态与动作请求。状态取
+    baseline / awaiting / user_turn / quiet / closing / degraded（reaction 在动作门
+    放行前不可达）；动作只能来自目录，L1 仅在 compact 下可执行，同一事实版本只执行
+    一次。1.13.0 的可见性语义不变。
+
     契约版本 1.13.0（CP5a 增量，向后兼容）：新增舞台可见性读取与切换。三档
     hidden / static / compact，closed 由会话结束或删除派生；共享显示下服务端拒绝。
     可见性不写入偏好、许可或关系状态。1.12.0 的风险动作语义不变。
@@ -1781,6 +1786,36 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
 
+  /v1/watch-sessions/{id}/stage/actions:
+    post:
+      tags: [sessions]
+      operationId: requestStageAction
+      description: |
+        请求执行目录中的一个动作。返回 decision：motion / no_motion / duplicate / cooldown。
+        目录外的 action_id 一律 no_motion；L1 只在 compact 下可执行；同一
+        fact_snapshot_version + action_id 只执行一次；用户打断后本场不再触发。
+      summary: 请求一次舞台动作
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StageActionRequest"
+      responses:
+        "200":
+          description: 动作请求结论
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StageActionDecision"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/watch-sessions/{id}/stage:
     get:
       tags: [sessions]
@@ -2055,15 +2090,43 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Consent" }
         count: { type: integer }
+    StageActionRequest:
+      type: object
+      required: [action_id, fact_snapshot_version]
+      properties:
+        action_id: { type: string }
+        fact_snapshot_version: { type: string }
+    StageActionDecision:
+      type: object
+      required: [session_id, action_id, decision, state]
+      properties:
+        session_id: { type: string }
+        action_id: { type: string }
+        decision:
+          type: string
+          enum: [motion, no_motion, duplicate, cooldown]
+        state:
+          type: string
+          enum: [baseline, awaiting, user_turn, quiet, closing, degraded]
+        intensity:
+          type: string
+          enum: [L0, L1]
+        max_duration_ms: { type: integer, minimum: 0 }
+        fallback: { type: string }
+        reason: { type: string }
     StageConfig:
       type: object
       description: 本场舞台可见性。关闭状态由会话边界派生，不落库。
-      required: [session_id, visibility, version]
+      required: [session_id, visibility, state, version]
       properties:
         session_id: { type: string }
         visibility:
           type: string
           enum: [hidden, static, compact, closed]
+        state:
+          type: string
+          enum: [baseline, awaiting, user_turn, quiet, closing, degraded]
+          description: 表演状态。reaction/focus 在动作门（L2）放行前不可达。
         version: { type: integer, minimum: 1 }
         derived_from_session:
           type: string
@@ -2072,6 +2135,9 @@ components:
         degraded_reason:
           type: [string, "null"]
           enum: [shared_display, session_ended, session_deleted, component_failed, null]
+        last_action:
+          type: [string, "null"]
+          description: 本场最近一次执行的动作标识；没有则为 null。
     StageVisibilityUpdate:
       type: object
       required: [visibility]

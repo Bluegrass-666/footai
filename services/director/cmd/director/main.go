@@ -78,7 +78,12 @@ func main() {
 		os.Exit(1)
 	}
 	defer stageStore.Close()
-	stage.Handler{Store: stageStore, Logger: logger}.Register(mux)
+	stage.Handler{
+		Store:   stageStore,
+		Runtime: stage.NewRuntime(),
+		Source:  src2(cfg),
+		Logger:  logger,
+	}.Register(mux)
 
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, logger))
