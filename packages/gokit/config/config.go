@@ -24,7 +24,7 @@ const (
 )
 
 // FeatureKeys 把环境变量名映射到 /version 中输出的小写下划线键名。
-// 八项在首轮必须保持 false，只有新的决策记录才能打开。
+// 九项在首轮必须保持 false，只有新的决策记录才能打开。
 var FeatureKeys = map[string]string{
 	"FEATURE_CROSS_MATCH_MEMORY":         "feature_cross_match_memory",
 	"FEATURE_POST_MATCH_NOTIFICATIONS":   "feature_post_match_notifications",
@@ -34,6 +34,7 @@ var FeatureKeys = map[string]string{
 	"FEATURE_RESEARCH_RECRUITMENT":       "feature_research_recruitment",
 	"FEATURE_STABLE_IDENTITY":            "feature_stable_identity",
 	"FEATURE_IDENTITY_RECOVERY":          "feature_identity_recovery",
+	"FEATURE_RELATIONSHIP_MEMORY":        "feature_relationship_memory",
 }
 
 // defaultPorts 定义每个服务的默认本机端口（施工设计 §6.4）。

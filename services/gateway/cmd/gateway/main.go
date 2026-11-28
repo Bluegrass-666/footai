@@ -100,12 +100,17 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
 
 	// D3：身份与资料入口默认关闭；关闭时整组路由不注册，访问结果为 404。
+	relationshipEnabled := cfg.Features["feature_relationship_memory"]
 	if cfg.Features["feature_stable_identity"] {
-		registerProfileRoutes(mux, st, logger)
+		registerProfileRoutes(mux, st, logger, relationshipEnabled)
 	}
 	// D6：恢复需要身份与恢复两个开关同时打开。
 	if cfg.Features["feature_stable_identity"] && cfg.Features["feature_identity_recovery"] {
 		registerRecoveryRoutes(mux, st, logger)
+	}
+	// CP4a：许可与关系状态；需要身份与关系能力两个开关同时打开。
+	if cfg.Features["feature_stable_identity"] && relationshipEnabled {
+		registerConsentRoutes(mux, st, logger)
 	}
 
 	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)

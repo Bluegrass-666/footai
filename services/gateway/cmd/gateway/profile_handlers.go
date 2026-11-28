@@ -28,20 +28,22 @@ const (
 )
 
 var allowedPreferenceKinds = map[string]bool{
-	"info_density":      true,
-	"sound_mode":        true,
+	"info_density":       true,
+	"sound_mode":         true,
 	"low_motion_default": true,
-	"quiet_default":     true,
+	"quiet_default":      true,
+	"team_preference":    true,
+	"explains_terms":     true,
 }
 
-func registerProfileRoutes(mux *http.ServeMux, st *store.Store, logger *slog.Logger) {
+func registerProfileRoutes(mux *http.ServeMux, st *store.Store, logger *slog.Logger, relationshipEnabled bool) {
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/identity-requests", handleIdentityRequest(st, logger))
 	mux.HandleFunc("POST /v1/identity-confirmations/{id}", handleIdentityConfirm(st, logger))
 	mux.HandleFunc("GET /v1/subjects/me", handleGetMe(st, logger))
 	mux.HandleFunc("DELETE /v1/subjects/me", handleDeleteMe(st, logger))
 
 	mux.HandleFunc("GET /v1/preferences", handleListPreferences(st, logger))
-	mux.HandleFunc("POST /v1/preferences", handleCreatePreference(st, logger))
+	mux.HandleFunc("POST /v1/preferences", handleCreatePreference(st, logger, relationshipEnabled))
 	mux.HandleFunc("PATCH /v1/preferences/{id}", handleUpdatePreference(st, logger))
 	mux.HandleFunc("DELETE /v1/preferences/{id}", handleDeletePreference(st, logger))
 
@@ -222,7 +224,7 @@ func handleListPreferences(st *store.Store, logger *slog.Logger) http.HandlerFun
 	}
 }
 
-func handleCreatePreference(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+func handleCreatePreference(st *store.Store, logger *slog.Logger, relationshipEnabled bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, ok := personalContext(w, r, st, logger)
 		if !ok {
@@ -259,6 +261,10 @@ func handleCreatePreference(st *store.Store, logger *slog.Logger) http.HandlerFu
 		purpose := strings.TrimSpace(req.Purpose)
 		if purpose == "" || len([]rune(purpose)) > 200 {
 			httpx.WriteError(w, r, http.StatusBadRequest, "purpose_required", "需要说明这项偏好的用途")
+			return
+		}
+		// CP4a：关系能力打开时，先有许可再有资料；没有许可不落库，也不假装成功。
+		if relationshipEnabled && !requireConsent(w, r, st, v.SubjectID, req.Kind) {
 			return
 		}
 
@@ -602,6 +608,9 @@ func writeProfileError(w http.ResponseWriter, r *http.Request, logger *slog.Logg
 	case errors.Is(err, store.ErrIdempotencyConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "idempotency_conflict",
 			"这次操作与之前不一致，请重新确认")
+	case errors.Is(err, store.ErrVersionConflict):
+		httpx.WriteError(w, r, http.StatusConflict, "version_conflict",
+			"这项内容已经被更新过，请按最新状态重新选择")
 	default:
 		logger.Error("资料请求失败", "err", err.Error())
 		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable",

@@ -50,6 +50,40 @@ class ProfilePreference {
   String get stateLabel => state == 'paused' ? '已暂停' : '使用中';
 }
 
+// CP4a：一张许可卡。界面只呈现"能用什么、用在哪、什么时候失效、怎么关"，
+// 不呈现任何状态名、等级或成就式文案（51 号 §2.3、H3 保守处理）。
+class ProfileConsent {
+  const ProfileConsent({
+    required this.scope,
+    required this.consentType,
+    required this.granted,
+    required this.expiresAt,
+  });
+
+  final String scope;
+  final String consentType;
+  final bool granted;
+  final String? expiresAt;
+
+  static const Map<String, String> scopeLabels = {
+    'info_density': '信息密度',
+    'sound_mode': '声音方式',
+    'team_preference': '主队偏好',
+    'explains_terms': '解释术语',
+  };
+
+  static const Map<String, String> scopePurposes = {
+    'info_density': '决定本场说得更细还是更简短',
+    'sound_mode': '决定文字还是声音为先',
+    'team_preference': '按你选的主队过滤默认解释',
+    'explains_terms': '遇到术语时顺带解释一句',
+  };
+
+  String get label => scopeLabels[scope] ?? scope;
+  String get purpose => scopePurposes[scope] ?? '';
+  String get expiryLabel => expiresAt == null ? '还没有设置到期，可以随时设定' : '到期：$expiresAt';
+}
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
@@ -72,6 +106,10 @@ class _ProfilePageState extends State<ProfilePage> {
   String? _status;
   ProfileSubject? _subject;
   List<ProfilePreference> _preferences = const [];
+  List<ProfileConsent> _consents = const [];
+  List<String> _capabilities = const [];
+  List<String> _needsReview = const [];
+  bool _consentsAvailable = false;
   String? _challengeId;
   String? _demoCode;
 
@@ -79,6 +117,15 @@ class _ProfilePageState extends State<ProfilePage> {
 
   String _newKey(String action) =>
       'ui-$action-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(10000)}';
+
+  String _codeOf(http.Response response) {
+    try {
+      final json = jsonDecode(response.body) as Map<String, dynamic>;
+      return json['code'] as String? ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
 
   @override
   void initState() {
@@ -104,6 +151,7 @@ class _ProfilePageState extends State<ProfilePage> {
             displayName: json['display_name'] as String?,
           );
           await _loadPreferences();
+          await _loadConsents();
           if (mounted) setState(() => _mode = _Mode.verified);
           return;
         case 403:
@@ -145,6 +193,85 @@ class _ProfilePageState extends State<ProfilePage> {
         version: (p['version'] as num?)?.toInt() ?? 1,
       );
     }).toList();
+  }
+
+  // 读取许可卡与派生能力。关系能力关闭时接口不存在（404），界面不显示这一节。
+  Future<void> _loadConsents() async {
+    try {
+      final response = await http
+          .get(Uri.parse('${widget.baseUrl}/v1/consents'), headers: _headers)
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 404) {
+        _consentsAvailable = false;
+        _consents = const [];
+        return;
+      }
+      _consentsAvailable = response.statusCode == 200;
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final items = (json['consents'] as List<dynamic>? ?? []);
+        _consents = items.map((raw) {
+          final c = raw as Map<String, dynamic>;
+          return ProfileConsent(
+            scope: c['scope'] as String? ?? '',
+            consentType: c['consent_type'] as String? ?? '',
+            granted: (c['state'] as String? ?? '') == 'granted',
+            expiresAt: c['expires_at'] as String?,
+          );
+        }).toList();
+      }
+      final state = await http
+          .get(Uri.parse('${widget.baseUrl}/v1/relationship-state'), headers: _headers)
+          .timeout(const Duration(seconds: 5));
+      if (state.statusCode == 200) {
+        final json = jsonDecode(state.body) as Map<String, dynamic>;
+        _capabilities = ((json['active_capabilities'] as List<dynamic>?) ?? [])
+            .map((v) => v.toString())
+            .toList();
+        _needsReview = ((json['needs_review'] as List<dynamic>?) ?? [])
+            .map((v) => v.toString())
+            .toList();
+      }
+    } catch (_) {
+      _consentsAvailable = false;
+    }
+  }
+
+  Future<void> _toggleConsent(String scope, String consentType, bool on) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final response = await http
+          .post(
+            Uri.parse('${widget.baseUrl}/v1/consents'),
+            headers: {
+              ..._headers,
+              'Content-Type': 'application/json',
+              'Idempotency-Key': _newKey('consent'),
+            },
+            body: jsonEncode({
+              'consent_type': consentType,
+              'scope': scope,
+              'state': on ? 'granted' : 'revoked',
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 201) {
+        await _loadConsents();
+        if (mounted) {
+          setState(() => _status = on ? '已允许，本场立即生效。' : '已关闭，下次不会再使用这项。');
+        }
+      } else {
+        setState(() => _status = '暂时无法保存这项选择，请稍后再试。');
+      }
+    } catch (_) {
+      setState(() => _status = '暂时无法保存这项选择，请稍后再试。');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _startIdentity() async {
@@ -235,6 +362,10 @@ class _ProfilePageState extends State<ProfilePage> {
       if (response.statusCode == 201) {
         await _loadPreferences();
         if (mounted) setState(() => _status = '已保存。你可以在下一场之前随时删除。');
+      } else if (response.statusCode == 403 && _codeOf(response) == 'CONSENT_REQUIRED') {
+        setState(() => _status = '这项还没有被你允许；先在上面打开对应的一项即可。');
+      } else if (response.statusCode == 409 && _codeOf(response) == 'CONSENT_EXPIRED') {
+        setState(() => _status = '这项的允许已经到期，需要重新选择。');
       } else {
         setState(() => _status = '暂时无法保存，请稍后再试。');
       }
@@ -426,7 +557,30 @@ class _ProfilePageState extends State<ProfilePage> {
     ];
   }
 
+  // 界面只呈现"能用什么"，不呈现状态名或等级。
+  List<ProfileConsent> _consentRows() {
+    const defaults = [
+      ProfileConsent(
+          scope: 'info_density', consentType: 'expression_preference', granted: false, expiresAt: null),
+      ProfileConsent(
+          scope: 'sound_mode', consentType: 'expression_preference', granted: false, expiresAt: null),
+      ProfileConsent(
+          scope: 'team_preference', consentType: 'match_preference', granted: false, expiresAt: null),
+      ProfileConsent(
+          scope: 'explains_terms', consentType: 'match_preference', granted: false, expiresAt: null),
+    ];
+    return defaults.map((base) {
+      for (final c in _consents) {
+        if (c.scope == base.scope) return c;
+      }
+      return base;
+    }).toList();
+  }
+
   List<Widget> _verifiedBody(ThemeData theme) {
+    final activeLabels = _capabilities
+        .map((s) => ProfileConsent.scopeLabels[s] ?? s)
+        .join('、');
     return [
       Text(
         '可管理身份：${_subject?.displayName ?? '未命名'}',
@@ -435,6 +589,31 @@ class _ProfilePageState extends State<ProfilePage> {
       const SizedBox(height: 4),
       const Text('这里只保存你主动选择的内容；删除会立即停止引用。'),
       const Divider(height: 32),
+      if (_consentsAvailable) ...[
+        Text('你允许我按什么方式说', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
+        const Text('每一项都能单独关掉；关掉后本场与以后都不再使用，也不影响你继续看球。'),
+        const SizedBox(height: 8),
+        for (final item in _consentRows())
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: item.granted,
+            onChanged:
+                _busy ? null : (v) => _toggleConsent(item.scope, item.consentType, v),
+            title: Text(item.label),
+            subtitle: Text('${item.purpose}\n${item.expiryLabel}'),
+          ),
+        const SizedBox(height: 4),
+        Text('当前生效：${activeLabels.isEmpty ? '没有允许任何一项' : activeLabels}'),
+        if (_needsReview.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          const Text(
+            '有几项还没有设定到期时间，你可以随时补上。',
+            style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
+          ),
+        ],
+        const Divider(height: 32),
+      ],
       if (_preferences.isEmpty)
         const Text('还没有保存任何偏好。')
       else

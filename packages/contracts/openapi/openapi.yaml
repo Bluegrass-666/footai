@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.8.0
+  version: 1.9.0
   description: |
+    契约版本 1.9.0（CP4a 增量，向后兼容）：新增关系许可与派生状态。新增许可卡
+    （列出、创建、全部撤回）与只读关系状态；状态由生效许可与未到期对象现算，不落库，
+    不含 id、历史或分数字段。新增错误码 CONSENT_REQUIRED / CONSENT_EXPIRED /
+    RELATIONSHIP_GUARDRAIL，新增开关 FEATURE_RELATIONSHIP_MEMORY（默认 false；
+    关闭时整组路由不注册，访问 404）。1.8.0 的语音合成与播放语义不变。
+
     契约版本 1.8.0（CP3a 增量，向后兼容）：新增语音合成（建立合成、读取音频）与
     播放状态（读取、迁移）。音频只驻内存 120 秒，不落盘；回合取消、会话结束或版本变化后
     读取返回 410。共享显示下音频返回 403。本版本 text_only 语义不变：仍无真实声音，
@@ -1591,6 +1597,125 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /v1/consents:
+    get:
+      tags: [profile]
+      operationId: listConsents
+      summary: 列出许可卡
+      description: |
+        只返回本人主体的许可卡。共享显示 403，已删除会话 410。
+        FEATURE_RELATIONSHIP_MEMORY 关闭时整组路由不注册，访问得到 404。
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
+      responses:
+        "200":
+          description: 许可卡列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+    post:
+      tags: [profile]
+      operationId: createConsent
+      summary: 创建或更新一张许可卡
+      description: |
+        一张卡只对应一个对象、一个用途、一个范围与一个到期策略。
+        `scope` 必填：缺少范围的批量写入返回 400 bad_request，不产生任何副作用。
+        携带 `expected_version` 时校验版本，旧版本返回 409 version_conflict。
+        没有许可保存受保护对象时返回 403 CONSENT_REQUIRED；许可到期返回 409 CONSENT_EXPIRED。
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConsentCreate"
+      responses:
+        "201":
+          description: 已生效的许可卡
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Consent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          description: 不支持的许可类型或范围（unsupported_consent_scope）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/consents/reset:
+    post:
+      tags: [profile]
+      operationId: resetConsents
+      summary: 撤回全部许可
+      description: |
+        撤回全部许可卡，关系状态回到 initial。只撤回许可，不删除偏好对象，
+        也不代替各自的删除动作。
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 撤回后的许可列表（空）与派生状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConsentList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /v1/relationship-state:
+    get:
+      tags: [profile]
+      operationId: getRelationshipState
+      summary: 当前关系能力与派生状态
+      description: |
+        只读派生结果：由生效许可与未到期对象现算，不落库、不含状态 id、
+        不含历史、不含任何分数字段。状态名只用于服务内部与门禁断言，
+        用户端只展示能力清单与关闭入口。
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
+      responses:
+        "200":
+          description: 派生状态与能力集
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RelationshipState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+
 components:
   parameters:
     AdminToken:
@@ -1636,7 +1761,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Forbidden:
-      description: 无权限或共享环境（unauthorized_scope / identity_required）
+      description: 无权限或共享环境（unauthorized_scope / identity_required / CONSENT_REQUIRED）
       content:
         application/json:
           schema:
@@ -1648,7 +1773,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Conflict:
-      description: 状态冲突（session_ended / version_conflict / idempotency_conflict / identity_exists / capability_unavailable）
+      description: 状态冲突（session_ended / version_conflict / idempotency_conflict / identity_exists / capability_unavailable / CONSENT_EXPIRED / RELATIONSHIP_GUARDRAIL）
       content:
         application/json:
           schema:
@@ -1702,7 +1827,7 @@ components:
           enum: [local, staging, production]
         features:
           type: object
-          description: 八个 FEATURE_* 的布尔值，键名小写下划线。
+          description: 九个 FEATURE_* 的布尔值，键名小写下划线。
           additionalProperties: { type: boolean }
           properties:
             feature_cross_match_memory: { type: boolean }
@@ -1713,6 +1838,80 @@ components:
             feature_research_recruitment: { type: boolean }
             feature_stable_identity: { type: boolean }
             feature_identity_recovery: { type: boolean }
+            feature_relationship_memory: { type: boolean }
+    Consent:
+      type: object
+      description: 一张许可卡。一个对象、一个用途、一个范围、一个到期策略。
+      required: [consent_id, consent_type, scope, state, purpose_version, notice_version, granted_at]
+      properties:
+        consent_id: { type: string, examples: [cs_7d21] }
+        consent_type:
+          type: string
+          enum: [expression_preference, match_preference]
+        scope:
+          type: string
+          description: 被许可的对象类型（偏好类型名）。
+          examples: [info_density, team_preference]
+        state:
+          type: string
+          enum: [granted, paused, revoked, expired]
+        purpose_version: { type: integer, minimum: 1 }
+        notice_version: { type: string, examples: [consent-v1] }
+        granted_at: { type: string, format: date-time }
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: null 表示用户尚未选择到期，界面须提示可设置，不视为长期。
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+    ConsentCreate:
+      type: object
+      description: 创建或更新一张许可卡。scope 必填。
+      required: [consent_type, scope]
+      properties:
+        consent_type:
+          type: string
+          enum: [expression_preference, match_preference]
+        scope:
+          type: string
+          description: 必填；缺少范围的批量写入被拒绝。
+        state:
+          type: string
+          enum: [granted, paused, revoked]
+          default: granted
+          description: 撤回单张卡时传 revoked；全部撤回请使用 /v1/consents/reset。
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+        expected_version:
+          type: integer
+          minimum: 1
+    ConsentList:
+      type: object
+      required: [consents, count]
+      properties:
+        consents:
+          type: array
+          items: { $ref: "#/components/schemas/Consent" }
+        count: { type: integer }
+    RelationshipState:
+      type: object
+      description: 派生结果。不含状态 id、不含历史、不含分数与等级字段。
+      required: [state, active_capabilities, needs_review, evaluated_at]
+      properties:
+        state:
+          type: string
+          enum: [initial, calibrated, shared_watching]
+        active_capabilities:
+          type: array
+          items: { type: string }
+          description: 当前生效的对象范围，如 info_density、team_preference。
+        needs_review:
+          type: array
+          items: { type: string }
+          description: 用户尚未选择到期的范围，界面须提示可设置。
+        evaluated_at: { type: string, format: date-time }
     Error:
       type: object
       description: 统一错误结构。不返回堆栈、不返回内部路径。
@@ -1724,6 +1923,9 @@ components:
             - session_ended
             - unauthorized_scope
             - idempotency_conflict
+            - CONSENT_REQUIRED
+            - CONSENT_EXPIRED
+            - RELATIONSHIP_GUARDRAIL
         message:
           type: string
           description: 面向用户的中性说明。

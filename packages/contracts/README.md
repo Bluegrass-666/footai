@@ -10,13 +10,20 @@
 
 ```
 contracts/
-├─ openapi/openapi.yaml     三个健康端点 + 统一错误结构（S2 只有这些）
-├─ events/events.md         九个高风险事件：含义 / 用户后果 / 附带状态 / 停止行为
-└─ domain/glossary.md       契约级术语登记（16 条），完整词汇见 ../../CONTEXT.md
+├─ openapi/openapi.yaml     三个健康端点 + 本场会话、身份与资料、事实、语音、陪看、投递、合成、播放、许可与关系状态
+├─ events/events.md         二十九个高风险事件：含义 / 用户后果 / 附带状态 / 停止行为
+└─ domain/glossary.md       契约级术语登记（45 条），完整词汇见 ../../CONTEXT.md
 ```
 
 - **版本**：`info.version` 与 `contract_version` 同步；破坏性变更升主版本并写兼容策略。
 - **禁止**：一个状态只存在于某位成员的说明里；只描述工程动作而没有用户后果的事件；"先留个通用字段"。
+
+### 版本记录
+
+| 版本 | 增量 | 兼容性 |
+|---|---|---|
+| 1.9.0 | CP4a：许可卡（列出 / 创建 / 全部撤回）、只读关系状态、`CONSENT_REQUIRED` / `CONSENT_EXPIRED` / `RELATIONSHIP_GUARDRAIL`、开关 `FEATURE_RELATIONSHIP_MEMORY` | 向后兼容：只新增路径、错误码与开关；既有路径的请求与响应不变 |
+| 1.8.0 | CP3a：语音合成与播放状态 | 向后兼容 |
 
 ## 场景验收
 

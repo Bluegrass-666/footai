@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -114,7 +114,7 @@ function Get-AppendixTermNames {
 }
 
 function Test-VocabularyConsistency {
-    $terms = @('身份主体', '访客主体', '观看会话', '设备环境', '授权', '删除请求', '共同记录')
+    $terms = @('身份主体', '访客主体', '观看会话', '设备环境', '授权', '删除请求', '共同记录', '关系状态', '许可卡', '记忆对象')
     $mirrors = @(
         [pscustomobject]@{ Label = 'CONTEXT.md'; Path = (Join-Path $repoRoot 'CONTEXT.md'); Mode = 'table' },
         [pscustomobject]@{ Label = 'packages/contracts/domain/glossary.md'; Path = (Join-Path $repoRoot 'packages\contracts\domain\glossary.md'); Mode = 'table' }
@@ -184,6 +184,10 @@ function Test-DecFiles {
         'research\decisions\DEC-0003-identity-subjects.md',
         'research\decisions\DEC-0004-domain-boundaries.md'
     )
+    # 51 号：关系许可与派生状态是 L3 变更，决策记录必须单独落盘。
+    if ($Stage -eq 'CP4a') {
+        $required += 'research\decisions\DEC-0007-relationship-permission-derived.md'
+    }
     $missing = @()
     foreach ($rel in $required) {
         if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
@@ -193,7 +197,7 @@ function Test-DecFiles {
     if ($missing.Count -gt 0) {
         return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺决策记录：' + ($missing -join ', ')) }
     }
-    return [pscustomobject]@{ Status = 'PASS'; Detail = 'DEC-0003 / DEC-0004 存在' }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = ('决策记录齐全（{0} 份）' -f $required.Count) }
 }
 
 function Test-Handovers {
@@ -426,6 +430,15 @@ if ($Stage -eq 'CP3') {
             Kind = 'script'; Name = '场景：companion-tts-scenario.ps1 -Case all'
             Path = 'scripts/companion-tts-scenario.ps1'; Args = @('-Case', 'all')
         })
+}
+
+if ($Stage -eq 'CP4a') {
+    # CP4a：许可卡、派生状态、隔离与幂等。记忆召回与删除屏障属 CP4b。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：relationship-scenario.ps1 -Case all'
+            Path = 'scripts/relationship-scenario.ps1'; Args = @('-Case', 'all')
+        })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
 }
 
 if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {
