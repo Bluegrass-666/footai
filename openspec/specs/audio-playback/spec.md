@@ -73,7 +73,7 @@ director MUST 维护 `idle/armed/playing/stopped/ended/blocked` 六态，并作�
 
 ### Requirement: 两个事件 MUST 有真实发射点且不得越过取消
 
-`audio.ready` 与 `playback.changed` MUST 在登记的事件清单里各有一个真实发射点。`audio.ready` MUST NOT 在回合已取消、会话已结束或音频已作废时发出；`playback.changed` MUST 携带状态与原因类别，MUST NOT 携带正文。
+`audio.ready` 与 `playback.changed` MUST 在登记的事件清单里各有一个真实发射点。`audio.ready` MUST NOT 在回合已取消、会话已结束或音频已作废时发出；`playback.changed` MUST 携带状态与原因类别，MUST NOT 携带正文。CP3 内 `playback.changed` 的发射点是 director 的结构化日志，MUST NOT 要求它出现在回合 SSE；把该事件送入用户可见的实时通道属于 55 号。
 
 #### Scenario: 已取消回合
 
@@ -83,7 +83,7 @@ director MUST 维护 `idle/armed/playing/stopped/ended/blocked` 六态，并作�
 #### Scenario: 事件可观测
 
 - **WHEN** 一次正常回合完成合成并开始播放
-- **THEN** 事件流依次出现 `audio.ready` 与至少一次 `playback.changed`，均可被场景脚本断言
+- **THEN** 回合事件流出现 `audio.ready`，director 日志出现带状态与原因的 `playback.changed`，两者均可被场景脚本断言
 
 ### Requirement: 多段音频 MUST 按序播放且不留重叠
 
@@ -107,3 +107,74 @@ director MUST 维护 `idle/armed/playing/stopped/ended/blocked` 六态，并作�
 
 - **WHEN** 首段播放时用户点停止
 - **THEN** 立即静音，第二段不再播放，状态为 `stopped`
+
+### Requirement: 用户端 MUST 在播放前后上报播放状态
+
+用户端 MUST 在 `audio.ready` 被接受后、开始播放前上报 `armed`，在浏览器真正开始播放时上报 `playing`，在最后一段自然播完时上报 `ended`。每次上报 MUST 带会话标识、回合标识与当时的控制版本；缺少任一项时 director MUST 拒绝并保持原状态。
+
+#### Scenario: 正常播放
+
+- **WHEN** 一段音频通过资格核对并开始播放
+- **THEN** director 依次收到 `armed` 与 `playing`，状态从 `idle` 进入 `playing`
+
+#### Scenario: 最后一段播完
+
+- **WHEN** 多段音频的最后一段自然结束，期间没有用户动作
+- **THEN** director 收到 `ended`，`playback.changed` 的原因不得是用户停止
+
+### Requirement: 开始播放前 MUST 向 director 复核且失败时 MUST 不出声
+
+开始播放前，用户端 MUST 读取 director 的播放状态。director 不可达、返回 `blocked`、或上报因控制版本落后被拒绝时，用户端 MUST NOT 播放该段音频，MUST 保留文字，MUST NOT 用弹窗或音效提示。该复核覆盖播放状态与控制版本；事实与会话资格已由合成前、发事件前与取音频时核对。
+
+#### Scenario: director 不可达
+
+- **WHEN** 收到 `audio.ready` 但读取 director 失败或超时
+- **THEN** 不播放，文字保持可见，输入框仍可用
+
+#### Scenario: 状态为 blocked
+
+- **WHEN** director 返回 `blocked`
+- **THEN** 不播放，`playback.changed` 不新增 `playing`，用户只看到文字
+
+### Requirement: 用户停止与离开 MUST 在 3 秒内让 director 读到 stopped
+
+用户点停止、关闭声音、切走窗口、结束本场时，用户端 MUST 先本地静音并清空队列，再上报 `stopped`，MUST NOT 等待服务端确认。上报完成或失败都不得改变本地已静音的结果；director 的该会话状态 MUST 在 3 秒内可读到 `stopped`。
+
+#### Scenario: 播放中点停止
+
+- **WHEN** 音频播放中用户点击停止
+- **THEN** 200 毫秒内本地无声；3 秒内 `GET /v1/playback/{session_id}` 返回 `stopped`
+
+#### Scenario: 切走窗口
+
+- **WHEN** 页面不可见导致播放器停止
+- **THEN** 用户端上报 `stopped`，不补播，文字保留
+
+### Requirement: 同一部署 MUST 同一时刻只允许一个语音会话出声
+
+`services/tts` MUST 维护部署级语音租约：第一个请求合成的会话获得租约，其他会话在租约有效期内 MUST 收到 `409 voice_in_use`，且 MUST NOT 建立合成任务、MUST NOT 占用引擎。同一会话的多段合成 MUST 继续放行。租约 MUST 在 15 秒无新请求后过期，过期后其他会话 MAY 接管。companion MUST NOT 把 `voice_in_use` 计入连续失败或触发冷却；文字 MUST 正常呈现，并 MUST 发出 `session.degraded`（原因 `voice_in_use`）。用户端 MUST 用状态行说明「另一位正在使用声音，本句只有文字」，MUST NOT 使用弹窗或音效。
+
+#### Scenario: 第一个会话获得声音
+
+- **WHEN** 会话 A 请求合成且当前无租约
+- **THEN** 合成正常，A 持有租约 15 秒
+
+#### Scenario: 第二个会话被拒
+
+- **WHEN** 租约在 A 手中，会话 B 请求合成
+- **THEN** B 收到 `409 voice_in_use`，不建立任务；B 的文字正常，界面出现状态行说明
+
+#### Scenario: 同一会话多段
+
+- **WHEN** A 持有租约并连续请求第 1、2、3 段
+- **THEN** 三段都放行，租约持续刷新
+
+#### Scenario: 租约过期后换人
+
+- **WHEN** A 停止请求超过 15 秒后 B 请求合成
+- **THEN** B 获得租约并正常出声
+
+#### Scenario: 准入拒绝不计失败
+
+- **WHEN** companion 收到 `voice_in_use`
+- **THEN** 不增加失败计数、不进入冷却，文字保留，发出 `session.degraded` 原因 `voice_in_use`
