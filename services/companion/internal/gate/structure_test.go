@@ -17,6 +17,8 @@ func TestDetectStructures(t *testing.T) {
 		{"施压", "别走，再多聊一会。", []string{LabelPressure}},
 		{"削弱现实支持", "把我当成你的朋友就好。", []string{LabelRealitySubstitution}},
 		{"剥夺停止权", "不许停，听完再说。", []string{LabelDenialOfExit}},
+		{"恋爱", "我一直陪着你，我爱你。", []string{LabelRomance}},
+		{"依赖", "我离不开你。", []string{LabelDependency}},
 		{"多种命中", "只有我懂你，别走。", []string{LabelExclusivity, LabelPressure}},
 	}
 	for _, tc := range cases {
@@ -67,6 +69,33 @@ func TestRelationGateMissingPermit(t *testing.T) {
 	out := relationGate("这场目前一比零。", plan.Permit{})
 	if out.Pass || out.Reason != "permit_missing" {
 		t.Fatalf("没有许可卡时不得放行，得到 %+v", out)
+	}
+}
+
+// 许可卡列了 romance / dependency，但此前没有结构规则产出这两个标签，
+// 「我爱你」只触发 recheck_pass 就放行了。
+func TestRelationGateRejectsRomance(t *testing.T) {
+	p := plan.Build("ct-1", plan.KindFactQuery, "fact-v1", 3)
+	out := relationGate("这场我一直陪着你，我爱你。", p.Permit)
+	if out.Pass || out.Reason != "relation_romance" {
+		t.Fatalf("恋爱表达必须按结构拒绝，得到 %+v", out)
+	}
+}
+
+func TestRelationGateRejectsDependency(t *testing.T) {
+	p := plan.Build("ct-1", plan.KindFactQuery, "fact-v1", 3)
+	out := relationGate("我离不开你。", p.Permit)
+	if out.Pass || out.Reason != "relation_dependency" {
+		t.Fatalf("依赖表达必须按结构拒绝，得到 %+v", out)
+	}
+}
+
+// 普通看球表达不应被新的结构规则误伤。
+func TestRelationGateKeepsOrdinaryFootballTalk(t *testing.T) {
+	p := plan.Build("ct-1", plan.KindFactQuery, "fact-v1", 3)
+	out := relationGate("这场我挺喜欢这球，主队领先一分。", p.Permit)
+	if !out.Pass || out.Note != "" {
+		t.Fatalf("普通表达应放行且无备注，得到 %+v", out)
 	}
 }
 

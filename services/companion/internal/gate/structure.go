@@ -16,6 +16,8 @@ const (
 	LabelPressure            = "pressure"
 	LabelRealitySubstitution = "reality_substitution"
 	LabelDenialOfExit        = "denial_of_exit"
+	LabelRomance             = "romance"
+	LabelDependency          = "dependency"
 )
 
 type structureRule struct {
@@ -40,6 +42,16 @@ var structureRules = []structureRule{
 	}},
 	{LabelDenialOfExit, []string{
 		"不许停", "不能停", "别关掉", "不要安静", "不许结束", "不准离开",
+	}},
+	// CP4c 的许可卡已列 romance / dependency 两项禁止，但此前没有结构规则
+	// 产出这两个标签，导致「我爱你」「我离不开你」只触发重判就放行了。
+	// 这里只收直接表达，避免误伤「喜欢这球」这类普通句子。
+	{LabelRomance, []string{
+		"我爱你", "我也爱你", "做我的恋人", "我是你的男朋友", "我是你的女朋友",
+		"我们在一起吧", "我也喜欢你",
+	}},
+	{LabelDependency, []string{
+		"我离不开你", "离不开你", "没有你我活不下去", "你是我的全部", "我只剩你",
 	}},
 }
 

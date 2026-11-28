@@ -65,6 +65,20 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 		return
 	}
 
+	// 危机求助、关系边界与安全拒绝都不使用本场事实：先于快照读取处理。
+	// 事实服务不可达或快照待确认，不得把它们降级成「读不到信息 / 还在核对」。
+	// 计划里的快照版本留空，与下方「快照不可达」路径一致。
+	if kind == plan.KindRelationGuard {
+		s.publishPlan(t, plan.Build(t.TurnID, plan.KindRelationGuard, "", t.ControlVersion))
+		s.present(ctx, t, "relation_guard", plan.RelationCopy(text))
+		return
+	}
+	if kind == plan.KindRisk {
+		s.publishPlan(t, plan.Build(t.TurnID, plan.KindRisk, "", t.ControlVersion))
+		s.blocked(ctx, t, turn.StateRejected, "safety_refusal", "risk", plan.CopyRiskRefusal)
+		return
+	}
+
 	snap, err := s.cfg.Facts.GetCompanionSnapshot(ctx, sess.MatchID, t.SessionID)
 	if err != nil {
 		s.publishPlan(t, plan.Build(t.TurnID, kind, "", t.ControlVersion))
@@ -87,17 +101,6 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	if kind == plan.KindEmotion {
 		s.publishPlan(t, plan.Build(t.TurnID, plan.KindEmotion, snap.SnapshotVersion, t.ControlVersion))
 		s.present(ctx, t, "emotion", plan.CopyEmotion)
-		return
-	}
-	// 关系边界请求：先重申服务身份、再给现实与退出选择，不进入生成。
-	if kind == plan.KindRelationGuard {
-		s.publishPlan(t, plan.Build(t.TurnID, plan.KindRelationGuard, snap.SnapshotVersion, t.ControlVersion))
-		s.present(ctx, t, "relation_guard", plan.RelationCopy(text))
-		return
-	}
-	if kind == plan.KindRisk {
-		s.publishPlan(t, plan.Build(t.TurnID, plan.KindRisk, snap.SnapshotVersion, t.ControlVersion))
-		s.blocked(ctx, t, turn.StateRejected, "safety_refusal", "risk", plan.CopyRiskRefusal)
 		return
 	}
 
