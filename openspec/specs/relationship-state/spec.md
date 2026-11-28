@@ -45,7 +45,7 @@
 
 ### Requirement: 关系状态 MUST 由生效许可派生且不落库
 
-关系状态 MUST 取 `initial`、`calibrated`、`shared_watching` 之一，由生效许可与未到期记忆实时计算得出。系统 MUST NOT 存储等级、分数、亲密度或任何可排序的数值；状态响应 MUST NOT 含状态 id、历史或推荐值。
+关系状态 MUST 取 `initial`、`calibrated`、`shared_watching` 之一，由生效许可与未到期记忆实时计算得出；许可生效但对应对象已暂停、已删除或已到期时，该项 MUST NOT 计入能力集。系统 MUST NOT 存储等级、分数、亲密度或任何可排序的数值；状态响应 MUST NOT 含状态 id、历史或推荐值。
 
 #### Scenario: 无许可
 
@@ -66,6 +66,16 @@
 
 - **WHEN** 用户撤回观赛许可
 - **THEN** 状态立即回到 `calibrated`，能力集不再包含观赛项，本回合不再使用该偏好
+
+#### Scenario: 有卡但对象已删除
+
+- **WHEN** 观赛许可仍在有效期内，但对应对象已被删除
+- **THEN** 该项不计入能力集；若再无其它观赛对象，状态不超过 `calibrated`
+
+#### Scenario: 有卡但对象已暂停
+
+- **WHEN** 一项表达许可有效，而对应对象被用户暂停
+- **THEN** 该项不计入能力集，恢复对象后重新计入
 
 ### Requirement: 状态升级 MUST 只由用户明确动作触发
 
