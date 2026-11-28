@@ -32,6 +32,9 @@ func (h Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/stage", h.handleGet)
 	mux.HandleFunc("PATCH /v1/watch-sessions/{id}/stage", h.handleSet)
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/stage/actions", h.handleAction)
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/stage/presentations", h.handleCurrentPlan)
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/stage/presentations/{pid}/cancel", h.handleCancelPlan)
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/stage/presentations/{pid}/receipt", h.handleReceipt)
 }
 
 type updateBody struct {
@@ -91,14 +94,16 @@ func (h Handler) handleSet(w http.ResponseWriter, r *http.Request) {
 
 // actionResponse 是一次动作请求的结论。
 type actionResponse struct {
-	SessionID   string `json:"session_id"`
-	ActionID    string `json:"action_id"`
-	Decision    string `json:"decision"`
-	State       string `json:"state"`
-	Intensity   string `json:"intensity,omitempty"`
-	MaxDuration int    `json:"max_duration_ms,omitempty"`
-	Fallback    string `json:"fallback,omitempty"`
-	Reason      string `json:"reason,omitempty"`
+	SessionID      string `json:"session_id"`
+	ActionID       string `json:"action_id"`
+	Decision       string `json:"decision"`
+	State          string `json:"state"`
+	Intensity      string `json:"intensity,omitempty"`
+	MaxDuration    int    `json:"max_duration_ms,omitempty"`
+	Fallback       string `json:"fallback,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+	Plan           *Plan  `json:"plan,omitempty"`
+	ControlVersion int    `json:"control_version,omitempty"`
 }
 
 func (h Handler) handleAction(w http.ResponseWriter, r *http.Request) {
@@ -151,10 +156,78 @@ func (h Handler) handleAction(w http.ResponseWriter, r *http.Request) {
 		resp.Intensity = string(act.Intensity)
 		resp.MaxDuration = act.MaxDuration
 		resp.Fallback = act.Fallback
+		// 签发计划：客户端必须拿到计划才能播放，不得用裸动作标识。
+		resp.ControlVersion = ctrl.ControlVersion
+		plan := Issue(sessionID, act, state, ctrl.ControlVersion, req.FactSnapshotVersion, time.Now())
+		if ok, why := CheckEligibility(plan, time.Now(), Eligibility{
+			SessionActive:         true,
+			CurrentControlVersion: ctrl.ControlVersion,
+			Visibility:            Visibility(v.Visibility),
+			LowMotion:             false,
+			FactVersion:           req.FactSnapshotVersion,
+			AssetsReady:           true,
+			ActionInCatalog:       true,
+		}); !ok {
+			resp.Decision = string(DecisionNoMotion)
+			resp.Reason = why
+			httpx.WriteJSON(w, http.StatusOK, resp)
+			return
+		}
+		h.Runtime.Issue(plan)
+		resp.Plan = plan
 	case DecisionNoMotion:
 		resp.Reason = "state_not_playable"
 	}
 	httpx.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (h Handler) handleCurrentPlan(w http.ResponseWriter, r *http.Request) {
+	sessionID := strings.TrimSpace(r.PathValue("id"))
+	if _, _, _, err := h.Store.Get(r.Context(), sessionID); err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	p := h.Runtime.Current(sessionID)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"plan": p})
+}
+
+func (h Handler) handleCancelPlan(w http.ResponseWriter, r *http.Request) {
+	sessionID := strings.TrimSpace(r.PathValue("id"))
+	pid := strings.TrimSpace(r.PathValue("pid"))
+	if !h.Runtime.Cancel(sessionID, pid) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"presentation_id": pid, "cancelled": false})
+		return
+	}
+	if h.Logger != nil {
+		h.Logger.Info("presentation.cancel", "presentation_id", pid)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"presentation_id": pid, "cancelled": true})
+}
+
+// receiptBody 是客户端回执：只含结果码与版本，不含用户内容。
+type receiptBody struct {
+	Result  string `json:"result"`
+	Version int    `json:"version,omitempty"`
+}
+
+func (h Handler) handleReceipt(w http.ResponseWriter, r *http.Request) {
+	pid := strings.TrimSpace(r.PathValue("pid"))
+	var req receiptBody
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
+		return
+	}
+	switch req.Result {
+	case "applied", "cancelled", "degraded", "failed", "ignored_stale":
+	default:
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "未知的回执结果")
+		return
+	}
+	// 只记结果码与版本：不落库、不进任何用户资料。
+	if h.Logger != nil {
+		h.Logger.Info("presentation.receipt", "presentation_id", pid, "result", req.Result, "version", req.Version)
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"accepted": true})
 }
 
 // factState 读取快照的确认状态；取不到时按未知处理。

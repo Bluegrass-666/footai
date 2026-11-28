@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -507,6 +507,14 @@ if ($Stage -eq 'CP5b') {
     [void]$checks.Add([pscustomobject]@{
             Kind = 'script'; Name = '资产台账：check-assets.ps1'
             Path = 'scripts/check-assets.ps1'
+        })
+}
+
+if ($Stage -eq 'CP5c') {
+    # CP5c：表演计划、时效、取消与端侧八项核对。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：stage-scenario.ps1 -Case all'
+            Path = 'scripts/stage-scenario.ps1'; Args = @('-Case', 'all')
         })
 }
 

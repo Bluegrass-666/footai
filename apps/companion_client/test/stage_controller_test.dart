@@ -80,6 +80,8 @@ void main() {
     expect(await c.setVisibility(StageVisibility.closed), StageResult.cancelled);
   });
 
+  group('表演计划', planTests);
+
   test('会话结束后本场关闭', () async {
     final c = controllerWith(MockClient((req) async {
       return http.Response('{}', 200);
@@ -87,5 +89,90 @@ void main() {
     c.disposeSession();
     expect(c.visibility, StageVisibility.closed);
     expect(c.showsCharacter, false);
+  });
+}
+
+// CP5c：取到计划不等于可以播——端侧必须逐条核对。
+Map<String, dynamic> planJson({
+  String id = 'pres-1',
+  int control = 7,
+  String fact = 'fact-v1',
+  String intensity = 'L1',
+  Duration valid = const Duration(seconds: 3),
+}) =>
+    {
+      'presentation_id': id,
+      'session_id': 's-1',
+      'control_version': control,
+      'fact_snapshot_version': fact,
+      'stage_state': 'baseline',
+      'action_id': 'nod_ack',
+      'intensity': intensity,
+      'max_duration_ms': 800,
+      'expires_at': DateTime.now().toUtc().add(valid).toIso8601String(),
+      'fallback': 'static_idle',
+    };
+
+void planTests() {
+  test('正常计划可提交', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 7;
+    expect(await c.submitPlan(planJson()), StageResult.applied);
+  });
+
+  test('过期计划返回 ignoredStale 且不播放', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 7;
+    expect(await c.submitPlan(planJson(valid: const Duration(seconds: -5))),
+        StageResult.ignoredStale);
+  });
+
+  test('控制版本不一致返回 ignoredStale', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 9;
+    expect(await c.submitPlan(planJson()), StageResult.ignoredStale);
+  });
+
+  test('低动态下拒绝 L1', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 7;
+    c.lowMotion = true;
+    expect(await c.submitPlan(planJson()), StageResult.degraded);
+  });
+
+  test('隐藏时拒绝任何计划', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 7;
+    await c.hideStage();
+    expect(await c.submitPlan(planJson()), StageResult.degraded);
+  });
+
+  test('取消后同一计划不再播放', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 7;
+    expect(await c.submitPlan(planJson()), StageResult.applied);
+    expect(await c.cancelPresentation('pres-1'), StageResult.cancelled);
+    expect(await c.submitPlan(planJson()), StageResult.ignoredStale);
+  });
+
+  test('重复提交同一计划只播放一次', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 7;
+    expect(await c.submitPlan(planJson()), StageResult.applied);
+    expect(await c.submitPlan(planJson()), StageResult.ignoredStale);
+  });
+
+  test('缺字段计划返回 degraded', () async {
+    final c = controllerWith(MockClient((req) async => http.Response('{}', 200)),
+        initialVersion: 1);
+    c.controlVersion = 7;
+    expect(await c.submitPlan({'presentation_id': 'pres-x'}), StageResult.degraded);
   });
 }

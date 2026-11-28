@@ -15,6 +15,11 @@
       st8 同一事实版本重复投递只执行一次
       st9 隐藏后本场同类动作不再触发
       st10 目录引用的资产缺失时动作不可用
+      st11 旧计划晚到时当前计划已被替换
+      st12 取消先到、计划后到仍保持取消
+      st13 同一事实版本重复请求只签发一次
+      st14 事实版本变化后动作被拒
+      st15 端侧资产未就绪时回退（单元断言）
 
     脚本自己启动 gateway（18100）、facts（18101）、director（18105），
     只使用演示场次 demo-001，结束时清理本脚本建立的会话。
@@ -40,7 +45,7 @@ $gatewayBase = 'http://127.0.0.1:18100'
 $factsBase = 'http://127.0.0.1:18101'
 $directorBase = 'http://127.0.0.1:18105'
 
-$validCases = @('st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10')
+$validCases = @('st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15')
 $caseList = if ($Case -eq 'all') { $validCases } else { @($Case) }
 foreach ($c in $caseList) {
     if ($validCases -notcontains $c) { Write-Host ("[FAIL] 未知用例 {0}" -f $c) -ForegroundColor Red; exit 2 }
@@ -247,6 +252,54 @@ try {
             $a = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$asid/stage/actions") -Body @{ action_id = 'glance_info'; fact_snapshot_version = 'fact-v3' } -Headers $ahdr
             Check 'st9' '打断后本场同类动作不再触发' ($a.Json.decision -eq 'no_motion') ('决定 {0}' -f $a.Json.decision)
         }
+    }
+
+    if (Want 'st11' -or Want 'st12' -or Want 'st13' -or Want 'st14') {
+        $psid = New-Session
+        $phdr = @{ 'X-Watch-Session' = $psid }
+        Invoke-Sql ("insert into app.stage_config (session_id, visibility, version) values ('{0}', 'compact', 1) on conflict (session_id) do update set visibility = 'compact'" -f $psid) | Out-Null
+        Invoke-Sql ("update app.watch_sessions set quiet = false, text_only = false, low_motion = false where session_id = '{0}'" -f $psid) | Out-Null
+        Invoke-Sql "update app.match_snapshots set state = 'confirmed', completeness = 'confirmed' where match_id = 'demo-001'" | Out-Null
+
+        if (Want 'st11') {
+            $first = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v1' } -Headers $phdr
+            $planA = $first.Json.plan.presentation_id
+            Check 'st11' '首次请求签发了计划' ($first.Json.decision -eq 'motion' -and $planA) ('决定 {0}' -f $first.Json.decision)
+            Start-Sleep -Milliseconds 50
+            $second = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/actions") -Body @{ action_id = 'glance_info'; fact_snapshot_version = 'fact-v2' } -Headers $phdr
+            $cur = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$psid/stage/presentations") -Headers $phdr
+            $planB = $cur.Json.plan.presentation_id
+            Check 'st11' '旧计划被新计划替换' ($planB -and $planB -ne $planA) ("旧 {0} 新 {1}" -f $planA, $planB)
+        }
+
+        if (Want 'st12') {
+            $cur = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$psid/stage/presentations") -Headers $phdr
+            $planId = $cur.Json.plan.presentation_id
+            $c = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/presentations/$planId/cancel") -Headers $phdr
+            Check 'st12' '取消成功' ($c.Json.cancelled -eq $true) ('结果 {0}' -f $c.Json.cancelled)
+            $after = Invoke-Api -Base $directorBase -Method GET -Path ("/v1/watch-sessions/$psid/stage/presentations") -Headers $phdr
+            Check 'st12' '取消后不再返回该计划' ($null -eq $after.Json.plan) ('当前 {0}' -f ($after.Json.plan | ConvertTo-Json -Compress))
+        }
+
+        if (Want 'st13') {
+            $again = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/actions") -Body @{ action_id = 'glance_info'; fact_snapshot_version = 'fact-v2' } -Headers $phdr
+            Check 'st13' '同一事实版本重复请求不再签发' ($again.Json.decision -eq 'duplicate') ('决定 {0}' -f $again.Json.decision)
+        }
+
+        if (Want 'st14') {
+            Invoke-Sql "update app.match_snapshots set state = 'waiting', completeness = 'waiting' where match_id = 'demo-001'" | Out-Null
+            $r = Invoke-Api -Base $directorBase -Method POST -Path ("/v1/watch-sessions/$psid/stage/actions") -Body @{ action_id = 'nod_ack'; fact_snapshot_version = 'fact-v3' } -Headers $phdr
+            Check 'st14' '事实转待确认后动作被拒' ($r.Json.decision -eq 'no_motion') ('决定 {0}' -f $r.Json.decision)
+            Invoke-Sql "update app.match_snapshots set state = 'confirmed', completeness = 'confirmed' where match_id = 'demo-001'" | Out-Null
+        }
+    }
+
+    if (Want 'st15') {
+        Push-Location (Join-Path $repoRoot 'apps/companion_client')
+        try {
+            & flutter test test/stage_controller_test.dart *> $null
+            Check 'st15' '端侧资产未就绪时回退（单元断言）' ($LASTEXITCODE -eq 0) ('exit=' + $LASTEXITCODE)
+        } finally { Pop-Location }
     }
 
     if (Want 'st10') {

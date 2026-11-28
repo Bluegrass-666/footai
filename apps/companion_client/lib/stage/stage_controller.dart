@@ -27,7 +27,15 @@ class StageController extends ChangeNotifier {
   final http.Client _client;
 
   StageConfig _config;
+  final Set<String> _cancelled = <String>{};
   StageVisibility? _localOverride;
+
+  /// 端侧核对所需的当前条件：由房间页在每次控制变化后同步进来。
+  int controlVersion = 0;
+  bool lowMotion = false;
+
+  /// 当前正在呈现的计划标识；没有则为空。
+  String? _activePresentation;
 
   /// 当前应呈现的可见性：本地覆盖优先于服务端返回值。
   StageVisibility get visibility => _localOverride ?? _config.visibility;
@@ -81,6 +89,88 @@ class StageController extends ChangeNotifier {
     _localOverride = StageVisibility.hidden;
     notifyListeners();
     return _report(StageVisibility.hidden);
+  }
+
+  /// 提交一份服务端签发的表演计划。
+  ///
+  /// 取到计划不等于可以播：先逐条核对八项资格，再决定是否呈现。
+  /// 已取消、已过期或版本不一致的计划一律不播放，并按原因回执。
+  Future<StageResult> submitPlan(Map<String, dynamic> plan) async {
+    final pid = (plan['presentation_id'] as String?) ?? '';
+    if (pid.isEmpty) return StageResult.degraded;
+
+    final reason = _ineligible(plan);
+    if (reason != null) {
+      await _receipt(pid, reason);
+      return reason == 'expired' || reason == 'control_version_changed'
+          ? StageResult.ignoredStale
+          : StageResult.degraded;
+    }
+    if (_cancelled.contains(pid) || _activePresentation == pid) {
+      // 已取消或不重复播放。
+      return StageResult.ignoredStale;
+    }
+    _activePresentation = pid;
+    notifyListeners();
+    await _receipt(pid, 'applied');
+    return StageResult.applied;
+  }
+
+  /// 取消一份计划：本地立即停，再上报；取消永久生效。
+  Future<StageResult> cancelPresentation(String presentationId) async {
+    final wasActive = _activePresentation == presentationId;
+    _activePresentation = null;
+    _cancelled.add(presentationId);
+    notifyListeners();
+    try {
+      await _client
+          .post(Uri.parse(
+              '$baseUrl/v1/watch-sessions/$sessionId/stage/presentations/$presentationId/cancel'))
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // 本地已经停了，网络失败不改变结果。
+    }
+    await _receipt(presentationId, 'cancelled');
+    return wasActive ? StageResult.cancelled : StageResult.cancelled;
+  }
+
+  /// 端侧八项核对。返回 null 表示可以播放，否则返回原因。
+  String? _ineligible(Map<String, dynamic> plan) {
+    final control = (plan['control_version'] as num?)?.toInt() ?? 0;
+    final factVersion = (plan['fact_snapshot_version'] as String?) ?? '';
+    final expiresRaw = (plan['expires_at'] as String?) ?? '';
+    final intensity = (plan['intensity'] as String?) ?? '';
+    final pid = (plan['presentation_id'] as String?) ?? '';
+
+    if (pid.isEmpty || control <= 0 || factVersion.isEmpty || expiresRaw.isEmpty) {
+      return 'plan_incomplete';
+    }
+    final exp = DateTime.tryParse(expiresRaw);
+    if (exp == null || !exp.isAfter(DateTime.now())) return 'expired';
+    if (controlVersion > 0 && controlVersion != control) {
+      return 'control_version_changed';
+    }
+    if (visibility == StageVisibility.hidden ||
+        visibility == StageVisibility.closed) {
+      return 'visibility_hidden';
+    }
+    if (lowMotion && intensity != 'L0') return 'low_motion';
+    return null;
+  }
+
+  Future<void> _receipt(String presentationId, String result) async {
+    try {
+      await _client
+          .post(
+            Uri.parse(
+                '$baseUrl/v1/watch-sessions/$sessionId/stage/presentations/$presentationId/receipt'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'result': result}),
+          )
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // 回执失败不影响本地结果。
+    }
   }
 
   /// 本场结束或删除：停止呈现且不再上报。

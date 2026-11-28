@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.14.0
+  version: 1.15.0
   description: |
+    契约版本 1.15.0（CP5c 增量，向后兼容）：动作请求改为签发表演计划。计划带
+    控制版本、事实版本、时效与回退，可取消且取消永久生效；新增计划读取、取消与
+    回执三条路径。客户端播放前必须逐条核对八项资格。1.14.0 的状态与目录语义不变。
+
     契约版本 1.14.0（CP5b 增量，向后兼容）：新增表演状态与动作请求。状态取
     baseline / awaiting / user_turn / quiet / closing / degraded（reaction 在动作门
     放行前不可达）；动作只能来自目录，L1 仅在 compact 下可执行，同一事实版本只执行
@@ -1786,6 +1790,89 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
 
+  /v1/watch-sessions/{id}/stage/presentations:
+    get:
+      tags: [sessions]
+      operationId: getCurrentPresentation
+      summary: 读取当前有效的表演计划
+      description: |
+        返回本场当前计划或 null。已取消、已过期的计划不返回。
+        客户端播放前必须再逐条核对八项资格；取到计划不等于可以播。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
+      responses:
+        "200":
+          description: 当前计划（可能为 null）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan:
+                    oneOf:
+                      - $ref: "#/components/schemas/PresentationPlan"
+                      - type: "null"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/watch-sessions/{id}/stage/presentations/{pid}/cancel:
+    post:
+      tags: [sessions]
+      operationId: cancelPresentation
+      summary: 取消一份表演计划
+      description: 取消永久生效；同一 presentation_id 此后不再呈现。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - name: pid
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/SessionHeader"
+      responses:
+        "200":
+          description: 取消结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [presentation_id, cancelled]
+                properties:
+                  presentation_id: { type: string }
+                  cancelled: { type: boolean }
+  /v1/watch-sessions/{id}/stage/presentations/{pid}/receipt:
+    post:
+      tags: [sessions]
+      operationId: reportPresentationReceipt
+      summary: 上报呈现回执
+      description: |
+        只接受 applied / cancelled / degraded / failed / ignored_stale 五种结果码。
+        回执只含计划标识与版本，不落库、不进任何用户资料。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - name: pid
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/SessionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PresentationReceipt"
+      responses:
+        "200":
+          description: 已受理
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted: { type: boolean }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
   /v1/watch-sessions/{id}/stage/actions:
     post:
       tags: [sessions]
@@ -2090,6 +2177,33 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Consent" }
         count: { type: integer }
+    PresentationPlan:
+      type: object
+      description: 一份服务端签发的表演计划。缺字段即无效，客户端不得自行拼装。
+      required: [presentation_id, session_id, control_version, fact_snapshot_version,
+                 stage_state, action_id, intensity, expires_at, fallback]
+      properties:
+        presentation_id: { type: string }
+        session_id: { type: string }
+        control_version: { type: integer, minimum: 1 }
+        fact_snapshot_version: { type: string }
+        stage_state: { type: string }
+        action_id: { type: string }
+        intensity:
+          type: string
+          enum: [L0, L1]
+        max_duration_ms: { type: integer, minimum: 0 }
+        expires_at: { type: string, format: date-time }
+        fallback: { type: string }
+    PresentationReceipt:
+      type: object
+      description: 客户端回执。只含结果码与版本。
+      required: [result]
+      properties:
+        result:
+          type: string
+          enum: [applied, cancelled, degraded, failed, ignored_stale]
+        version: { type: integer, minimum: 0 }
     StageActionRequest:
       type: object
       required: [action_id, fact_snapshot_version]

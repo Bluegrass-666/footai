@@ -33,11 +33,12 @@ const (
 
 // Control 是推导状态所需的会话条件。
 type Control struct {
-	Ended      bool
-	Quiet      bool
-	TextOnly   bool
-	LowMotion  bool
-	Visibility Visibility
+	ControlVersion int
+	Ended          bool
+	Quiet          bool
+	TextOnly       bool
+	LowMotion      bool
+	Visibility     Visibility
 }
 
 // DeriveState 按固定优先级推导表演状态。
