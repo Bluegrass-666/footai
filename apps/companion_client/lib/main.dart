@@ -228,6 +228,7 @@ class SessionInfo {
     this.retainedUntil,
     this.displayMode = 'personal',
     this.visibilityProfile = 'private',
+    this.voiceCapability = 'off',
   });
 
   final String id;
@@ -242,6 +243,10 @@ class SessionInfo {
   final DateTime? retainedUntil;
   final String displayMode;
   final String visibilityProfile;
+  final String voiceCapability;
+
+  /// 本部署是否允许声音；off 时开关不出现。
+  bool get voiceAvailable => voiceCapability != 'off';
 
   bool get ended => state == 'ended';
   bool get paused => state == 'paused';
@@ -260,6 +265,7 @@ class SessionInfo {
         retainedUntil:
             DateTime.tryParse(json['retained_until'] as String? ?? ''),
         displayMode: json['display_mode'] as String? ?? 'personal',
+        voiceCapability: json['voice_capability'] as String? ?? 'off',
         visibilityProfile: json['visibility_profile'] as String? ?? 'private',
       );
 }
@@ -908,6 +914,9 @@ class _RoomPageState extends State<RoomPage> {
 
   Future<void> _setLowMotion(bool value) => _patchControls({'low_motion': value});
 
+  /// 允许/关闭声音。关闭等价于仅文字，并立刻停止正在播放的音频。
+  Future<void> _setVoice(bool allow) => _patchControls({'text_only': !allow});
+
   /// 切换共享显示。共享下服务端只返回公开字段；界面不承诺私人内容。
   Future<void> _setSharedDisplay(bool shared) async {
     if (_busy || _session.ended) return;
@@ -1131,6 +1140,13 @@ class _RoomPageState extends State<RoomPage> {
                           ),
                         ],
                         const SizedBox(height: 8),
+                        if (_session.voiceAvailable)
+                          SwitchListTile(
+                            value: !_session.textOnly,
+                            onChanged: _busy ? null : _setVoice,
+                            title: const Text('声音'),
+                            subtitle: const Text('允许本场出声；关闭后只用文字'),
+                          ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('安静看球'),

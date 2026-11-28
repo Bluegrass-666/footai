@@ -93,6 +93,13 @@ class AskPanelState extends State<AskPanel> {
     if (widget.sessionEnded && !oldWidget.sessionEnded) {
       _abortForEnded();
     }
+    // 用户关回仅文字：立刻静音并清空队列，不等下一段事件。
+    if (oldWidget.voiceAllowed && !widget.voiceAllowed) {
+      _player.stop();
+      _queue.clear();
+      _speaking = false;
+      _status = '';
+    }
   }
 
   @override

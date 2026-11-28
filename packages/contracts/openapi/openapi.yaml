@@ -1872,6 +1872,10 @@ components:
       properties:
         quiet: { type: boolean }
         text_only: { type: boolean }
+        voice_capability:
+          type: string
+          enum: [off, stub, local]
+          description: 本部署是否允许声音；off 时 text_only 恒为 true，设为 false 返回 409。
         low_motion: { type: boolean }
         spoiler_mode:
           type: string

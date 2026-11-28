@@ -2,13 +2,14 @@
 //
 // S3 切片实现「进入本场」「结束本场」与「本场控制」；
 // D2 增补会话到期、暂停/恢复与设备环境：
-//   POST  /v1/watch-sessions              建立访客本场会话（含到期时间）
-//   GET   /v1/watch-sessions/{id}         读取会话；到期会话先结算为 ended/expired
-//   PATCH /v1/watch-sessions/{id}/controls 更新安静/仅文字/低动态
-//   POST  /v1/watch-sessions/{id}/pause   暂停本场（幂等）
-//   POST  /v1/watch-sessions/{id}/resume  恢复本场（幂等）
-//   PATCH /v1/watch-sessions/{id}/environment 设备环境（个人/共享显示）
-//   POST  /v1/watch-sessions/{id}/end     结束会话（幂等，不可逆）
+//
+//	POST  /v1/watch-sessions              建立访客本场会话（含到期时间）
+//	GET   /v1/watch-sessions/{id}         读取会话；到期会话先结算为 ended/expired
+//	PATCH /v1/watch-sessions/{id}/controls 更新安静/仅文字/低动态
+//	POST  /v1/watch-sessions/{id}/pause   暂停本场（幂等）
+//	POST  /v1/watch-sessions/{id}/resume  恢复本场（幂等）
+//	PATCH /v1/watch-sessions/{id}/environment 设备环境（个人/共享显示）
+//	POST  /v1/watch-sessions/{id}/end     结束会话（幂等，不可逆）
 //
 // 仍不做：权限分级、稳定身份、跨设备同步、事实写入。
 package main
@@ -21,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"example.com/football-companion/packages/gokit/buildinfo"
@@ -52,7 +54,20 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	st, err := store.Open(ctx, cfg.PostgresDSN, store.DefaultConfig())
+	voiceCap := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_CAPABILITY")))
+	if voiceCap == "" {
+		voiceCap = store.VoiceCapabilityOff
+	}
+	switch voiceCap {
+	case store.VoiceCapabilityOff, store.VoiceCapabilityStub, store.VoiceCapabilityLocal:
+	default:
+		fmt.Fprintf(os.Stderr, "VOICE_CAPABILITY=%q 非法，允许: off / stub / local\n", voiceCap)
+		os.Exit(2)
+	}
+	storeCfg := store.DefaultConfig()
+	storeCfg.VoiceCapability = voiceCap
+
+	st, err := store.Open(ctx, cfg.PostgresDSN, storeCfg)
 	if err != nil {
 		logger.Error("数据库连接池创建失败", "err", err.Error())
 		os.Exit(1)

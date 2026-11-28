@@ -208,6 +208,7 @@ void main() {
 
   _audioTests();
   _queueTests();
+  _voiceOffTests();
 }
 
 void _audioTests() {
@@ -326,5 +327,35 @@ void _queueTests() {
     await tester.tap(find.text('停止'));
     await tester.pump();
     expect(sink.played.length, 1, reason: '停止后队列应清空');
+  });
+}
+
+
+void _voiceOffTests() {
+  testWidgets('关回仅文字后立刻静音且不再播下一段', (tester) async {
+    final api = _FakeAskApi();
+    final sink = _FakeSink();
+    addTearDown(api.close);
+    final player = AudioPlayer(sink: sink);
+    await tester.pumpWidget(_wrap(_panel(api, voiceAllowed: true, player: player)));
+
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{'text': '这场一比零，主队领先。'});
+    await tester.pump();
+    api.emit('audio.ready', <String, dynamic>{'speech_id': 'sp-0', 'segment_index': 0, 'segment_count': 2});
+    await tester.pump();
+    await tester.pump();
+    final stopsBefore = sink.stops;
+
+    await tester.pumpWidget(_wrap(_panel(api, voiceAllowed: false, player: player)));
+    await tester.pump();
+    expect(sink.stops, greaterThan(stopsBefore), reason: '关回仅文字应立刻静音');
+
+    sink.endCurrent();
+    await tester.pump();
+    expect(sink.played.length, 1, reason: '队列已清空，不应再播');
   });
 }
