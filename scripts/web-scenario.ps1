@@ -1,21 +1,31 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    CP6a 场景验收：呈现模式派生、防剧透入口与窄屏大字号可用性。
+    CP6 场景验收：呈现模式派生（w1–w5）与快照版本收敛（w6–w10）。
 
 .DESCRIPTION
-    验证 53 号施工设计 CP6a 任务卡的 w1–w5：
+    验证 53 号施工设计 CP6a / CP6b 任务卡：
       w1 进房三秒内可读到会话与控制（widget 断言 + 接口时延）
       w2 四种模式派生的控制字段正确，不改事实快照，且不产生权限 / 音频调用
       w3 切模式失败回滚：版本冲突不改字段，确定性单测覆盖回滚分支
       w4 防剧透切到 strict 后舞台状态为 quiet
       w5 200% 字号、360×640 下四模式与三件控制仍可见（widget 断言）
+      w6 读不到快照时说明"暂不可确认"，不给 0:0
+      w7 连续读取版本相同（读无副作用），迟到旧回执不覆盖新内容
+      w8 更正到达只给一次最小说明，且房间页可关掉
+      w9 版本跳号回到"正在同步"并重取
+      w10 轮询失败保留最后确认与时间，快照自带可解析的 updated_at
+      w11 关掉舞台、舞台资源不可用时，六项核心任务仍可用
+      w12 未点"开启声音"时不出声、也不探测播放能力
+      w13 麦克风不支持时点一次就说明，不反复请求
+      w14 连续失败三次进 D2，且 D2 下不允许自动声音
+      w15 能力探测四态各有可行动文案
 
     脚本自己启动 gateway（18110）、facts（18111）、director（18115），
     只使用演示场次 demo-001；结束时停止本脚本启动的服务。
 
 .PARAMETER Case
-    w1..w5 或 all（默认 all）。
+    w1..w15、逗号分隔的多个用例，或 all（默认 all）。
 
 .NOTES
     退出码：0 = 全部通过；1 = 存在失败；2 = 前置条件不满足。
@@ -35,8 +45,8 @@ $gatewayBase = 'http://127.0.0.1:18110'
 $factsBase = 'http://127.0.0.1:18111'
 $directorBase = 'http://127.0.0.1:18115'
 
-$validCases = @('w1', 'w2', 'w3', 'w4', 'w5')
-$caseList = if ($Case -eq 'all') { $validCases } else { @($Case) }
+$validCases = @('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w10', 'w11', 'w12', 'w13', 'w14', 'w15')
+$caseList = if ($Case -eq 'all') { $validCases } else { @($Case -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' }) }
 foreach ($c in $caseList) {
     if ($validCases -notcontains $c) { Write-Host ("[FAIL] 未知用例 {0}" -f $c) -ForegroundColor Red; exit 2 }
 }
@@ -196,6 +206,69 @@ try {
     if (Want 'w5') {
         Check 'w5' '360×640、200% 字号下四模式与三件控制仍可见' (Test-Flutter -Pattern '200% 字号' -Files @('test/match_room_test.dart')) '见 match_room_test.dart'
     }
+
+    if (Want 'w6') {
+        $missing = Invoke-Api -Base $factsBase -Method GET -Path '/v1/matches/no-such-match/snapshot'
+        Check 'w6' '未知场次返回 404 而不是默认比分' ($missing.Status -eq 404) ('状态 {0}' -f $missing.Status)
+        Check 'w6' '读不到快照时界面说暂不可确认且不给 0:0（widget 断言）' (Test-Flutter -Pattern 'w6 读不到快照' -Files @('test/room_connection_test.dart')) '见 room_connection_test.dart'
+    }
+
+    if (Want 'w7') {
+        $first = Invoke-Api -Base $factsBase -Method GET -Path '/v1/matches/demo-001/snapshot'
+        $second = Invoke-Api -Base $factsBase -Method GET -Path '/v1/matches/demo-001/snapshot'
+        Check 'w7' '连续读取版本相同（读无副作用）' ($first.Status -eq 200 -and $second.Status -eq 200 -and $first.Json.version -eq $second.Json.version) ('{0} vs {1}' -f $first.Json.version, $second.Json.version)
+        Check 'w7' '版本文本为正整数' ([int]$first.Json.version -ge 1) ('version={0}' -f $first.Json.version)
+        Check 'w7' '迟到的旧回执不覆盖新内容（确定性单测）' (Test-Flutter -Pattern '迟到的旧版本被丢弃' -Files @('test/snapshot_store_test.dart')) '见 snapshot_store_test.dart'
+        Check 'w7' '版本推进后页面更新且不闪回（确定性单测）' (Test-Flutter -Pattern '更高版本被采用' -Files @('test/snapshot_store_test.dart')) '见 snapshot_store_test.dart'
+    }
+
+    if (Want 'w8') {
+        Check 'w8' '更正只给一次最小说明、首读不提示（确定性单测）' (Test-Flutter -Pattern '更正说明' -Files @('test/snapshot_store_test.dart')) '见 snapshot_store_test.dart'
+        Check 'w8' '房间页出现更正说明且可关掉（widget 断言）' (Test-Flutter -Pattern 'w8 更正到达' -Files @('test/room_connection_test.dart')) '见 room_connection_test.dart'
+    }
+
+    if (Want 'w9') {
+        Check 'w9' '跳号回到正在同步并重取、不猜中间值（确定性单测）' (Test-Flutter -Pattern '跳号' -Files @('test/snapshot_store_test.dart')) '见 snapshot_store_test.dart'
+    }
+
+    if (Want 'w11') {
+        Check 'w11' '会话仍返回语音能力开关（决定入口是否出现）' (-not [string]::IsNullOrWhiteSpace([string]$s.Json.voice_capability)) ('voice_capability={0}' -f $s.Json.voice_capability)
+        Check 'w11' '关掉舞台后六项核心任务仍可用（widget 断言）' (Test-Flutter -Pattern 'w11 关闭舞台后六项核心任务仍在' -Files @('test/room_capability_test.dart')) '见 room_capability_test.dart'
+        Check 'w11' '舞台资源不可用时选动态呈现也不显示角色（widget 断言）' (Test-Flutter -Pattern 'w11 舞台资源不可用' -Files @('test/room_capability_test.dart')) '见 room_capability_test.dart'
+    }
+
+    if (Want 'w12') {
+        Check 'w12' '未点"开启声音"时不出声也不探测（widget 断言）' (Test-Flutter -Pattern 'w12 未点' -Files @('test/room_capability_test.dart')) '见 room_capability_test.dart'
+    }
+
+    if (Want 'w13') {
+        Check 'w13' '麦克风不支持时点一次就说明、不反复请求（widget 断言）' (Test-Flutter -Pattern 'w13 麦克风不支持' -Files @('test/room_capability_test.dart')) '见 room_capability_test.dart'
+        Check 'w13' '拒绝许可映射到"需用户动作"而非永久不支持（确定性单测）' (Test-Flutter -Pattern '失败码映射' -Files @('test/capability_probe_test.dart')) '见 capability_probe_test.dart'
+    }
+
+    if (Want 'w14') {
+        Check 'w14' '连续失败三次进 D2 且模式收敛（widget 断言）' (Test-Flutter -Pattern 'w14 降级后' -Files @('test/room_capability_test.dart')) '见 room_capability_test.dart'
+        Check 'w14' 'D2 及以下不允许自动声音（确定性单测）' (Test-Flutter -Pattern 'D0/D1 允许舞台与语音' -Files @('test/client_degradation_test.dart')) '见 client_degradation_test.dart'
+    }
+
+    if (Want 'w15') {
+        Check 'w15' '声音能力不支持时说明原因且入口不可点（widget 断言）' (Test-Flutter -Pattern 'w15 声音能力不支持' -Files @('test/room_capability_test.dart')) '见 room_capability_test.dart'
+        Check 'w15' '四态各有可行动文案（确定性单测）' (Test-Flutter -Pattern '四态文案' -Files @('test/capability_probe_test.dart')) '见 capability_probe_test.dart'
+    }
+
+    if (Want 'w10') {
+        $snap = Invoke-Api -Base $factsBase -Method GET -Path '/v1/matches/demo-001/snapshot'
+        $stampOk = $false
+        try {
+            if ($null -ne $snap.Json.updated_at) {
+                [void][datetimeoffset]::Parse([string]$snap.Json.updated_at, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+                $stampOk = $true
+            }
+        } catch { $stampOk = $false }
+        Check 'w10' '快照带可解析的 updated_at（"最后确认 · 时间"的来源）' ($snap.Status -eq 200 -and $stampOk) ('updated_at={0}' -f $snap.Json.updated_at)
+        Check 'w10' '轮询失败保留最后确认并带时间与重试（widget 断言）' (Test-Flutter -Pattern 'w10 轮询失败' -Files @('test/room_connection_test.dart')) '见 room_connection_test.dart'
+        Check 'w10' '断网时保留最后确认不冒充实时（确定性单测）' (Test-Flutter -Pattern '读到过之后失败是最后确认' -Files @('test/snapshot_store_test.dart')) '见 snapshot_store_test.dart'
+    }
 } finally {
     foreach ($p in $procs) { Stop-Svc -Proc $p }
     foreach ($k in $oldEnv.Keys) {
@@ -213,7 +286,7 @@ if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
     $dir = Split-Path -Parent $reportFull
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $payload = [pscustomobject]@{
-        scenario = 'web'; stage = 'CP6a'; cases = $caseList
+        scenario = 'web'; stage = $(if ($caseList -contains 'w11') { 'CP6c' } elseif ($caseList -contains 'w6') { 'CP6b' } else { 'CP6a' }); cases = $caseList
         generated = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
         passed = ($script:checks.Count - $failed.Count); failed = $failed.Count
         checks = $script:checks

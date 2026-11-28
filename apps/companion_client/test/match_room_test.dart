@@ -101,7 +101,10 @@ void main() {
     expect(find.text('严格保护'), findsOneWidget);
     expect(find.text('平衡陪看'), findsOneWidget);
     expect(find.text('快速资讯'), findsOneWidget);
-    expect(find.text('静音'), findsOneWidget);
+    // CP6c：声音是显式入口 + 一句状态说明，不再是"静音"开关。
+    expect(find.text('声音'), findsOneWidget);
+    expect(find.text('开启声音'), findsOneWidget);
+    expect(find.textContaining('本场声音已关闭'), findsOneWidget);
     expect(find.text('结束本场'), findsOneWidget);
     expect(tester.getRect(find.text('结束本场')).top, lessThan(640));
   });
@@ -120,8 +123,10 @@ void main() {
     );
     final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
     expect(chips.every((c) => c.onSelected == null), isTrue);
-    final mute = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
-    expect(mute.onChanged, isNull);
+    // 这里 muted 为 false，按钮显示"关闭声音"；禁用时仍可见但不可点。
+    final sound = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '关闭声音'));
+    expect(sound.onPressed, isNull, reason: '禁用时入口仍可见但不可点');
   });
 
   testWidgets('模式选择器四种模式都在，stage 有说明', (tester) async {

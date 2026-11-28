@@ -253,7 +253,7 @@ void main() {
     expect(find.text('投屏时本场不出声；回到个人显示后可再打开声音'), findsOneWidget);
   });
 
-  testWidgets('房间页：个人显示且有语音能力时显示静音开关', (tester) async {
+  testWidgets('房间页：个人显示且有语音能力时显示开启声音入口', (tester) async {
     const session = SessionInfo(
       id: 's1',
       state: 'active',
@@ -266,7 +266,10 @@ void main() {
       home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
-    expect(find.text('静音'), findsOneWidget);
+    // CP6c：显式"开启声音"入口 + 状态说明，默认关闭。
+    expect(find.text('声音'), findsOneWidget);
+    expect(find.text('开启声音'), findsOneWidget);
+    expect(find.textContaining('本场声音已关闭'), findsOneWidget);
     expect(find.text('本版本没有声音输出，已固定开启'), findsNothing);
   });
 

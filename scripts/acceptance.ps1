@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'DA1', 'DA2', 'DA3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -533,9 +533,29 @@ if ($Stage -eq 'CP5d') {
 if ($Stage -eq 'CP6a') {
     # CP6a：呈现模式派生、防剧透入口与窄屏大字号可用性（w1–w5）。
     [void]$checks.Add([pscustomobject]@{
-            Kind = 'script'; Name = '场景：web-scenario.ps1 -Case all'
+            Kind = 'script'; Name = '场景：web-scenario.ps1 -Case w1,w2,w3,w4,w5'
+            Path = 'scripts/web-scenario.ps1'; Args = @('-Case', 'w1,w2,w3,w4,w5')
+        })
+}
+
+if ($Stage -eq 'CP6b') {
+    # CP6b：快照轮询、版本收敛、五类同步状态与更正说明（w6–w10）。
+    # 连 w1–w5 一起跑：这一轮改的是房间页数据层，CP6a 的行为必须是回归不是回归测试之外的事。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：web-scenario.ps1 -Case all（w1–w10）'
             Path = 'scripts/web-scenario.ps1'; Args = @('-Case', 'all')
         })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'client'; Name = '客户端测试全绿（含同步状态与版本收敛）'; Path = '' })
+}
+
+if ($Stage -eq 'CP6c') {
+    # CP6c：分步入口、能力探测四态与客户端降级（w11–w15）。
+    # 连 w1–w10 一起跑：本轮改了房间页的呈现与声音路径，CP6a/CP6b 必须是回归。
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'script'; Name = '场景：web-scenario.ps1 -Case all（w1–w15）'
+            Path = 'scripts/web-scenario.ps1'; Args = @('-Case', 'all')
+        })
+    [void]$checks.Add([pscustomobject]@{ Kind = 'client'; Name = '客户端测试全绿（含能力探测与降级）'; Path = '' })
 }
 
 if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {

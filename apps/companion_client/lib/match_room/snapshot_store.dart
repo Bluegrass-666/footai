@@ -1,0 +1,356 @@
+// CP6b：本场快照同步器——用版本而不是到达顺序驱动事实呈现。
+//
+// 约束（53 §4.2，本文 design D1–D5）：
+//   · 版本低：丢弃（迟到回执不能让页面闪回旧比分）；
+//   · 版本相同：不改内容，只维持"已同步"；
+//   · 版本跳号：先回到"正在同步"，立即重取一次，不猜缺失的中间值；
+//   · 读失败：保留最后一份快照并记下本地时间，说"最后确认 · 时间"；
+//   · 更正：只在版本推进且完整性转入已更正/已撤回时提示一次；
+//   · 结束：停止轮询，不再请求快照。
+//
+// 只有快照读取走这里；它不写任何事实，也不暴露候选与来源。
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import 'connection_state.dart';
+
+/// 公开最小状态。只由 facts 的已确认投影产生。
+class SnapshotInfo {
+  const SnapshotInfo({
+    required this.state,
+    required this.version,
+    this.completeness = '',
+    this.scoreHome,
+    this.scoreAway,
+    this.note,
+    this.updatedAt,
+    this.ledgerPosition = 0,
+  });
+
+  final String state;
+  final int version;
+
+  /// 完整性状态：confirmed / waiting / conflicted / corrected / retracted。
+  final String completeness;
+  final int? scoreHome;
+  final int? scoreAway;
+  final String? note;
+
+  /// 服务端的事实更新时间（快照自带，不是本地推算）。
+  final DateTime? updatedAt;
+  final int ledgerPosition;
+
+  factory SnapshotInfo.fromJson(Map<String, dynamic> json) => SnapshotInfo(
+        state: json['state'] as String? ?? 'unavailable',
+        version: (json['version'] as num?)?.toInt() ?? 0,
+        completeness: json['completeness'] as String? ?? '',
+        scoreHome: (json['score_home'] as num?)?.toInt(),
+        scoreAway: (json['score_away'] as num?)?.toInt(),
+        note: json['note'] as String?,
+        updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? ''),
+        ledgerPosition: (json['ledger_position'] as num?)?.toInt() ?? 0,
+      );
+
+  bool get _hasScore => scoreHome != null && scoreAway != null;
+
+  String get _score => '${scoreHome ?? 0}:${scoreAway ?? 0}';
+
+  /// 只有已确认、已更正、已撤回才给出数字；确认中一律不显示互斥数字。
+  String get label {
+    switch (completeness) {
+      case 'confirmed':
+        return '已确认';
+      case 'waiting':
+      case 'conflicted':
+        return '比分确认中';
+      case 'corrected':
+        return '已更正';
+      case 'retracted':
+        return '此前事件已撤回';
+    }
+    switch (state) {
+      case 'waiting':
+        return '比分确认中';
+      case 'confirmed':
+        return '已确认';
+      case 'conflicted':
+        return '比分确认中';
+      default:
+        return '暂无可用状态';
+    }
+  }
+
+  /// 用户端一行文案：比分与状态同传，不让用户只看数字。
+  String get display {
+    switch (completeness) {
+      case 'waiting':
+      case 'conflicted':
+        return label;
+      case 'confirmed':
+      case 'corrected':
+      case 'retracted':
+        return _hasScore ? '$_score · $label' : label;
+    }
+    return label;
+  }
+
+  /// 是否属于"此前说错、现在改了"的两类完整性。
+  bool get isCorrection =>
+      completeness == 'corrected' || completeness == 'retracted';
+}
+
+/// 读取一次公开快照。失败返回 null：不阻止进入，界面会显示"暂不可确认"。
+Future<SnapshotInfo?> fetchSnapshot(
+  String matchId, {
+  required String baseUrl,
+  http.Client? client,
+}) async {
+  final ownsClient = client == null;
+  final httpClient = client ?? http.Client();
+  try {
+    final response = await httpClient
+        .get(Uri.parse('$baseUrl/v1/matches/$matchId/snapshot'))
+        .timeout(const Duration(seconds: 5));
+    if (response.statusCode == 200) {
+      return SnapshotInfo.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
+    }
+  } catch (_) {
+    // 快照不可用不阻止进入；状态由同步器表达
+  } finally {
+    if (ownsClient) httpClient.close();
+  }
+  return null;
+}
+
+/// 快照同步器：轮询、版本比对、跳号重取、最后确认与更正提示。
+class SnapshotStore extends ChangeNotifier {
+  SnapshotStore({
+    required this.matchId,
+    required this.baseUrl,
+    http.Client? client,
+    this.pollInterval = const Duration(seconds: 5),
+    DateTime Function()? clock,
+    SnapshotInfo? initial,
+  })  : _client = client ?? http.Client(),
+        _clock = clock ?? DateTime.now,
+        _snapshot = initial,
+        _state = initial == null ? SyncState.syncing : SyncState.live {
+    // 进房时已读到的那一份作为起点：首帧就说"已同步"，不退回去说"暂不可确认"。
+    if (initial != null) _lastConfirmedAt = _clock();
+  }
+
+  final String matchId;
+  final String baseUrl;
+
+  /// 正常轮询间隔。失败时按 [_backoff] 退避。
+  final Duration pollInterval;
+
+  /// 连续失败后的退避：10 / 20 / 30 秒，封顶 30 秒。
+  static const List<Duration> _backoff = [
+    Duration(seconds: 10),
+    Duration(seconds: 20),
+    Duration(seconds: 30),
+  ];
+
+  final http.Client _client;
+  final DateTime Function() _clock;
+
+  SnapshotInfo? _snapshot;
+  SyncState _state;
+  DateTime? _lastConfirmedAt;
+  String? _correction;
+  Timer? _timer;
+  bool _started = false;
+  bool _ended = false;
+  bool _inFlight = false;
+  bool _resyncPending = false;
+  bool _disposed = false;
+  int _failures = 0;
+
+  /// 最后一份已采用的快照；从未读到过为 null。
+  SnapshotInfo? get snapshot => _snapshot;
+
+  SyncState get state => _state;
+
+  /// 本地最后成功读到快照的时刻（用于"最后确认 · 时间"）。
+  DateTime? get lastConfirmedAt => _lastConfirmedAt;
+
+  /// 一行更正说明；没有待说明的更正时为 null。只提示一次。
+  String? get correctionNotice => _correction;
+
+  /// 连续失败次数。
+  int get consecutiveFailures => _failures;
+
+  /// 下一次请求的间隔；测试据此断言退避序列。
+  Duration get nextInterval {
+    if (_failures == 0) return pollInterval;
+    final index = _failures >= _backoff.length ? _backoff.length - 1 : _failures - 1;
+    return _backoff[index];
+  }
+
+  bool get isEnded => _ended;
+
+  /// 开始轮询：先立刻读一次，再按间隔继续。重复调用无副作用。
+  void start() {
+    if (_started || _ended || _disposed) return;
+    _started = true;
+    unawaited(_fetch());
+  }
+
+  /// 手动重试：清掉退避并立刻读一次。用于"最后确认"下的重新获取。
+  Future<void> refresh() async {
+    if (_ended || _disposed) return;
+    _failures = 0;
+    _resyncPending = false;
+    _timer?.cancel();
+    await _fetch();
+  }
+
+  /// 会话结束或已删除：停止轮询并置终态，不再请求快照。
+  void markEnded() {
+    if (_ended) return;
+    _ended = true;
+    _timer?.cancel();
+    _timer = null;
+    _state = SyncState.ended;
+    _notify();
+  }
+
+  /// 关掉更正说明。说明是一次性的，关掉不回看。
+  void dismissCorrection() {
+    if (_correction == null) return;
+    _correction = null;
+    _notify();
+  }
+
+  /// 处理一份读到的快照（测试入口，生产路径由 [_fetch] 调用）。
+  @visibleForTesting
+  void applySnapshot(SnapshotInfo incoming) => _apply(incoming);
+
+  /// 处理一次读取失败（测试入口）。
+  @visibleForTesting
+  void applyFailure() => _onFailure();
+
+  Future<SnapshotInfo?> _request() async {
+    try {
+      final response = await _client
+          .get(Uri.parse('$baseUrl/v1/matches/$matchId/snapshot'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return null;
+      return SnapshotInfo.fromJson(
+          jsonDecode(response.body) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _fetch() async {
+    if (_ended || _disposed || _inFlight) return;
+    _inFlight = true;
+    try {
+      final incoming = await _request();
+      if (_disposed || _ended) return;
+      if (incoming == null) {
+        _onFailure();
+      } else {
+        _apply(incoming);
+        // 跳号：按 design D3 立刻重取一次，重取结果直接采用。
+        if (_resyncPending) {
+          _resyncPending = false;
+          final again = await _request();
+          if (_disposed || _ended) return;
+          if (again == null) {
+            _onFailure();
+          } else {
+            _adopt(again);
+          }
+        }
+      }
+    } finally {
+      _inFlight = false;
+      _scheduleNext();
+    }
+  }
+
+  void _apply(SnapshotInfo incoming) {
+    final current = _snapshot;
+
+    // 迟到回执：连接是通的，但内容更旧，丢弃且不闪回。
+    if (current != null && incoming.version < current.version) {
+      _failures = 0;
+      _setState(SyncState.live);
+      return;
+    }
+    // 同一版本：内容不变，连接仍算同步。
+    if (current != null && incoming.version == current.version) {
+      _failures = 0;
+      _setState(SyncState.live);
+      return;
+    }
+    // 版本跳号：先回到"正在同步"，由 _fetch 立刻重取；不猜中间值。
+    if (current != null && incoming.version > current.version + 1) {
+      _failures = 0;
+      _resyncPending = true;
+      _setState(SyncState.syncing);
+      return;
+    }
+
+    _adopt(incoming);
+  }
+
+  void _adopt(SnapshotInfo incoming) {
+    final previous = _snapshot;
+    _snapshot = incoming;
+    _lastConfirmedAt = _clock();
+    _failures = 0;
+    _resyncPending = false;
+
+    if (previous != null &&
+        incoming.version > previous.version &&
+        incoming.isCorrection &&
+        !previous.isCorrection) {
+      _correction = incoming.completeness == 'retracted'
+          ? '此前事件已撤回，比分已按撤回后的结果更新。'
+          : '比分已更正为 ${incoming.display.split(' ').first}。';
+    }
+    _state = SyncState.live;
+    _notify();
+  }
+
+  void _onFailure() {
+    _failures += 1;
+    _resyncPending = false;
+    _state = _snapshot == null ? SyncState.unavailable : SyncState.lastConfirmed;
+    // 即使状态没变也要通知：连续失败次数是降级判定的输入之一。
+    _notify();
+  }
+
+  void _scheduleNext() {
+    if (_ended || _disposed) return;
+    _timer?.cancel();
+    _timer = Timer(nextInterval, () => unawaited(_fetch()));
+  }
+
+  void _setState(SyncState next) {
+    final changed = next != _state;
+    _state = next;
+    if (changed) _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _timer = null;
+    _client.close();
+    super.dispose();
+  }
+}

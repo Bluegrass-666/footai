@@ -13,10 +13,15 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'ask/ask_panel.dart';
+import 'capabilities/capability_platform.dart';
+import 'capabilities/capability_probe.dart';
+import 'match_room/client_degradation.dart';
+import 'match_room/connection_state.dart';
 import 'match_room/control_surface.dart';
 import 'match_room/fact_header.dart';
 import 'match_room/presentation_picker.dart';
 import 'match_room/room_shell.dart';
+import 'match_room/snapshot_store.dart';
 import 'presentation/mode_switch.dart';
 import 'presentation/presentation_mode.dart';
 import 'stage/stage_controller.dart';
@@ -26,6 +31,10 @@ import 'ask/playback_reporter.dart';
 import 'profile_page.dart';
 import 'session_url.dart';
 import 'voice/voice_panel.dart';
+
+/// CP6b：快照模型随同步器一起移到 `match_room/`；这里重新导出，
+/// 让既有引用（测试与页面）不必改导入路径。
+export 'match_room/snapshot_store.dart' show SnapshotInfo;
 
 const String kAppVersion = '0.1.0-dev';
 const String kContractVersion = '0.1.0';
@@ -138,97 +147,6 @@ class MatchInfo {
         return '状态未知';
     }
   }
-}
-
-class SnapshotInfo {
-  const SnapshotInfo({
-    required this.state,
-    required this.version,
-    this.completeness = '',
-    this.scoreHome,
-    this.scoreAway,
-    this.note,
-    this.ledgerPosition = 0,
-  });
-
-  final String state;
-  final int version;
-
-  /// 完整性状态：confirmed / waiting / conflicted / corrected / retracted。
-  final String completeness;
-  final int? scoreHome;
-  final int? scoreAway;
-  final String? note;
-  final int ledgerPosition;
-
-  factory SnapshotInfo.fromJson(Map<String, dynamic> json) => SnapshotInfo(
-        state: json['state'] as String? ?? 'unavailable',
-        version: (json['version'] as num?)?.toInt() ?? 0,
-        completeness: json['completeness'] as String? ?? '',
-        scoreHome: (json['score_home'] as num?)?.toInt(),
-        scoreAway: (json['score_away'] as num?)?.toInt(),
-        note: json['note'] as String?,
-        ledgerPosition: (json['ledger_position'] as num?)?.toInt() ?? 0,
-      );
-
-  bool get _hasScore => scoreHome != null && scoreAway != null;
-
-  String get _score => '${scoreHome ?? 0}:${scoreAway ?? 0}';
-
-  /// 只有已确认、已更正、已撤回才给出数字；确认中一律不显示互斥数字。
-  String get label {
-    switch (completeness) {
-      case 'confirmed':
-        return '已确认';
-      case 'waiting':
-      case 'conflicted':
-        return '比分确认中';
-      case 'corrected':
-        return '已更正';
-      case 'retracted':
-        return '此前事件已撤回';
-    }
-    switch (state) {
-      case 'waiting':
-        return '比分确认中';
-      case 'confirmed':
-        return '已确认';
-      case 'conflicted':
-        return '比分确认中';
-      default:
-        return '暂无可用状态';
-    }
-  }
-
-  /// 用户端一行文案：比分与状态同传，不让用户只看数字。
-  String get display {
-    switch (completeness) {
-      case 'waiting':
-      case 'conflicted':
-        return label;
-      case 'confirmed':
-      case 'corrected':
-      case 'retracted':
-        return _hasScore ? '$_score · $label' : label;
-    }
-    return label;
-  }
-}
-
-/// 只读取一次公开快照：不建立实时推送，也不暴露候选、来源或账本条目。
-Future<SnapshotInfo?> fetchSnapshot(String matchId) async {
-  try {
-    final response = await http
-        .get(Uri.parse('$kFactsBase/v1/matches/$matchId/snapshot'))
-        .timeout(const Duration(seconds: 5));
-    if (response.statusCode == 200) {
-      return SnapshotInfo.fromJson(
-          jsonDecode(response.body) as Map<String, dynamic>);
-    }
-  } catch (_) {
-    // 快照不可用不阻止进入；界面会显示"暂无可用状态"
-  }
-  return null;
 }
 
 class SessionInfo {
@@ -679,7 +597,8 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
   }
 
   Future<void> _loadSnapshot() async {
-    final snapshot = await fetchSnapshot(widget.match.id);
+    final snapshot =
+        await fetchSnapshot(widget.match.id, baseUrl: kFactsBase);
     if (snapshot != null && mounted) setState(() => _snapshot = snapshot);
   }
 
@@ -782,6 +701,8 @@ class RoomPage extends StatefulWidget {
     required this.session,
     this.resumed = false,
     this.initialSnapshot,
+    this.snapshotStore,
+    this.capabilityPlatform,
   });
 
   final MatchInfo match;
@@ -790,8 +711,14 @@ class RoomPage extends StatefulWidget {
   /// 是否由续接进入：界面需要说明"已恢复"且不重放旧内容。
   final bool resumed;
 
-  /// 已读取的公开快照；为空时进房间后自行读取一次。
+  /// 已读取的公开快照；作为同步器的起点，首帧不退回去说"暂不可确认"。
   final SnapshotInfo? initialSnapshot;
+
+  /// CP6b：测试注入的同步器。生产环境为空，由房间页自己建。
+  final SnapshotStore? snapshotStore;
+
+  /// CP6c：测试注入的能力探测平台；生产环境按平台条件导入。
+  final CapabilityPlatform? capabilityPlatform;
 
   @override
   State<RoomPage> createState() => _RoomPageState();
@@ -806,7 +733,59 @@ class _RoomPageState extends State<RoomPage> {
 
   /// 用户是否已经手动选过模式；选过就不再被舞台加载结果覆盖。
   bool _modeChosen = false;
-  late SnapshotInfo? _snapshot = widget.initialSnapshot;
+
+  /// CP6b：事实与同步状态由同步器统一驱动（轮询 + 版本比对 + 跳号重取）。
+  /// 生命周期跟着房间页走：进房启动、离开释放。
+  late final SnapshotStore _snapshots = widget.snapshotStore ??
+      SnapshotStore(
+        matchId: widget.match.id,
+        baseUrl: kFactsBase,
+        initial: widget.initialSnapshot,
+      );
+
+  SnapshotInfo? get _snapshot => _snapshots.snapshot;
+  SyncState get _syncState => _snapshots.state;
+
+  /// CP6c：能力探测与降级级别。探测只在用户想用时发生（design D1）。
+  late final CapabilityProbe _probe =
+      CapabilityProbe(platform: widget.capabilityPlatform);
+  CapabilityState? _audioState;
+  CapabilityState? _micState;
+  bool _soundBusy = false;
+
+  /// 只向更保守方向前进的客户端级别；用户主动恢复时可回落重算（design D6）。
+  ClientLevel _level = ClientLevel.d0;
+
+  ClientLevel get clientLevel => _level;
+
+  void _onSnapshotsChanged() {
+    if (!mounted) return;
+    _recomputeLevel();
+    setState(() {});
+  }
+
+  /// 由模式、连接、失败次数与舞台能力派生级别，并只向保守方向合并。
+  void _recomputeLevel({bool userAction = false}) {
+    if (userAction) _level = ClientLevel.d0;
+    _level = moreConservative(
+      _level,
+      deriveClientLevel(
+        mode: _presentationMode,
+        syncState: _snapshots.state,
+        consecutiveFailures: _snapshots.consecutiveFailures,
+        stageCapability: _probe.stateOf(CapabilityKey.stage),
+        deleted: _deleted,
+      ),
+    );
+    // 用户没选过模式时才收敛到文字优先；选过的只停能力（design D5）。
+    final collapsed = modeAfterDegradation(
+      current: _presentationMode,
+      chosenByUser: _modeChosen,
+      level: _level,
+    );
+    if (collapsed != _presentationMode) _presentationMode = collapsed;
+  }
+
   String? _status;
   bool _busy = false;
   bool _deleted = false;
@@ -845,13 +824,10 @@ class _RoomPageState extends State<RoomPage> {
     _stage.removeListener(_onStageChanged);
     if (_session.ended) _stage.disposeSession();
     _stage.dispose();
+    // CP6b：离开房间就停轮询，不留下未取消的计时器。
+    _snapshots.removeListener(_onSnapshotsChanged);
+    _snapshots.dispose();
     super.dispose();
-  }
-
-  /// 进房只读一次公开快照；恢复时不重放旧内容，重新读的是同一份最新状态。
-  Future<void> _loadSnapshot() async {
-    final snapshot = await fetchSnapshot(widget.match.id);
-    if (snapshot != null && mounted) setState(() => _snapshot = snapshot);
   }
 
   /// 删除本场数据：先说明影响范围，再执行（38 号 §6.2）。
@@ -898,6 +874,8 @@ class _RoomPageState extends State<RoomPage> {
         // 会话已不存在，地址栏参数一并清除，避免刷新后徒劳查找
         setSessionParam(null);
         if (!mounted) return;
+        // CP6b：删除后停止轮询，不再读写本场任何状态。
+        _snapshots.markEnded();
         setState(() {
           _deleted = true;
           _status = '本场数据已删除，不会再被引用。';
@@ -917,7 +895,13 @@ class _RoomPageState extends State<RoomPage> {
     super.initState();
     // 恢复或进入时同步低动态偏好，避免界面与账号状态不一致
     kLowMotion.value = widget.session.lowMotion;
-    if (_snapshot == null) _loadSnapshot();
+    // CP6b：同步器自己读第一次再轮询；已结束的会话不再请求快照。
+    _snapshots.addListener(_onSnapshotsChanged);
+    if (_session.ended) {
+      _snapshots.markEnded();
+    } else {
+      _snapshots.start();
+    }
     // CP5a：舞台可见性首次读取；失败时保持默认 static。
     // CP6a：读完后按可见性校准模式，避免重进房间时界面与实际呈现不一致。
     unawaited(_syncModeFromStage());
@@ -949,6 +933,7 @@ class _RoomPageState extends State<RoomPage> {
       if (response.statusCode == 200) {
         final updated =
             SessionInfo.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+        if (updated.ended) _snapshots.markEnded();
         if (mounted) setState(() => _session = updated);
       }
     } catch (_) {
@@ -1027,7 +1012,13 @@ class _RoomPageState extends State<RoomPage> {
       writeControls: _patchControls,
     );
 
+    // 想看见角色时才探测舞台能力；不在这之前预加载任何东西。
+    if (next != PresentationMode.textFirst &&
+        _probe.stateOf(CapabilityKey.stage) == null) {
+      await _probe.probe(CapabilityKey.stage);
+    }
     if (!mounted) return;
+    _recomputeLevel(userAction: true);
     if (report.applied) {
       setState(() => _status = null);
       return;
@@ -1041,6 +1032,24 @@ class _RoomPageState extends State<RoomPage> {
   /// 允许/关闭声音。关闭等价于仅文字，并立刻停止正在播放的音频。
   Future<void> _setVoice(bool allow) async {
     await _patchControls({'text_only': !allow});
+  }
+
+  /// CP6c：开启声音是一个显式动作。先探测播放能力（用户意图触发，
+  /// design D1），明确不支持时不写控制、不循环重试；其余情况照常写。
+  Future<void> _setSound(bool allow) async {
+    if (allow && _soundBusy) return;
+    if (allow) {
+      setState(() => _soundBusy = true);
+      final probed = await _probe.probe(CapabilityKey.audioPlayback);
+      if (!mounted) return;
+      setState(() {
+        _audioState = probed;
+        _soundBusy = false;
+      });
+      _recomputeLevel(userAction: true);
+      if (probed == CapabilityState.notSupported) return;
+    }
+    await _setVoice(allow);
   }
 
   /// 切换共享显示。共享下服务端只返回公开字段；界面不承诺私人内容。
@@ -1138,6 +1147,8 @@ class _RoomPageState extends State<RoomPage> {
         final updated = SessionInfo.fromJson(
             jsonDecode(response.body) as Map<String, dynamic>);
         if (!mounted) return;
+        // CP6b：本场结束后不再请求快照，状态停在"已结束 · 不再更新比赛信息"。
+        _snapshots.markEnded();
         setState(() => _session = updated);
         return;
       }
@@ -1147,6 +1158,73 @@ class _RoomPageState extends State<RoomPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// 语音入口此刻不能用的原因；能用时为空（CP6c 任务 2.4）。
+  String? get _voiceDisabledReason {
+    if (_session.ended) return '本场已结束，语音入口已关闭。';
+    if (_micState == CapabilityState.notSupported) {
+      return capabilityCopy(
+          CapabilityKey.microphone, CapabilityState.notSupported);
+    }
+    if (!_level.allowsVoice) return '当前网络或资源状况不允许语音；文字仍可用。';
+    return null;
+  }
+
+  void _onMicCapability(CapabilityState state) {
+    if (!mounted) return;
+    setState(() => _micState = state);
+  }
+
+  /// 手动重读一次快照：清掉退避，按下即生效。
+  Future<void> _retrySnapshot() async {
+    if (_busy) return;
+    _recomputeLevel(userAction: true);
+    await _snapshots.refresh();
+  }
+
+  /// CP6b：同步状态与更正说明。状态由同步器独占（design D7），
+  /// 这里只负责呈现——不自己拼文案，也不用颜色单独表达。
+  Widget _syncStatusLine(ThemeData theme) {
+    final muted =
+        theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73));
+    final label = _syncState.describe(
+      factUpdatedAt: _snapshot?.updatedAt,
+      lastConfirmedAt: _snapshots.lastConfirmedAt,
+    );
+    final caveat = _syncState.caveat;
+    final notice = _snapshots.correctionNotice;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(label, style: muted)),
+            if (_syncState.offersRetry)
+              TextButton(
+                onPressed: _busy ? null : () => unawaited(_retrySnapshot()),
+                child: const Text('重新获取'),
+              ),
+          ],
+        ),
+        if (caveat != null) Text(caveat, style: muted),
+        // CP6c：自动降级必须留下可见说明，用户才知道发生了什么（design D5）。
+        if (_level.note.isNotEmpty)
+          Text(_level.note, style: theme.textTheme.bodySmall),
+        if (notice != null)
+          Row(
+            children: [
+              Expanded(
+                child: Text(notice, style: theme.textTheme.bodyMedium),
+              ),
+              TextButton(
+                onPressed: _snapshots.dismissCorrection,
+                child: const Text('知道了'),
+              ),
+            ],
+          ),
+      ],
+    );
   }
 
   @override
@@ -1218,8 +1296,12 @@ class _RoomPageState extends State<RoomPage> {
                           scoreAway: _snapshot?.scoreAway,
                           completeness: _snapshot?.completeness ?? '',
                           factStatus: _snapshot?.state ?? 'unknown',
-                          updatedAt: m.updatedAt,
+                          // 用快照自带的事实更新时间；没有才回落到赛程更新时间。
+                          updatedAt: _snapshot?.updatedAt ?? m.updatedAt,
                         ),
+                        // CP6b：同步状态一行。五类状态各有自己的话，
+                        // 断网、跳号与"一切都好"不会被说成同一件事。
+                        _syncStatusLine(theme),
                         const SizedBox(height: 4),
                         Text('控制版本：v${_session.controlVersion}'),
                         if (!_session.ended && _session.retainedUntil != null) ...[
@@ -1248,9 +1330,13 @@ class _RoomPageState extends State<RoomPage> {
                                 ?.copyWith(color: const Color(0xFF8A5A00)),
                           ),
                         ],
-                        // CP5a：角色画面与三档切换。共享显示下不给入口。
+                        // CP6c：级别决定能不能出现，模式决定出现成什么样。
                         StagePlaceholder(
-                          visibility: _effectiveStage,
+                          visibility: _level.showsStage
+                              ? _effectiveStage
+                              : (_session.ended
+                                  ? StageVisibility.closed
+                                  : StageVisibility.hidden),
                           state: _stage.config.state,
                           degradation: _stage.config.degradation,
                           statusLine: _session.ended
@@ -1278,8 +1364,10 @@ class _RoomPageState extends State<RoomPage> {
                           baseUrl: kCompanionBase,
                           sessionEnded: _session.ended,
                           // 共享显示或仅文字时，前端不发起任何播放。
-                          voiceAllowed:
-                              !_session.textOnly && _session.displayMode == 'personal',
+                          // D2 及以下停自动声音：迟到的音频也不出声。
+                          voiceAllowed: !_session.textOnly &&
+                              _session.displayMode == 'personal' &&
+                              _level.allowsAutoAudio,
                           voiceStopReason: _session.displayMode == 'shared'
                               ? 'shared_display'
                               : 'voice_off',
@@ -1292,6 +1380,10 @@ class _RoomPageState extends State<RoomPage> {
                           VoicePanel(
                             sessionId: _session.id,
                             baseUrl: kVoiceBase,
+                            disabledReason: _voiceDisabledReason,
+                            probeMicrophone: () =>
+                                _probe.probe(CapabilityKey.microphone),
+                            onCapabilityChanged: _onMicCapability,
                             onAdopted: (text, voiceTurnId) {
                               _askKey.currentState?.prefillFromVoice(
                                 text: text,
@@ -1307,6 +1399,7 @@ class _RoomPageState extends State<RoomPage> {
                         ControlSurface(
                           spoilerMode: _session.spoilerMode,
                           muted: _session.textOnly,
+                          audioState: _audioState,
                           voiceAvailable: _session.voiceAvailable &&
                               _session.displayMode == 'personal',
                           disabled: _session.ended ||
@@ -1315,7 +1408,7 @@ class _RoomPageState extends State<RoomPage> {
                           onSpoilerChanged: (v) =>
                               unawaited(_setSpoilerMode(v)),
                           onMutedChanged: (muted) =>
-                              unawaited(_setVoice(!muted)),
+                              unawaited(_setSound(!muted)),
                           onEnd: () => unawaited(_endSession()),
                           showEnd: false,
                         ),

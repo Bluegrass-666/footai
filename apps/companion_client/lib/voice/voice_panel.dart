@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import 'package:companion_client/capabilities/capability_probe.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'capture.dart';
@@ -23,6 +24,9 @@ class VoicePanel extends StatefulWidget {
     this.transport,
     this.capturePort,
     this.onAdopted,
+    this.disabledReason,
+    this.probeMicrophone,
+    this.onCapabilityChanged,
   });
 
   final String sessionId;
@@ -37,6 +41,15 @@ class VoicePanel extends StatefulWidget {
   /// 采用终稿后把文字与来源回合交给上层，用于预填文字提问入口。
   final void Function(String text, String? voiceTurnId)? onAdopted;
 
+  /// CP6c：本场结束或 D2 及以下时的原因；非空时入口禁用但仍可见。
+  final String? disabledReason;
+
+  /// CP6c：点"开始说话"时的只读探测（用户意图触发，不在进房时探测）。
+  final Future<CapabilityState> Function()? probeMicrophone;
+
+  /// 探测或采集失败码的结果回传给上层，用于状态说明。
+  final void Function(CapabilityState state)? onCapabilityChanged;
+
   @override
   State<VoicePanel> createState() => _VoicePanelState();
 }
@@ -49,6 +62,7 @@ class _VoicePanelState extends State<VoicePanel> {
   );
 
   VoiceTurnState _state = VoiceTurnState.idle;
+  CapabilityState? _capability;
   String _note = '';
   String _vad = '';
   String _partial = '';
@@ -68,9 +82,42 @@ class _VoicePanelState extends State<VoicePanel> {
     setState(() => _note = value);
   }
 
+  void _reportCapability(CapabilityState state) {
+    _capability = state;
+    widget.onCapabilityChanged?.call(state);
+  }
+
+  /// 探测结果；没探测过按"点了才请求"看待。
+  CapabilityState get micState =>
+      _capability ?? CapabilityState.needsUserAction;
+
+  bool get _canStart =>
+      widget.disabledReason == null && micState != CapabilityState.notSupported;
+
+  /// 入口能否用、为什么不能用——用文字说，不靠颜色或图标。
+  String get _capabilityLine {
+    final blocked = widget.disabledReason;
+    if (blocked != null) return blocked;
+    return capabilityCopy(CapabilityKey.microphone, micState);
+  }
+
   Future<void> _begin() async {
+    final blocked = widget.disabledReason;
+    if (blocked != null) {
+      _setNote(blocked);
+      return;
+    }
+    // 用户点了才探测：这一步只读，不申请许可（design D1）。
+    final probe = widget.probeMicrophone;
+    if (probe != null) {
+      final probed = await probe();
+      if (!mounted) return;
+      _reportCapability(probed);
+      // 不支持时只更新能力行：同一句话不印两遍。
+      if (probed == CapabilityState.notSupported) return;
+    }
     if (!_capture.isSupported) {
-      _setNote('当前环境不支持语音采集，可以继续用文字。');
+      _reportCapability(CapabilityState.notSupported);
       return;
     }
     setState(() {
@@ -107,6 +154,7 @@ class _VoicePanelState extends State<VoicePanel> {
         await _controller.cancel();
         if (!mounted) return;
         setState(() => _state = VoiceTurnState.failed);
+        _reportCapability(microphoneStateFromFailure(code));
         _setNote(_messageForCaptureError(code, message));
       },
       onSeal: _seal,
@@ -116,6 +164,7 @@ class _VoicePanelState extends State<VoicePanel> {
       await _controller.cancel();
       if (!mounted) return;
       setState(() => _state = VoiceTurnState.failed);
+      _reportCapability(microphoneStateFromFailure(result.errorCode));
       _setNote(_messageForCaptureError(result.errorCode, result.errorMessage));
     }
   }
@@ -249,6 +298,11 @@ class _VoicePanelState extends State<VoicePanel> {
             style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
           ),
         ],
+        const SizedBox(height: 4),
+        Text(
+          _capabilityLine,
+          style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -256,7 +310,7 @@ class _VoicePanelState extends State<VoicePanel> {
           children: [
             if (_state == VoiceTurnState.idle)
               FilledButton(
-                onPressed: _begin,
+                onPressed: _canStart ? _begin : null,
                 child: const Text('开始说话'),
               ),
             if (listening)
