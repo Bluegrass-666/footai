@@ -181,6 +181,10 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.err != nil {
 		s.countFailure(req.SessionID)
+		if errors.Is(res.err, synth.ErrEngineTimeout) {
+			httpx.WriteError(w, r, http.StatusGatewayTimeout, "speech_timeout", "合成超时，先看文字")
+			return
+		}
 		httpx.WriteError(w, r, http.StatusBadGateway, "speech_failed", "合成暂时不可用")
 		return
 	}

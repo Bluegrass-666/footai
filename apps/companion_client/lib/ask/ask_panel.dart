@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ask_api.dart';
 import 'audio_player.dart';
+import 'measure.dart';
 
 /// 文字提问面板。
 class AskPanel extends StatefulWidget {
@@ -176,13 +177,25 @@ class AskPanelState extends State<AskPanel> {
         _status = '';
         _answer = text;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        mark('text_visible', <String, Object?>{'session': widget.sessionId});
+      });
       return;
     }
     if (event.name == 'audio.ready') {
       if (!widget.voiceAllowed) return;
       final speechId = event.data['speech_id'];
       if (speechId is! String || speechId.isEmpty) return;
-      _player.play(speechAudioUrl(speechId, widget.sessionId));
+      mark('audio_event', <String, Object?>{'speech_id': speechId});
+      _player.play(speechAudioUrl(speechId, widget.sessionId), onEnded: () {
+        if (!mounted) return;
+        setState(() {
+          _speaking = false;
+          _status = '';
+        });
+      }).then((_) {
+        mark('play_called', <String, Object?>{'speech_id': speechId});
+      });
       _stopWaiting();
       setState(() {
         _speaking = true;

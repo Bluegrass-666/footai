@@ -12,7 +12,7 @@
   TTS_ENGINE_PROMPT_WAV 参考音 wav
   TTS_ENGINE_PROMPT_TEXT 参考音对应文本（CosyVoice3 需带 <|endofprompt|> 前缀）
   TTS_ENGINE_TIMEOUT_MS 单次合成超时，默认 2900
-  TTS_ENGINE_CONCURRENCY 并发上限，默认 2
+  TTS_ENGINE_CONCURRENCY 并发上限，默认 1（8G 卡上并发 2 会互相拖慢）
 """
 import io
 import os
@@ -34,7 +34,7 @@ MODEL_DIR = os.environ.get("TTS_ENGINE_MODEL_DIR", "").strip()
 PROMPT_WAV = os.environ.get("TTS_ENGINE_PROMPT_WAV", "").strip()
 PROMPT_TEXT = os.environ.get("TTS_ENGINE_PROMPT_TEXT", "").strip()
 TIMEOUT_S = int(os.environ.get("TTS_ENGINE_TIMEOUT_MS", "2900")) / 1000.0
-CONCURRENCY = max(1, int(os.environ.get("TTS_ENGINE_CONCURRENCY", "2")))
+CONCURRENCY = max(1, int(os.environ.get("TTS_ENGINE_CONCURRENCY", "1")))
 
 missing = [name for name, value in (
     ("TTS_COSYVOICE_REPO", REPO),
@@ -73,10 +73,9 @@ cv = None
 _load()
 
 # 冷启动后的第一次推理包含 CUDA 初始化与算子选择，用一次热身把它移出计时范围。
-_warm = cv.inference_zero_shot("热身一句，不算成绩。", "", "", zero_shot_spk_id=SPK_ID)
-for _ in _warm:
-    pass
-del _warm
+for _text in ("热身一句，不算成绩。", "第二句热身，把算子选型也跑完。") :
+    for _ in cv.inference_zero_shot(_text, "", "", zero_shot_spk_id=SPK_ID):
+        pass
 
 pool = ThreadPoolExecutor(max_workers=CONCURRENCY)
 app = FastAPI(title="companion tts engine")

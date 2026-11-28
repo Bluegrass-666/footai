@@ -10,9 +10,9 @@ class AudioPlayer {
   final AudioSink _sink;
 
   /// 开始播放一段音频。重复调用会先停掉上一段。
-  Future<void> play(String url) async {
+  Future<void> play(String url, {void Function()? onEnded}) async {
     _sink.stop();
-    await _sink.play(url);
+    await _sink.play(url, onEnded: onEnded);
   }
 
   /// 立刻静音。幂等，可重复调用。

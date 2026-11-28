@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:html' as html;
 
 import 'audio_sink.dart';
+import 'measure.dart';
 
 /// 浏览器实现：单实例 Audio 元素，页面不可见时立刻停。
 AudioSink createSink() => WebAudioSink();
@@ -12,13 +13,18 @@ class WebAudioSink implements AudioSink {
   StreamSubscription<html.Event>? _visibility;
 
   @override
-  Future<void> play(String url) async {
+  Future<void> play(String url, {void Function()? onEnded}) async {
     stop();
     _visibility ??= html.document.onVisibilityChange.listen((_) {
       if (html.document.hidden == true) stop();
     });
     final el = html.AudioElement(url);
     _el = el;
+    el.onPlaying.listen((_) => mark('playing'));
+    el.onEnded.listen((_) {
+      mark('audio_ended');
+      onEnded?.call();
+    });
     try {
       await el.play();
     } catch (_) {

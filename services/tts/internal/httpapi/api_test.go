@@ -243,3 +243,17 @@ func TestCreateOffModeRejectsEverything(t *testing.T) {
 		t.Fatalf("关闭模式应拒绝，得到 %d", rec.Code)
 	}
 }
+
+type timeoutSynth struct{}
+
+func (timeoutSynth) Synthesize(context.Context, string, int) ([]byte, int, error) {
+	return nil, 0, synth.ErrEngineTimeout
+}
+
+func TestCreateMapsEngineTimeoutTo504(t *testing.T) {
+	s := testServer(t, activePersonal(), timeoutSynth{}, nil)
+	rec := do(s, "POST", "/v1/speech", validBody)
+	if rec.Code != http.StatusGatewayTimeout || errCode(t, rec) != "speech_timeout" {
+		t.Fatalf("引擎超时应映射为 504，得到 %d", rec.Code)
+	}
+}
