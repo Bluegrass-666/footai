@@ -14,7 +14,8 @@
 - **版本**：快照版本单调递增；旧版可追溯但不可再被引用。
 - **失败结果**：来源冲突未解时**禁止结论性投影**，只输出候选与"正在核对"；来源不可达时保留上次确认快照与等待说明。
 - **运营模式**：设置 `OPERATOR_ROSTER_FILE` 后进入运营模式——候选只能经草稿与独立复核确认，自动确认关闭，旧 `X-Admin-Token` 失效；未设置时保持 fixture 行为。
-- **运营契约**：`/v1/admin/operator/*` 仅 `APP_ENV=local` 注册，逐人 `X-Operator-Token`，变更型请求必须带 `Idempotency-Key`；错误码见 OpenAPI 1.17.0。
+- **运营契约**：`/v1/admin/operator/*` 仅 `APP_ENV=local` 注册，逐人 `X-Operator-Token`，变更型请求必须带 `Idempotency-Key`；错误码见 OpenAPI 1.18.0。
+- **安全暂停**：声音 / 动作 / 主动表达三项独立开关，可按场次或全局生效；理由须在 30 分钟内补录；恢复由 `safety_observer` 发起、另一名 `publish_reviewer` 确认。暂停不阻断事实发布与文字回合。
 
 **不做什么**：不接收用户观察作为输入；不存用户"我看到了进球"的原文；不做预测比分或角色式解读；不展示用户资料。
 
@@ -49,4 +50,6 @@ pwsh scripts/acceptance.ps1 -Stage OC1
 
 健康端点：`GET /healthz`、`GET /readyz`、`GET /version`。依赖：PostgreSQL。
 
-运营入口：`/v1/admin/operator/match-state`、`/drafts`、`/drafts/{id}/submit`、`/drafts/{id}/decisions`、`/facts/{entry_id}/corrections`、`/facts/{entry_id}/retractions`、`/audit`。
+运营入口：`/v1/admin/operator/match-state`、`/drafts`、`/drafts/{id}/submit`、`/drafts/{id}/decisions`、`/facts/{entry_id}/corrections`、`/facts/{entry_id}/retractions`、`/audit`、`/safety-pauses`（含 reasons、release-requests、release-confirmations）。
+
+安全暂停的公开读取：`GET /v1/matches/{id}/safety`，只返回三个开关与 `safety_version`。

@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.17.0
+  version: 1.18.0
   description: |
+    契约版本 1.18.0（SP 增量，向后兼容）：新增安全暂停——声音、动作、主动表达三项
+    独立开关，可作用于单场或全局；紧急暂停先收缩后补理由，恢复需另一名复核人确认。
+    场次快照与会话快照增加 safety 块；新增 safety.paused / safety.resumed 事件。
+    暂停不阻断事实发布。1.17.0 的运营面语义不变。
+
     契约版本 1.17.0（OC 增量，向后兼容）：新增运营导播台本机路径——场次运营状态、
     草稿、复核决定、更正、撤回与审计；鉴权改用逐人运营令牌（X-Operator-Token）。
     名册存在时旧 X-Admin-Token 在管理端点失效，候选自动确认关闭。用户端快照与
@@ -1395,6 +1400,163 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/admin/operator/safety-pauses:
+    post:
+      tags: [admin]
+      operationId: createSafetyPause
+      summary: 暂停声音、动作或主动表达
+      description: |
+        仅 APP_ENV=local 且已配置运营名册；需要 safety_observer 与 Idempotency-Key。
+        可先收缩后补理由；同一作用域与目标重复暂停返回原记录。
+      parameters:
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyPauseRequest"
+      responses:
+        "201":
+          description: 暂停已生效或已存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyPauseList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    get:
+      tags: [admin]
+      operationId: listSafetyPauses
+      summary: 读取暂停记录
+      parameters:
+        - $ref: "#/components/parameters/OperatorToken"
+        - name: scope
+          in: query
+          schema: { type: string, enum: [match, global] }
+        - name: match_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: 暂停列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyPauseList"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /v1/admin/operator/safety-pauses/{id}/reasons:
+    post:
+      tags: [admin]
+      operationId: addSafetyPauseReason
+      summary: 补录暂停理由
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SafetyPauseReasonRequest"
+      responses:
+        "200":
+          description: 理由已记录
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyPause"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/admin/operator/safety-pauses/{id}/release-requests:
+    post:
+      tags: [admin]
+      operationId: requestSafetyPauseRelease
+      summary: 发起恢复
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 已进入待确认
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyPause"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/admin/operator/safety-pauses/{id}/release-confirmations:
+    post:
+      tags: [admin]
+      operationId: confirmSafetyPauseRelease
+      summary: 由另一名复核人确认恢复
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 已解除
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyPause"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/matches/{id}/safety:
+    get:
+      tags: [matches]
+      operationId: getMatchSafety
+      summary: 读取场次当前安全开关
+      description: 只读；不含运营人员、理由或候选内容。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: 三项开关与版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SafetyState"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/voice-turns:
     post:
       tags: [voice]
@@ -2690,6 +2852,8 @@ components:
           type: [integer, "null"]
         score_away:
           type: [integer, "null"]
+        safety:
+          $ref: "#/components/schemas/SafetyState"
 
     ConflictCluster:
       type: object
@@ -3413,6 +3577,8 @@ components:
         notice:
           type: string
           description: 一句边界说明，不得声称与用户转播同步。
+        safety:
+          $ref: "#/components/schemas/SafetyState"
         generated_at: { type: string, format: date-time }
 
     SpeechRequest:
@@ -3631,4 +3797,87 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OperatorAuditItem"
+        count: { type: integer, minimum: 0 }
+
+    SafetyState:
+      type: object
+      required: [voice, action, proactive, safety_version]
+      description: 三项开关的并集结果；不含运营人员、理由或候选内容。
+      properties:
+        voice: { type: boolean }
+        action: { type: boolean }
+        proactive: { type: boolean }
+        safety_version: { type: integer, minimum: 0 }
+
+    SafetyPauseRequest:
+      type: object
+      required: [scope, targets, reason_category]
+      properties:
+        scope:
+          type: string
+          enum: [match, global]
+        match_id:
+          type: [string, "null"]
+          description: scope=match 时必填；scope=global 时必须为空。
+        targets:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [voice, action, proactive]
+        reason_category:
+          type: string
+          enum: [source_confirmed, conflict, safety, stale, permission]
+        reason_text:
+          type: [string, "null"]
+          maxLength: 500
+
+    SafetyPauseReasonRequest:
+      type: object
+      required: [reason_category]
+      properties:
+        reason_category:
+          type: string
+          enum: [source_confirmed, conflict, safety, stale, permission]
+        reason_text:
+          type: [string, "null"]
+          maxLength: 500
+
+    SafetyPause:
+      type: object
+      required: [pause_id, scope, target, status, reason_category, reason_ok, started_by, started_at, version]
+      properties:
+        pause_id: { type: string }
+        scope:
+          type: string
+          enum: [match, global]
+        match_id:
+          type: [string, "null"]
+        target:
+          type: string
+          enum: [voice, action, proactive]
+        status:
+          type: string
+          enum: [active, release_pending, released]
+        reason_category: { type: string }
+        reason_text:
+          type: [string, "null"]
+        reason_ok: { type: boolean }
+        reason_due_at: { type: string, format: date-time }
+        started_by: { type: string }
+        started_at: { type: string, format: date-time }
+        release_requested_by:
+          type: [string, "null"]
+        release_confirmed_by:
+          type: [string, "null"]
+        version: { type: integer, minimum: 1 }
+
+    SafetyPauseList:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SafetyPause"
         count: { type: integer, minimum: 0 }
