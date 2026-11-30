@@ -4,14 +4,19 @@
 $script:OperatorTokenLead = 'demo-operator-token-01'      # match_lead + fact_editor
 $script:OperatorTokenReviewer = 'demo-operator-token-02'  # publish_reviewer
 $script:OperatorTokenExpired = 'demo-operator-token-03'   # 已过期
+$script:OperatorTokenSafety = 'demo-operator-token-04'    # safety_observer
 $script:OperatorRosterPath = $null
 
 # New-OperatorRoster 生成只覆盖指定场次的临时名册，并设置 OPERATOR_ROSTER_FILE。
 function New-OperatorRoster {
-    param([string]$MatchID, [switch]$SelfReview)
+    param([string]$MatchID, [switch]$SelfReview, [switch]$SelfConfirm, [switch]$GlobalSafety)
     $path = Join-Path $env:TEMP ('operator-roster-' + [guid]::NewGuid().ToString('N') + '.json')
     $leadRoles = @('match_lead', 'fact_editor')
     if ($SelfReview) { $leadRoles += 'publish_reviewer' }
+    $safetyRoles = @('safety_observer')
+    if ($SelfConfirm) { $safetyRoles += 'publish_reviewer' }
+    $safetyScope = @($MatchID)
+    if ($GlobalSafety) { $safetyScope = @('*') }
     $roster = @{
         operators = @(
             @{
@@ -34,6 +39,13 @@ function New-OperatorRoster {
                 match_scope   = @($MatchID)
                 valid_until   = '2020-01-01T00:00:00Z'
                 token_sha256  = '851a82a124dbf1fcbdfd85adf5b0b3e7ab44a13ab2b6f721853274803504e514'
+            },
+            @{
+                operator_id   = 'op-safety'
+                roles         = $safetyRoles
+                match_scope   = $safetyScope
+                valid_until   = '2030-12-31T23:59:59Z'
+                token_sha256  = '3a3e6adaae43d7892605d7facb2bd728f28b847d05dc3937d39b97fe6ce2712d'
             }
         )
     }
@@ -90,6 +102,8 @@ function Clear-FixtureDependents {
         "delete from app.schedule_changes where $m; " +
         "delete from app.operator_drafts where $m; " +
         "delete from app.operator_match_state where $m; " +
+        "delete from app.operator_safety_pause where $m or scope='global'; " +
+        "delete from app.operator_safety_version; " +
         "delete from app.operator_audit where $m; " +
         "delete from app.conflict_members where cluster_id in (select cluster_id from app.conflict_clusters where $m); " +
         "delete from app.conflict_clusters where $m; " +
@@ -104,5 +118,7 @@ function Reset-OperatorData {
     Invoke-Sql ("delete from app.operator_drafts where match_id='$MatchID'") | Out-Null
     Invoke-Sql ("delete from app.operator_audit where match_id='$MatchID'") | Out-Null
     Invoke-Sql ("delete from app.operator_match_state where match_id='$MatchID'") | Out-Null
+    Invoke-Sql ("delete from app.operator_safety_pause where match_id='$MatchID' or scope='global'") | Out-Null
+    Invoke-Sql ("delete from app.operator_safety_version") | Out-Null
     Invoke-Sql ("delete from app.operator_idempotency") | Out-Null
 }

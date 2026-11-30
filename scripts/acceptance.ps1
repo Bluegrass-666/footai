@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -315,6 +315,49 @@ function Test-OperatorScripts {
     return [pscustomobject]@{ Status = 'PASS'; Detail = '七个操作脚本存在' }
 }
 
+function Test-SafetySkeleton {
+    param([string]$Stage = 'SP1')
+    $required = @(
+        'infrastructure\database\migrations\0024_safety_pause.sql'
+    )
+    if ($Stage -ne 'SP1') {
+        $required += 'services\facts\internal\store\safety.go'
+        $required += 'services\facts\internal\operator\safety.go'
+    }
+    $missing = @()
+    foreach ($rel in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += (Split-Path -Leaf $rel)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺安全暂停骨架：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = '0024 / 存储 / 路由存在' }
+}
+
+function Test-SafetyScripts {
+    $required = @(
+        'scripts\operator-pause.ps1',
+        'scripts\operator-resume.ps1',
+        'scripts\scenario-pause-scope.ps1',
+        'scripts\scenario-pause-release.ps1',
+        'scripts\scenario-pause-companion.ps1',
+        'scripts\scenario-pause-stage.ps1',
+        'scripts\scenario-pause-facts-still-work.ps1'
+    )
+    $missing = @()
+    foreach ($rel in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += (Split-Path -Leaf $rel)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺安全暂停脚本：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = '暂停/恢复与四个场景脚本存在' }
+}
+
 function Test-ClientSnapshot {
     $app = Join-Path $repoRoot 'apps\companion_client'
     if (-not (Test-Path -LiteralPath $app -PathType Container)) {
@@ -408,6 +451,17 @@ $scenarioMap = @{
         'scripts/scenario-duplicate-publish.ps1',
         'scripts/scenario-stale-draft.ps1'
     )
+    'SP2' = @(
+        'scripts/scenario-pause-scope.ps1',
+        'scripts/scenario-pause-release.ps1'
+    )
+    'SP3' = @(
+        'scripts/scenario-pause-scope.ps1',
+        'scripts/scenario-pause-release.ps1',
+        'scripts/scenario-pause-companion.ps1',
+        'scripts/scenario-pause-stage.ps1',
+        'scripts/scenario-pause-facts-still-work.ps1'
+    )
     'OC5' = @(
         'scripts/scenario-ops-unauthorized.ps1',
         'scripts/scenario-ops-after-collect.ps1',
@@ -446,6 +500,19 @@ if ($Stage -eq 'OC1') {
 
 if ($Stage -eq 'OC5') {
     [void]$checks.Add([pscustomobject]@{ Kind = 'operator-scripts'; Name = '运营操作脚本齐全'; Path = '' })
+}
+
+if ($Stage -like 'SP*') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'safety-skeleton'; Name = '安全暂停骨架（0024 / 存储 / 路由）'; Path = '' })
+}
+if ($Stage -eq 'SP1') {
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'gotest'; Name = '名册与全局范围单元测试'
+            Path = 'example.com/football-companion/services/facts/internal/operator'
+        })
+}
+if ($Stage -eq 'SP3') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'safety-scripts'; Name = '安全暂停脚本齐全'; Path = '' })
 }
 
 if ($Stage -eq 'I1' -or $Stage -eq 'I5') {
@@ -730,6 +797,14 @@ foreach ($c in $checks) {
         }
         'operator-scripts' {
             $r = Test-OperatorScripts
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'safety-skeleton' {
+            $r = Test-SafetySkeleton -Stage $Stage
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'safety-scripts' {
+            $r = Test-SafetyScripts
             Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
         }
         'gotest' {
