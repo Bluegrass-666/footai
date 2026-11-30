@@ -4,7 +4,7 @@
 - 脚本：scripts/web-matrix.ps1 -Platform all
 - 脚本自身检查：通过 4 / 失败 0
 - 确定性测试用例数（按输出行计）：5
-- 四格结论：Windows · Chrome=通过；Windows · Edge=通过；macOS · Chrome=未验证；macOS · Safari=未验证
+- 四格结论：Windows · Chrome=通过；Windows · Edge=通过；macOS · Chrome=未通过；macOS · Safari=未通过
 
 ## 四格
 
@@ -12,10 +12,20 @@
 |---|---|---|
 | Windows · Chrome | 通过 | docs/acceptance/CP6-web-windows-chrome-20261129.md |
 | Windows · Edge | 通过 | docs/acceptance/CP6-web-windows-edge-20261129.md |
-| macOS · Chrome | 未验证 | docs/acceptance/CP6-web-macos-chrome-20261129.md |
-| macOS · Safari | 未验证 | docs/acceptance/CP6-web-macos-safari-20261129.md |
+| macOS · Chrome | 未通过 | docs/acceptance/CP6-web-macos-chrome-20261129.md |
+| macOS · Safari | 未通过 | docs/acceptance/CP6-web-macos-safari-20261129.md |
 
 > 结论从各格报告读取；已有报告不会被本脚本覆盖，人工回填的结论与证据保留原样。
+
+### 修订（2026-11-30 并入 macOS 两格回填）
+
+macOS 两格已由负责人在 Mac 上执行回填（Chrome 158.0.8127.89 / Safari 26.2，Darwin 25.2.0），两份报告并入后结论为**未通过**：
+
+- 真实缺陷：首屏看不到本场控制三档（需滚动）；Tab 顺序把呈现方式排在本场控制之前；Enter 生效后 Tab 回绕、无法顺序到相邻控件。
+- 环境因素（不计为缺陷）：gateway 未设 `VOICE_CAPABILITY`，按 `voice-capability` 规格默认关闭时空房间不出现声音入口，第 5 步因此不可判。
+- 方法问题：第 7 步 200% 由 WebDriver 发 Cmd+= 不生效，未执行，需人工验证。
+
+修复项在 `openspec/changes/fix-room-first-screen-and-focus/`。四格矩阵在修复并重跑 macOS 两格前不算闭合。
 
 ## V1–V15 归属
 
