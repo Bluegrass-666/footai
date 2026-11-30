@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.16\.0\s*$'
-    Add-Check -Name '契约版本 1.16.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.16.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.17\.0\s*$'
+    Add-Check -Name '契约版本 1.17.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.17.0'
 
     $hasSpoilerMode = $openapi -match 'spoiler_mode' -and $openapi -match 'enum:\s*\[strict,\s*balanced,\s*fast\]'
     Add-Check -Name '防剧透档位字段已登记' -Ok $hasSpoilerMode -Detail 'spoiler_mode: strict | balanced | fast'
@@ -132,7 +132,14 @@ if ($null -eq $openapi) {
         '/v1/watch-sessions/{id}/stage/actions:',
         '/v1/watch-sessions/{id}/stage/presentations:',
         '/v1/watch-sessions/{id}/stage/presentations/{pid}/cancel:',
-        '/v1/watch-sessions/{id}/stage/presentations/{pid}/receipt:'
+        '/v1/watch-sessions/{id}/stage/presentations/{pid}/receipt:',
+        '/v1/admin/operator/match-state:',
+        '/v1/admin/operator/drafts:',
+        '/v1/admin/operator/drafts/{id}/submit:',
+        '/v1/admin/operator/drafts/{id}/decisions:',
+        '/v1/admin/operator/facts/{entry_id}/corrections:',
+        '/v1/admin/operator/facts/{entry_id}/retractions:',
+        '/v1/admin/operator/audit:'
     )
     $missingBusiness = @()
     foreach ($p in $businessPaths) {
@@ -146,13 +153,19 @@ if ($null -eq $openapi) {
     $hasIdemKey = $openapi -match 'Idempotency-Key'
     Add-Check -Name '幂等键 Idempotency-Key' -Ok $hasIdemKey -Detail 'header parameter'
 
+    $hasOperatorToken = $openapi -match 'X-Operator-Token'
+    Add-Check -Name '运营令牌 X-Operator-Token' -Ok $hasOperatorToken -Detail 'header parameter'
+
     $requiredCodes = @(
         'session_ended', 'identity_required', 'idempotency_conflict',
         'unauthorized_scope', 'object_deleted', 'version_conflict',
         'invalid_recovery_code', 'invalid_recovery_challenge',
         'speech_not_eligible', 'speech_too_long', 'speech_timeout', 'speech_failed',
         'CONSENT_REQUIRED', 'CONSENT_EXPIRED', 'RELATIONSHIP_GUARDRAIL',
-        'MEMORY_PAUSED', 'MEMORY_SCOPE_DENIED', 'DELETE_IN_PROGRESS'
+        'MEMORY_PAUSED', 'MEMORY_SCOPE_DENIED', 'DELETE_IN_PROGRESS',
+        'not_authorized', 'out_of_scope', 'expired', 'match_collected',
+        'transition_not_allowed', 'stale_revision', 'conflict_open',
+        'already_retracted', 'invalid_source'
     )
     $missingCodes = @()
     foreach ($c in $requiredCodes) {
@@ -259,7 +272,8 @@ $requiredTerms = @(
     '比赛', '比赛事实', '用户观察', '待确认', '已确认', '更正', '本场会话', '用户偏好',
     '关系许可', '共同记录', '风险事件', '运营配置', '删除', '撤回屏障', '降级', '安静',
     '身份主体', '访客主体', '观看会话', '设备环境', '授权', '删除请求',
-    '关系状态', '许可卡', '记忆对象', '召回资格', '召回版本', '舞台可见性', '占位资产', '表演状态', '动作目录', '表演计划', '呈现资格', '舞台降级'
+    '关系状态', '许可卡', '记忆对象', '召回资格', '召回版本', '舞台可见性', '占位资产', '表演状态', '动作目录', '表演计划', '呈现资格', '舞台降级',
+    '导播台', '操作者', '运营名册', '场次运营状态', '收束', '草稿', '复核决定', '发布门槛', '操作键', '审计线索'
 )
 
 $glossary = Read-ContractFile $glossaryRel
@@ -290,8 +304,8 @@ if ($null -eq $glossary) {
         }
     }
 
-    Add-Check -Name '34 条契约术语齐全' -Ok ($missingTerms.Count -eq 0) `
-        -Detail $(if ($missingTerms.Count -eq 0) { '34/34' } else { '缺: ' + ($missingTerms -join ', ') })
+    Add-Check -Name '44 条契约术语齐全' -Ok ($missingTerms.Count -eq 0) `
+        -Detail $(if ($missingTerms.Count -eq 0) { '44/44' } else { '缺: ' + ($missingTerms -join ', ') })
 
     Add-Check -Name '每条术语含"不是什么"' -Ok ($noBoundary.Count -eq 0) `
         -Detail $(if ($noBoundary.Count -eq 0) { '四列齐全' } else { '列不足: ' + ($noBoundary -join ', ') })

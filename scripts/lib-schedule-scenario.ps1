@@ -117,7 +117,12 @@ function Reset-SourceHealth {
 }
 
 function Reset-FixtureData {
-    Invoke-Sql "delete from app.match_snapshots where match_id in (select match_id from app.matches where source_id='demo-fixture')" | Out-Null
+    # 运营表引用 matches；先清运营派生数据，再删场次。
+    $m = "match_id in (select match_id from app.matches where source_id='demo-fixture')"
+    Invoke-Sql "delete from app.operator_drafts where $m" | Out-Null
+    Invoke-Sql "delete from app.operator_match_state where $m" | Out-Null
+    Invoke-Sql "delete from app.operator_audit where $m" | Out-Null
+    Invoke-Sql "delete from app.match_snapshots where $m" | Out-Null
     Invoke-Sql "delete from app.matches where source_id='demo-fixture'" | Out-Null
     Reset-SourceHealth
 }

@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -275,6 +275,46 @@ function Test-LedgerArtifacts {
     return [pscustomobject]@{ Status = 'PASS'; Detail = '0011 / 账本包 / 工具 / 五种事件 fixture 存在' }
 }
 
+function Test-OperatorSkeleton {
+    $required = @(
+        'infrastructure\database\migrations\0023_operator_console.sql',
+        'infrastructure\operator\operator-roster.example.json',
+        'services\facts\internal\operator\roster.go'
+    )
+    $missing = @()
+    foreach ($rel in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += (Split-Path -Leaf $rel)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺运营骨架：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = '0023 / 示例名册 / 名册加载器存在' }
+}
+
+function Test-OperatorScripts {
+    $required = @(
+        'scripts\operator-match.ps1',
+        'scripts\operator-draft.ps1',
+        'scripts\operator-decide.ps1',
+        'scripts\operator-correction.ps1',
+        'scripts\operator-retraction.ps1',
+        'scripts\operator-audit.ps1',
+        'scripts\operator-retention.ps1'
+    )
+    $missing = @()
+    foreach ($rel in $required) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            $missing += (Split-Path -Leaf $rel)
+        }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺运营脚本：' + ($missing -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = '七个操作脚本存在' }
+}
+
 function Test-ClientSnapshot {
     $app = Join-Path $repoRoot 'apps\companion_client'
     if (-not (Test-Path -LiteralPath $app -PathType Container)) {
@@ -354,6 +394,33 @@ $scenarioMap = @{
         'scripts/scenario-reconnect-after-correction.ps1',
         'scripts/drill-fact-reverse.ps1'
     )
+    'OC2' = @(
+        'scripts/scenario-ops-unauthorized.ps1',
+        'scripts/scenario-ops-after-collect.ps1'
+    )
+    'OC3' = @(
+        'scripts/scenario-draft-waiting.ps1',
+        'scripts/scenario-publish-confirmed.ps1',
+        'scripts/scenario-draft-no-event.ps1',
+        'scripts/scenario-publish-gates.ps1'
+    )
+    'OC4' = @(
+        'scripts/scenario-duplicate-publish.ps1',
+        'scripts/scenario-stale-draft.ps1'
+    )
+    'OC5' = @(
+        'scripts/scenario-ops-unauthorized.ps1',
+        'scripts/scenario-ops-after-collect.ps1',
+        'scripts/scenario-draft-waiting.ps1',
+        'scripts/scenario-publish-confirmed.ps1',
+        'scripts/scenario-draft-no-event.ps1',
+        'scripts/scenario-publish-gates.ps1',
+        'scripts/scenario-duplicate-publish.ps1',
+        'scripts/scenario-stale-draft.ps1',
+        'scripts/scenario-correction-invalidates.ps1',
+        'scripts/scenario-retraction-replay.ps1',
+        'scripts/scenario-audit-reconstruct.ps1'
+    )
 }
 
 $checks = New-Object System.Collections.ArrayList
@@ -364,6 +431,21 @@ $checks = New-Object System.Collections.ArrayList
 if ($Stage -eq 'D1') {
     [void]$checks.Add([pscustomobject]@{ Kind = 'migrations'; Name = 'D1 无新增迁移'; Path = '' })
     [void]$checks.Add([pscustomobject]@{ Kind = 'dec'; Name = '决策记录落盘'; Path = '' })
+}
+
+if ($Stage -like 'OC*') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'operator-skeleton'; Name = '运营骨架（0023 / 名册）'; Path = '' })
+}
+
+if ($Stage -eq 'OC1') {
+    [void]$checks.Add([pscustomobject]@{
+            Kind = 'gotest'; Name = '名册加载器单元测试'
+            Path = 'example.com/football-companion/services/facts/internal/operator'
+        })
+}
+
+if ($Stage -eq 'OC5') {
+    [void]$checks.Add([pscustomobject]@{ Kind = 'operator-scripts'; Name = '运营操作脚本齐全'; Path = '' })
 }
 
 if ($Stage -eq 'I1' -or $Stage -eq 'I5') {
@@ -641,6 +723,27 @@ foreach ($c in $checks) {
         'fact-handovers' {
             $r = Test-FactHandovers
             Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'operator-skeleton' {
+            $r = Test-OperatorSkeleton
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'operator-scripts' {
+            $r = Test-OperatorScripts
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'gotest' {
+            Push-Location $repoRoot
+            try {
+                $out = & go test $c.Path 2>&1
+                $code = $LASTEXITCODE
+            } finally { Pop-Location }
+            if ($code -eq 0) {
+                Add-Result -Name $c.Name -Status 'PASS' -Detail '退出码 0' -Command ('go test ' + $c.Path)
+            } else {
+                Add-Result -Name $c.Name -Status 'FAIL' -Detail ('退出码 {0}' -f $code) -Command ('go test ' + $c.Path)
+            }
+            [void]$outputs.Add([pscustomobject]@{ Name = $c.Name; Text = (($out | Out-String).Trim()) })
         }
     }
 }
