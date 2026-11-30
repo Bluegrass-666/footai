@@ -17,6 +17,7 @@
 | `run-service.ps1 <name>` | 单服务前台启动 | 加载 env、注入 ldflags |
 | `check-services.ps1` | 六服务健康巡检 | 启动 → 轮询 → 输出表格 → 停止 |
 | `check-contracts.ps1` | 契约存在性与完整性 | 缺事件 / 缺词汇即失败 |
+| `web-matrix.ps1` | Web 四格矩阵：构建、确定性测试、静态服务、四格清单 | 含语义树护栏（无头浏览器抓 `flt-semantics`）；没浏览器时记跳过、不算通过 |
 | `cleanup-drill.ps1` | 本机数据清理演练 | **默认 `-DryRun`**，二次确认才删除 |
 | `acceptance.ps1 -Stage S0\|S1\|S2` | 汇总门禁 | 生成 `docs/acceptance/<stage>-<date>.md`，失败即非零退出 |
 

@@ -48,3 +48,22 @@
 修法：`apps/companion_client/lib/main.dart` 的 `main()` 里在 web 上调用 `WidgetsFlutterBinding.ensureInitialized()` + `SemanticsBinding.instance.ensureSemantics()`，语义树常开。修完后刷新页面即可直接被读屏读出，不需要用户先找到那个隐藏按钮。
 
 代价与取舍：语义树常开有性能开销（树越复杂越明显）。本项目的承诺是"不用角色、不听声音也能把事做完"，这个开销换掉一道把读屏用户挡在门外的暗门，值得。若后续页面变大到卡顿，再考虑按需开启。
+
+## 护栏（2026-11-30 加）
+
+为了让"语义树被悄悄关掉"不再只靠人耳发现，`scripts/web-matrix.ps1` 现在自动检查这一条：
+
+- 构建完成后起静态服务，用本机 Chrome（找不到用 Edge）以 `--headless=new --dump-dom` 取回执行完 JS 的 DOM；
+- 断言 DOM 里存在真正的语义节点（`<flt-semantics` 后面跟空格或 `>`，避免把 `flt-semantics-placeholder` 这个占位按钮也算进去）；
+- 抓不到时隔 2 秒再试一次，仍没有就判失败、脚本非零退出；
+- 机器上既没有 Chrome 也没有 Edge 时，这一项记**跳过（未验证）**，不占通过数、不改退出码。
+
+失败输出会给出 DOM 长度、有没有占位按钮、有没有 `flutter-view`、以及开头 200 字符，用来区分三种情况：
+
+| 现象 | 含义 |
+|---|---|
+| 没有 `flutter-view` | 页面根本没加载起来（构建或静态服务问题） |
+| 有占位按钮、没有语义节点 | `ensureSemantics` 没生效，正是护栏要抓的回退 |
+| 有语义节点 | 正常 |
+
+2026-11-30 两个验收场景都跑过：把 `ensureSemantics` 注释掉后该项变红并退出码为 1；把浏览器探测指向空后该项显示「跳过（未验证）」、退出码不受影响。

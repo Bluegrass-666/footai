@@ -1,8 +1,8 @@
 # Web 矩阵汇总（20261130）
 
-- 生成时间：2026-11-30 17:26:19
+- 生成时间：2026-11-30 18:24:01
 - 脚本：scripts/web-matrix.ps1 -Platform all
-- 脚本自身检查：通过 4 / 失败 0
+- 脚本自身检查：通过 4 / 失败 0 / 跳过 1
 - 确定性测试用例数（按输出行计）：20
 - 四格结论：Windows · Chrome=通过；Windows · Edge=通过；macOS · Chrome=通过；macOS · Safari=通过
 

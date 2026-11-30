@@ -59,10 +59,84 @@ if (-not (Test-Path -LiteralPath (Join-Path $clientDir 'pubspec.yaml') -PathType
 
 $script:checks = New-Object System.Collections.ArrayList
 function Check {
-    param([string]$Name, [bool]$Ok, [string]$Detail = '')
-    [void]$script:checks.Add([pscustomobject]@{ Name = $Name; Ok = $Ok; Detail = $Detail })
+    param([string]$Name, [bool]$Ok, [string]$Detail = '', [switch]$Skipped)
+    [void]$script:checks.Add([pscustomobject]@{ Name = $Name; Ok = $Ok; Skipped = [bool]$Skipped; Detail = $Detail })
+    if ($Skipped) { Write-Host ('[SKIP] {0}  {1}' -f $Name, $Detail) -ForegroundColor Yellow; return }
     if ($Ok) { Write-Host ('[PASS] {0}' -f $Name) -ForegroundColor Green }
     else { Write-Host ('[FAIL] {0}  {1}' -f $Name, $Detail) -ForegroundColor Red }
+}
+
+# 语义树护栏用的浏览器探测：只用本机已装的 Chrome / Edge，不装任何自动化库。
+function Find-LocalBrowser {
+    # 仅用于验收场景：模拟"这台机器没有浏览器"的分支，不能用来绕过检查。
+    if ($env:CP6_GUARD_NO_BROWSER -eq '1') { return $null }
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
+        (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe')
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path -LiteralPath $c -PathType Leaf)) { return $c }
+    }
+    foreach ($n in @('chrome', 'msedge')) {
+        $cmd = Get-Command $n -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+    }
+    return $null
+}
+
+# 用无头浏览器把执行完 JS 的 DOM 取下来。--dump-dom 会等虚拟时间跑完再输出。
+function Get-RenderedDom {
+    param([string]$Browser, [string]$Url, [int]$BudgetMs = 5000, [int]$TimeoutSec = 40)
+    $profile = Join-Path $env:TEMP ('cp6-guard-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Force -Path $profile | Out-Null
+    $outFile = Join-Path $profile 'dom.html'
+    $errFile = Join-Path $profile 'err.log'
+    $argList = @(
+        '--headless=new', '--disable-gpu', '--no-first-run', '--disable-extensions',
+        '--dump-dom', "--virtual-time-budget=$BudgetMs", "--user-data-dir=$profile", $Url
+    )
+    try {
+        $proc = Start-Process -FilePath $Browser -ArgumentList $argList -NoNewWindow -PassThru `
+            -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+            try { $proc.Kill() } catch { }
+            return $null
+        }
+        if (Test-Path -LiteralPath $outFile) { return (Get-Content -LiteralPath $outFile -Raw) }
+        return ''
+    } catch {
+        return $null
+    } finally {
+        Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue
+    }
+}
+
+# 语义树检查：页面里有没有 flt-semantics。没有说明 ensureSemantics 没生效。
+# 返回 @{ Ok; Detail }，不直接写结果，方便重试。
+function Test-SemanticsDom {
+    param([string]$Browser, [string]$Url)
+    $dom = Get-RenderedDom -Browser $Browser -Url $Url
+    # 注意：占位按钮的标签是 <flt-semantics-placeholder，也包含 "flt-semantics"。
+    # 只认真正的语义节点，避免把"有占位按钮但没语义树"误判成通过。
+    $nodes = if ($dom) { [regex]::Matches($dom, '<flt-semantics[\s>]') } else { @() }
+    if ($nodes.Count -gt 0) {
+        return @{ Ok = $true; Detail = ('{0} 个节点（{1}）' -f $nodes.Count, (Split-Path -Leaf $Browser)) }
+    }
+    $len = if ($dom) { $dom.Length } else { 0 }
+    $hasPlaceholder = [bool]($dom -and ($dom -match 'flt-semantics-placeholder'))
+    $hasView = [bool]($dom -and ($dom -match 'flutter-view'))
+    $snippet = ''
+    if ($dom) {
+        $flat = $dom -replace '\s+', ' '
+        $snippet = $flat.Substring(0, [Math]::Min(200, $flat.Length))
+    }
+    return @{
+        Ok     = $false
+        Detail = ('DOM 长度 {0}；flt-semantics-placeholder={1}；flutter-view={2}；开头：{3}' -f $len, $hasPlaceholder, $hasView, $snippet)
+    }
 }
 
 # 1. 构建
@@ -135,6 +209,25 @@ if (-not $NoServe -and $buildCode -eq 0) {
     }
 }
 
+# 3.5 语义树护栏：Web 端 MUST 默认开启语义树（2026-11-30 的读屏回归）。
+# 没有静态服务或没有浏览器时记"跳过（未验证）"，不占通过数、不改退出码。
+if ($NoServe -or $buildCode -ne 0 -or $null -eq $server) {
+    Check '语义树已生成（flt-semantics）' $true '本次未起静态服务，未验证' -Skipped
+} else {
+    $guardBrowser = Find-LocalBrowser
+    if (-not $guardBrowser) {
+        Check '语义树已生成（flt-semantics）' $true '没找到 Chrome/Edge，未验证' -Skipped
+    } else {
+        $semantics = Test-SemanticsDom -Browser $guardBrowser -Url $prefix
+        if (-not $semantics.Ok) {
+            # 慢机器首帧可能超过预算：隔 2 秒再抓一次，仍没有才判失败。
+            Start-Sleep -Seconds 2
+            $semantics = Test-SemanticsDom -Browser $guardBrowser -Url $prefix
+        }
+        Check '语义树已生成（flt-semantics）' ([bool]$semantics.Ok) $semantics.Detail
+    }
+}
+
 # 4. 四格清单
 New-Item -ItemType Directory -Force -Path $acceptDir | Out-Null
 $cellRows = New-Object System.Collections.ArrayList
@@ -195,7 +288,9 @@ $reason
 }
 
 # 5. 汇总报告（含 V1–V15 归属）
-$failed = @($script:checks | Where-Object { -not $_.Ok })
+$failed = @($script:checks | Where-Object { -not $_.Skipped -and -not $_.Ok })
+$skipped = @($script:checks | Where-Object { $_.Skipped })
+$passed = @($script:checks | Where-Object { -not $_.Skipped -and $_.Ok })
 $summary = Join-Path $acceptDir ('CP6-web-matrix-{0}.md' -f $today)
 $rows = ($cellRows | ForEach-Object { '| {0} | {1} | {2} |' -f $_.Title, $_.Conclusion, $_.File }) -join "`n"
 $vTable = @'
@@ -222,7 +317,7 @@ $body = @"
 
 - 生成时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
 - 脚本：scripts/web-matrix.ps1 -Platform $Platform
-- 脚本自身检查：通过 $($script:checks.Count - $failed.Count) / 失败 $($failed.Count)
+- 脚本自身检查：通过 $($passed.Count) / 失败 $($failed.Count) / 跳过 $($skipped.Count)
 - 确定性测试用例数（按输出行计）：$passCount
 - 四格结论：$(($cellRows | ForEach-Object { $_.Title + '=' + $_.Conclusion }) -join '；')
 
@@ -257,6 +352,11 @@ if ($null -ne $server) {
         try { while ($true) { Start-Sleep -Seconds 1 } } finally { $server | Stop-Job -ErrorAction SilentlyContinue }
     } else {
         Write-Host '（未加 -Hold：本次不保持服务；人工执行请加 -Hold 或改用 flutter run -d chrome）' -ForegroundColor DarkGray
+        # 先停监听：线程卡在 GetContext() 上时，Stop-Job 会一直等下去。
+        # 不停监听、不删 job，PowerShell 进程就不退，5173 的注册一直被占着。
+        if ($null -ne $listener) { try { $listener.Stop() } catch { } }
+        $server | Stop-Job -ErrorAction SilentlyContinue
+        $server | Remove-Job -Force -ErrorAction SilentlyContinue
     }
 } elseif ($buildCode -eq 0 -and -not $NoServe) {
     Write-Host '[WARN] 静态服务未启动成功，可改用 flutter run -d chrome' -ForegroundColor Yellow
@@ -278,7 +378,7 @@ if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
 
 Write-Host ''
 $cellLine = ($cellRows | ForEach-Object { $_.Title + '=' + $_.Conclusion }) -join '；'
-Write-Host ('脚本检查：通过 {0} / 失败 {1}' -f ($script:checks.Count - $failed.Count), $failed.Count) -ForegroundColor Cyan
+Write-Host ('脚本检查：通过 {0} / 失败 {1} / 跳过 {2}' -f $passed.Count, $failed.Count, $skipped.Count) -ForegroundColor Cyan
 Write-Host ('四格结论：{0}' -f $cellLine) -ForegroundColor Cyan
 if ($failed.Count -gt 0) { exit 1 }
 exit 0
