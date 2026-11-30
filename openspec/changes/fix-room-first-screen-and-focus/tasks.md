@@ -25,10 +25,10 @@
 
 ## 5. 重跑与收口
 
-- [ ] 5.1 重建 web 产物与 macOS 交接包；验证：包内 `web/` 与本仓库构建产物一致，`start.sh` 可在 Mac 执行。
-- [ ] 5.2 在 Mac 上重跑 Chrome / Safari 两格八步，回填两份报告（第 5 步按配置记「不适用」，第 7 步人工缩放必须真跑）；验证：两份报告都有浏览器版本、执行时间、逐项结论。
-- [ ] 5.3 并入 `docs/acceptance/`，四格汇总刷新；验证：`docs/acceptance/CP6-web-matrix-<date>.md` 四格结论与各格报告一致。
-- [ ] 5.4 门禁：`cd apps/companion_client; flutter analyze`、`flutter test`、`pwsh scripts/web-matrix.ps1 -Platform all -NoServe` 全绿；验证：命令输出留存。
+- [x] 5.1 重建 web 产物与 macOS 交接包；验证：`D:\cp6-handoff\cp6-macos-handoff-20261130.tar.gz`（49MB），六个 Mach-O 产物，CanvasKit 指向包内；已在 Mac 上执行过。
+- [x] 5.2 在 Mac 上重跑 Chrome / Safari 两格八步，回填两份报告（第 5 步按配置记「不适用」，第 7 步人工缩放必须真跑）；验证：两份报告都有浏览器版本、执行时间、逐项结论，结论均为通过（第 6 步真人键盘复核）。
+- [x] 5.3 并入 `docs/acceptance/`，四格汇总刷新；验证：`docs/acceptance/CP6-web-matrix-20261130.md` 四格结论与各格报告一致（四格通过）。
+- [x] 5.4 门禁：`cd apps/companion_client; flutter analyze`、`flutter test`、`pwsh scripts/web-matrix.ps1 -Platform all -NoServe` 全绿；验证：analyze 无问题、test 180 条通过、matrix 脚本 4/4；`web-matrix.ps1 -NoServe` 不做静态服务检查，服务侧证据来自 Windows 实测。
 
 ## 6. 语义可达性（2026-11-30 用真实浏览器执行时发现）
 

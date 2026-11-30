@@ -39,7 +39,7 @@ $env:VOICE_CAPABILITY = 'local'   # 仅本次启动；默认仍是 off
 
 没设这个变量时页面会固定显示"仅文字 / 本版本没有声音输出，已固定开启"，这符合 `voice-capability` 规格，第 5 步记 **不适用**，不要记"未通过"。
 
-**第 7 步怎么做**：人工缩放优先（Chrome/Edge：顶栏 `⋮ → 缩放` 或 `Ctrl` 加加号；Safari：`Cmd` 加加号），看到页面字号与布局都放大到 200%。WebDriver 发 `Cmd+=` 对 Flutter 画布不生效（2026-11-29 macOS 两格实测：`innerWidth` 与 `devicePixelRatio` 不变）。
+**第 7 步怎么做**：人工缩放优先（Chrome/Edge：顶栏 `⋮ → 缩放` 或 `Ctrl` 加加号；Safari：`Cmd` 加加号），看到页面字号与布局都放大到 200%。注意档位不是两下就到：Chrome 是 110/125/150/175/200，Safari 是 115/125/150/175/200，要连按到 200%。WebDriver 发 `Cmd+=` 对 Flutter 画布不生效（2026-11-29 macOS 两格实测：`innerWidth` 与 `devicePixelRatio` 不变）。
 
 自动化执行时可以用等价视口代替：CSS 像素视口减半（1280×745 → 640×372）并把 `deviceScaleFactor` 设为 2，得到的布局与 200% 缩放在数学上是同一套。用了这种方式，报告里必须写明方法，不能写成"人工缩放"。2026-11-30 的 Windows 两格就是这么做的。
 
