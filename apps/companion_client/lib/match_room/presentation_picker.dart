@@ -6,6 +6,7 @@
 //   · 这里只呈现与回调，不发请求。
 import 'package:material_ui/material_ui.dart';
 
+import '../accessibility/focus_ring.dart';
 import '../presentation/presentation_mode.dart';
 
 class PresentationPicker extends StatelessWidget {
@@ -40,10 +41,12 @@ class PresentationPicker extends StatelessWidget {
                 enabled: !disabled,
                 selected: mode == option,
                 excludeSemantics: true,
-                child: ChoiceChip(
-                  label: Text(option.label),
-                  selected: mode == option,
-                  onSelected: disabled ? null : (_) => onChanged(option),
+                child: FocusRing(
+                  child: ChoiceChip(
+                    label: Text(option.label),
+                    selected: mode == option,
+                    onSelected: disabled ? null : (_) => onChanged(option),
+                  ),
                 ),
               ),
           ],

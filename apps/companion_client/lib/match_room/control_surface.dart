@@ -7,6 +7,7 @@
 //   · 声音默认关闭，用户点"开启声音"才进入可播放状态；
 //   · 声音状态 MUST 有文字表达，不以波形或嘴型作为唯一状态；
 //   · 安静与低动态不在这里：它们由呈现模式派生。
+import 'package:companion_client/accessibility/focus_ring.dart';
 import 'package:companion_client/capabilities/capability_probe.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -94,11 +95,13 @@ class ControlSurface extends StatelessWidget {
                 enabled: !disabled,
                 selected: spoilerMode == entry.key,
                 excludeSemantics: true,
-                child: ChoiceChip(
-                  label: Text(entry.value),
-                  selected: spoilerMode == entry.key,
-                  onSelected:
-                      disabled ? null : (_) => onSpoilerChanged(entry.key),
+                child: FocusRing(
+                  child: ChoiceChip(
+                    label: Text(entry.value),
+                    selected: spoilerMode == entry.key,
+                    onSelected:
+                        disabled ? null : (_) => onSpoilerChanged(entry.key),
+                  ),
                 ),
               ),
           ],
@@ -121,18 +124,23 @@ class ControlSurface extends StatelessWidget {
             value: muted ? '本场声音已关闭' : '本场声音已开启',
             hint: soundStatus,
             excludeSemantics: true,
-            child: FilledButton.tonal(
-              onPressed: disabled || (muted && _soundBlocked)
-                  ? null
-                  : () => onMutedChanged(!muted),
-              child: Text(muted ? '开启声音' : '关闭声音'),
+            child: FocusRing(
+              child: FilledButton.tonal(
+                onPressed: disabled || (muted && _soundBlocked)
+                    ? null
+                    : () => onMutedChanged(!muted),
+                child: Text(muted ? '开启声音' : '关闭声音'),
+              ),
             ),
           ),
         ],
         if (showEnd)
-          TextButton(
-            onPressed: disabled ? null : onEnd,
-            child: const Text('结束本场'),
+          FocusRing(
+            radius: 12,
+            child: TextButton(
+              onPressed: disabled ? null : onEnd,
+              child: const Text('结束本场'),
+            ),
           ),
       ],
     );

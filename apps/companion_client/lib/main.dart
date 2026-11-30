@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'accessibility/announcer.dart';
+import 'accessibility/focus_ring.dart';
 import 'accessibility/semantic_order.dart';
 import 'ask/ask_panel.dart';
 import 'capabilities/capability_platform.dart';
@@ -1265,7 +1266,6 @@ class _RoomPageState extends State<RoomPage> {
       lastConfirmedAt: _snapshots.lastConfirmedAt,
     );
     final caveat = _syncState.caveat;
-    final notice = _snapshots.correctionNotice;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1273,9 +1273,12 @@ class _RoomPageState extends State<RoomPage> {
           children: [
             Expanded(child: Text(label, style: muted)),
             if (_syncState.offersRetry)
-              TextButton(
-                onPressed: _busy ? null : () => unawaited(_retrySnapshot()),
-                child: const Text('重新获取'),
+              FocusRing(
+                radius: 12,
+                child: TextButton(
+                  onPressed: _busy ? null : () => unawaited(_retrySnapshot()),
+                  child: const Text('重新获取'),
+                ),
               ),
           ],
         ),
@@ -1283,16 +1286,25 @@ class _RoomPageState extends State<RoomPage> {
         // CP6c：自动降级必须留下可见说明，用户才知道发生了什么（design D5）。
         if (_level.note.isNotEmpty)
           Text(_level.note, style: theme.textTheme.bodySmall),
-        if (notice != null)
-          Row(
-            children: [
-              Expanded(child: Text(notice, style: theme.textTheme.bodyMedium)),
-              TextButton(
-                onPressed: _snapshots.dismissCorrection,
-                child: const Text('知道了'),
-              ),
-            ],
+      ],
+    );
+  }
+
+  /// 更正说明跟着事实走：更正到达时它就贴在比分旁边，
+  /// 不用滚到状态区才看见（首屏顺序调整后状态区在控制之后）。
+  Widget? _correctionNotice(ThemeData theme) {
+    final notice = _snapshots.correctionNotice;
+    if (notice == null) return null;
+    return Row(
+      children: [
+        Expanded(child: Text(notice, style: theme.textTheme.bodyMedium)),
+        FocusRing(
+          radius: 12,
+          child: TextButton(
+            onPressed: _snapshots.dismissCorrection,
+            child: const Text('知道了'),
           ),
+        ),
       ],
     );
   }
@@ -1301,6 +1313,7 @@ class _RoomPageState extends State<RoomPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final m = widget.match;
+    final correction = _correctionNotice(theme);
 
     // 已删除：不再展示任何会话派生信息（控制版本、开关），只保留结果与出口
     if (_deleted) {
@@ -1378,9 +1391,138 @@ class _RoomPageState extends State<RoomPage> {
                                 // 用快照自带的事实更新时间；没有才回落到赛程更新时间。
                                 updatedAt: _snapshot?.updatedAt ?? m.updatedAt,
                               ),
+                              if (correction != null) ...[
+                                const SizedBox(height: 4),
+                                correction,
+                              ],
                             ],
                           ),
                         ),
+                        // CP6a：本场控制面。安静与低动态已由呈现模式派生，
+                        // 不再作为独立开关出现（避免两套开关互相矛盾）。
+                        // 结束入口保留在页面底部常驻按钮，这里不重复。
+                        // CP6d 之后：档位必须与事实同屏（macOS 两格回填），
+                        // 且排在呈现方式之前，与语义顺序一致。
+                        const SizedBox(height: 12),
+                        SemanticSection(
+                          section: RoomSection.controls,
+                          offset: 0.0,
+                          child: ControlSurface(
+                            spoilerMode: _session.spoilerMode,
+                            muted: _session.textOnly,
+                            audioState: _audioState,
+                            voiceAvailable:
+                                _session.voiceAvailable &&
+                                _session.displayMode == 'personal',
+                            disabled:
+                                _session.ended ||
+                                _busy ||
+                                _session.displayMode != 'personal',
+                            onSpoilerChanged: (v) =>
+                                unawaited(_setSpoilerMode(v)),
+                            onMutedChanged: (muted) =>
+                                unawaited(_setSound(!muted)),
+                            onEnd: () => unawaited(_endSession()),
+                            showEnd: false,
+                          ),
+                        ),
+                        if (!_session.ended &&
+                            _session.displayMode == 'personal') ...[
+                          const SizedBox(height: 8),
+                          // CP6a：界面上唯一的模式入口。共享显示下不给入口。
+                          // CP6d：读屏与 Tab 都把它放在控制区（档位之后）。
+                          SemanticSection(
+                            section: RoomSection.controls,
+                            offset: 0.1,
+                            label: '呈现方式',
+                            child: PresentationPicker(
+                              mode: _presentationMode,
+                              onChanged: (v) => unawaited(_setMode(v)),
+                              disabled: _busy,
+                            ),
+                          ),
+                          const Text(
+                            '呈现方式只影响角色与动效；事实、文字与结束不受影响。',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF626A73),
+                            ),
+                          ),
+                        ],
+                        SemanticSection(
+                          section: RoomSection.controls,
+                          offset: 0.2,
+                          label: '共享显示',
+                          child: FocusRing(
+                            radius: 12,
+                            child: SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('共享显示'),
+                              subtitle: const Text('投到大屏时只显示公开信息；偏好、提醒与共同记录不会返回'),
+                              value: _session.displayMode == 'shared',
+                              onChanged: _session.ended || _busy
+                                  ? null
+                                  : (v) => _setSharedDisplay(v),
+                            ),
+                          ),
+                        ),
+                        // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
+                        // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
+                        if (!_session.voiceAvailable)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('仅文字', style: theme.textTheme.bodyLarge),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '本版本没有声音输出，已固定开启',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: const Color(0xFF626A73),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (_session.voiceAvailable &&
+                            _session.displayMode != 'personal')
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('本场声音', style: theme.textTheme.bodyLarge),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '投屏时本场不出声；回到个人显示后可再打开声音',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: const Color(0xFF626A73),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        SemanticSection(
+                          section: RoomSection.controls,
+                          offset: 0.3,
+                          child: FocusRing(
+                            radius: 12,
+                            child: TextButton(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => ProfilePage(
+                                    sessionId: _session.id,
+                                    baseUrl: kGatewayBase,
+                                    banner: const EnvBanner(),
+                                  ),
+                                ),
+                              ),
+                              child: const Text('资料与偏好'),
+                            ),
+                          ),
+                        ),
+                        // 状态说明排在本场控制之后：先给能做的事，再给解释。
                         SemanticSection(
                           section: RoomSection.status,
                           child: Column(
@@ -1424,46 +1566,6 @@ class _RoomPageState extends State<RoomPage> {
                             ],
                           ),
                         ),
-                        // CP6c：级别决定能不能出现，模式决定出现成什么样。
-                        // CP6d：舞台排在对话之后读，且不抢初始焦点。
-                        SemanticSection(
-                          section: RoomSection.stage,
-                          child: StagePlaceholder(
-                            visibility: _level.showsStage
-                                ? _effectiveStage
-                                : (_session.ended
-                                      ? StageVisibility.closed
-                                      : StageVisibility.hidden),
-                            state: _stage.config.state,
-                            degradation: _stage.config.degradation,
-                            statusLine: _session.ended
-                                ? '本场已经结束。'
-                                : '这场我在，按你的节奏看。',
-                          ),
-                        ),
-                        if (!_session.ended &&
-                            _session.displayMode == 'personal') ...[
-                          const SizedBox(height: 8),
-                          // CP6a：界面上唯一的模式入口。共享显示下不给入口。
-                          // CP6d：读屏与 Tab 都把它放在控制区（控制面之前）。
-                          SemanticSection(
-                            section: RoomSection.controls,
-                            offset: 0.05,
-                            label: '呈现方式',
-                            child: PresentationPicker(
-                              mode: _presentationMode,
-                              onChanged: (v) => unawaited(_setMode(v)),
-                              disabled: _busy,
-                            ),
-                          ),
-                          const Text(
-                            '呈现方式只影响角色与动效；事实、文字与结束不受影响。',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF626A73),
-                            ),
-                          ),
-                        ],
                         // 文字提问放在语音之前：文字始终可用，语音只是可选入口
                         const Divider(height: 32),
                         SemanticSection(
@@ -1512,98 +1614,21 @@ class _RoomPageState extends State<RoomPage> {
                             ),
                           ),
                         ],
-                        const SizedBox(height: 8),
-                        // CP6a：本场控制面。安静与低动态已由呈现模式派生，
-                        // 不再作为独立开关出现（避免两套开关互相矛盾）。
-                        // 结束入口保留在页面底部常驻按钮，这里不重复。
+                        // CP6c：级别决定能不能出现，模式决定出现成什么样。
+                        // CP6d：舞台排在对话之后读，且不抢初始焦点。
                         SemanticSection(
-                          section: RoomSection.controls,
-                          offset: 0.2,
-                          child: ControlSurface(
-                            spoilerMode: _session.spoilerMode,
-                            muted: _session.textOnly,
-                            audioState: _audioState,
-                            voiceAvailable:
-                                _session.voiceAvailable &&
-                                _session.displayMode == 'personal',
-                            disabled:
-                                _session.ended ||
-                                _busy ||
-                                _session.displayMode != 'personal',
-                            onSpoilerChanged: (v) =>
-                                unawaited(_setSpoilerMode(v)),
-                            onMutedChanged: (muted) =>
-                                unawaited(_setSound(!muted)),
-                            onEnd: () => unawaited(_endSession()),
-                            showEnd: false,
-                          ),
-                        ),
-                        SemanticSection(
-                          section: RoomSection.controls,
-                          offset: 0.4,
-                          label: '共享显示',
-                          child: SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('共享显示'),
-                            subtitle: const Text('投到大屏时只显示公开信息；偏好、提醒与共同记录不会返回'),
-                            value: _session.displayMode == 'shared',
-                            onChanged: _session.ended || _busy
-                                ? null
-                                : (v) => _setSharedDisplay(v),
-                          ),
-                        ),
-                        // 只读行而非禁用开关：禁用开关会让人以为自己随时能打开，
-                        // 且在不同主题下容易渲染成"关闭"，与"已固定开启"矛盾。
-                        if (!_session.voiceAvailable)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('仅文字', style: theme.textTheme.bodyLarge),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '本版本没有声音输出，已固定开启',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: const Color(0xFF626A73),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (_session.voiceAvailable &&
-                            _session.displayMode != 'personal')
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('本场声音', style: theme.textTheme.bodyLarge),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '投屏时本场不出声；回到个人显示后可再打开声音',
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: const Color(0xFF626A73),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        const Divider(height: 32),
-                        SemanticSection(
-                          section: RoomSection.controls,
-                          offset: 0.6,
-                          child: TextButton(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ProfilePage(
-                                  sessionId: _session.id,
-                                  baseUrl: kGatewayBase,
-                                  banner: const EnvBanner(),
-                                ),
-                              ),
-                            ),
-                            child: const Text('资料与偏好'),
+                          section: RoomSection.stage,
+                          child: StagePlaceholder(
+                            visibility: _level.showsStage
+                                ? _effectiveStage
+                                : (_session.ended
+                                      ? StageVisibility.closed
+                                      : StageVisibility.hidden),
+                            state: _stage.config.state,
+                            degradation: _stage.config.degradation,
+                            statusLine: _session.ended
+                                ? '本场已经结束。'
+                                : '这场我在，按你的节奏看。',
                           ),
                         ),
                         SemanticSection(
@@ -1627,9 +1652,12 @@ class _RoomPageState extends State<RoomPage> {
                                 const SizedBox(height: 8),
                                 const Text('不会继续主动回应，也不会保存这场的内容。'),
                                 const SizedBox(height: 16),
-                                OutlinedButton(
-                                  onPressed: _busy ? null : _deleteSession,
-                                  child: const Text('删除本场数据'),
+                                FocusRing(
+                                  radius: 12,
+                                  child: OutlinedButton(
+                                    onPressed: _busy ? null : _deleteSession,
+                                    child: const Text('删除本场数据'),
+                                  ),
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
@@ -1666,12 +1694,15 @@ class _RoomPageState extends State<RoomPage> {
                         if (!_session.ended) ...[
                           ConstrainedBox(
                             constraints: const BoxConstraints(minHeight: 48),
-                            child: OutlinedButton(
-                              onPressed: _busy || _deleted
-                                  ? null
-                                  : () => _setPaused(!_session.paused),
-                              child: Text(
-                                _session.paused ? '继续本场' : '暂时离开（暂停本场）',
+                            child: FocusRing(
+                              radius: 12,
+                              child: OutlinedButton(
+                                onPressed: _busy || _deleted
+                                    ? null
+                                    : () => _setPaused(!_session.paused),
+                                child: Text(
+                                  _session.paused ? '继续本场' : '暂时离开（暂停本场）',
+                                ),
                               ),
                             ),
                           ),
@@ -1679,25 +1710,31 @@ class _RoomPageState extends State<RoomPage> {
                         ],
                         ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 48),
-                          child: FilledButton(
-                            onPressed: _session.ended || _busy || _deleted
-                                ? null
-                                : _endSession,
-                            child: const Text('结束本场'),
+                          child: FocusRing(
+                            radius: 12,
+                            child: FilledButton(
+                              onPressed: _session.ended || _busy || _deleted
+                                  ? null
+                                  : _endSession,
+                              child: const Text('结束本场'),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 8),
-                        TextButton(
-                          onPressed: () {
-                            setSessionParam(null);
-                            Navigator.of(context).pushAndRemoveUntil(
-                              MaterialPageRoute(
-                                builder: (_) => const MatchListPage(),
-                              ),
-                              (route) => false,
-                            );
-                          },
-                          child: const Text('返回比赛列表'),
+                        FocusRing(
+                          radius: 12,
+                          child: TextButton(
+                            onPressed: () {
+                              setSessionParam(null);
+                              Navigator.of(context).pushAndRemoveUntil(
+                                MaterialPageRoute(
+                                  builder: (_) => const MatchListPage(),
+                                ),
+                                (route) => false,
+                              );
+                            },
+                            child: const Text('返回比赛列表'),
+                          ),
                         ),
                       ],
                     ),

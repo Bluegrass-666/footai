@@ -33,8 +33,8 @@ CP6d 四格浏览器矩阵的 macOS 两格在 2026-11-29 人工执行后判为�
 
 ## Impact
 
-- 代码：`apps/companion_client/lib/main.dart`（房间页布局顺序与焦点），`apps/companion_client/test/keyboard_test.dart`、`test/accessibility_test.dart`（补断言）。
-- 文档：`docs/acceptance/CP6-web-manual-check.md` 的第 5、7 步口径。
+- 代码：`apps/companion_client/lib/main.dart`（房间页布局顺序与更正说明位置）、`lib/match_room/control_surface.dart`、`lib/match_room/presentation_picker.dart`（焦点环）、新增 `lib/accessibility/focus_ring.dart`；测试新增 `test/room_first_screen_test.dart`、`test/focus_ring_test.dart`。
+- 文档：`docs/acceptance/CP6-web-manual-check.md` 的第 5、7 步口径；`scripts/web-matrix.ps1` 生成的格模板文案同步（只改模板文字，不改脚本逻辑）。
 - 规格：`openspec/specs/accessible-room/spec.md` 的验收条件表述（归档时同步）。
 - **不改**：任何事实域对象、`fact_revisions`、删除与撤回路径、`VOICE_CAPABILITY` 默认值（仍为 `off`）、任何 `FEATURE_*`。
 - 重跑成本：修完后需重新构建 web 产物与 macOS 交接包，在 Mac 上把两格八步再走一遍并回填。
