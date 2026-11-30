@@ -39,9 +39,8 @@
 
 ## 证据
 
-- 截图 28 张：`%TEMP%\cp6-win-shots\edge-*.png`
-- 断言原始数据：`%TEMP%\cp6-driver\edge.json`
-- 未入库；需要对外举证时先复制进仓库。
+- 已入库：`docs/acceptance/evidence/CP6-web-20261130/windows-edge/`，19 张截图 + `edge-run.json` + `edge-verify.json`，逐张说明见同级 `MANIFEST.md`。
+- 未入库：Tab 逐帧的 12 张留在执行机临时目录。
 - 控制台无红色报错。
 
 ## 与 Chrome 格的关系

@@ -1,0 +1,439 @@
+{
+  "browser": "chrome",
+  "viewport": [
+    1280,
+    745
+  ],
+  "steps": {
+    "1": {
+      "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s1-room.png",
+      "md5": "f8e131a909fb5de55f034bc6ac05c88a",
+      "spoiler": {
+        "text": "防剧透档位 严格保护",
+        "label": "",
+        "role": "button",
+        "checked": null,
+        "selected": null,
+        "disabled": null,
+        "x": 384,
+        "y": 228,
+        "w": 116,
+        "h": 40
+      },
+      "spoiler_in_first_screen": true,
+      "balanced_in_first_screen": true,
+      "fast_in_first_screen": true,
+      "facts_in_first_screen": true,
+      "facts_text": "暂不可确认",
+      "end_in_first_screen": true,
+      "viewport_height": 745
+    },
+    "2": {
+      "has_confirming": true,
+      "has_live": true,
+      "has_zero_zero": false,
+      "short_texts": [
+        "Back本场",
+        "Back",
+        "测试主队 vs 测试客队",
+        "比赛状态：进行中",
+        "测试主队",
+        "暂不可确认",
+        "测试客队",
+        "已确认 · 更新于 19:03",
+        "本场控制",
+        "防剧透档位 严格保护",
+        "防剧透档位 平衡陪看",
+        "防剧透档位 快速资讯"
+      ],
+      "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s2-facts.png"
+    },
+    "3": {
+      "picked": {
+        "快速资讯": {
+          "changed_screen": true,
+          "checked": null,
+          "selected": null,
+          "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s3-快速资讯.png"
+        },
+        "严格保护": {
+          "changed_screen": true,
+          "checked": null,
+          "selected": null,
+          "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s3-严格保护.png"
+        },
+        "平衡陪看": {
+          "changed_screen": true,
+          "checked": null,
+          "selected": null,
+          "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s3-平衡陪看.png"
+        }
+      },
+      "facts_still_readable": true
+    },
+    "4": {
+      "文字优先": {
+        "changed_screen": null,
+        "md5": "d3f4c33d6d3b27573e862cb09cd21eff",
+        "short_texts": [
+          "Back本场",
+          "Back",
+          "测试主队 vs 测试客队",
+          "比赛状态：进行中",
+          "测试主队",
+          "暂不可确认",
+          "测试客队",
+          "已确认 · 更新于 19:03",
+          "本场控制",
+          "防剧透档位 严格保护"
+        ],
+        "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s4-文字优先.png"
+      },
+      "安静陪看": {
+        "changed_screen": true,
+        "md5": "8a009f56ae84e715835eb48863d923ea",
+        "short_texts": [
+          "Back本场",
+          "Back",
+          "测试主队 vs 测试客队",
+          "比赛状态：进行中",
+          "测试主队",
+          "暂不可确认",
+          "测试客队",
+          "已确认 · 更新于 19:03",
+          "本场控制",
+          "防剧透档位 严格保护"
+        ],
+        "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s4-安静陪看.png"
+      },
+      "紧凑陪看": {
+        "changed_screen": true,
+        "md5": "fd5580a24d14df4ed7490bf1e4ce01f9",
+        "short_texts": [
+          "Back本场",
+          "Back",
+          "测试主队 vs 测试客队",
+          "比赛状态：进行中",
+          "测试主队",
+          "暂不可确认",
+          "测试客队",
+          "已确认 · 更新于 19:03",
+          "本场控制",
+          "防剧透档位 严格保护"
+        ],
+        "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s4-紧凑陪看.png"
+      },
+      "舞台陪看": {
+        "changed_screen": true,
+        "md5": "c5358fbedf36c9b23296f5cd4fdaca60",
+        "short_texts": [
+          "Back本场",
+          "Back",
+          "测试主队 vs 测试客队",
+          "比赛状态：进行中",
+          "测试主队",
+          "暂不可确认",
+          "测试客队",
+          "已确认 · 更新于 19:03",
+          "本场控制",
+          "防剧透档位 严格保护"
+        ],
+        "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s4-舞台陪看.png"
+      }
+    },
+    "5": {
+      "entry_found": true,
+      "entry_button": "开启声音 本场声音已关闭",
+      "after_texts": [
+        "Back本场",
+        "Back",
+        "测试主队 vs 测试客队",
+        "比赛状态：进行中",
+        "测试主队",
+        "暂不可确认",
+        "测试客队",
+        "已确认 · 更新于 19:03",
+        "本场控制",
+        "防剧透档位 严格保护",
+        "防剧透档位 平衡陪看",
+        "防剧透档位 快速资讯",
+        "声音",
+        "声音已开启；回复到达时会播放。"
+      ],
+      "has_closing_entry": true,
+      "says_on": true,
+      "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s5-sound.png"
+    },
+    "6": {
+      "tab_walk": [
+        {
+          "i": 0,
+          "md5": "1e2e0c8860abd1d8b3b646ef1a6bfb0a",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 1,
+          "md5": "5cb79ba43069b0c122cb3c1635ee428f",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 2,
+          "md5": "8d31a5ff1ae84de2d3494fd76a8262f7",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 3,
+          "md5": "b8a31ccb84f2071d3f7b33170f686594",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 4,
+          "md5": "c83314695383aeca8f84dc8e08e688c0",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 5,
+          "md5": "313517b4f03c4e669a49ca10d0623600",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 6,
+          "md5": "8fb34e2bb58241d35ab168e13ef08f59",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 7,
+          "md5": "10e84d9dede8413bdce31abd2f391edd",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 8,
+          "md5": "2b98b709b670bd9ec279ca9dadd4331d",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "Back",
+            "role": "button",
+            "focused_visible": true,
+            "x": 8,
+            "y": 8,
+            "w": 40,
+            "h": 40
+          }
+        },
+        {
+          "i": 9,
+          "md5": "3c54a00ce98cb93a106e45e7d3be4d57",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "共享显示\n投到大屏时只显示公开信息；偏好、提醒与共同记录不会返回",
+            "text": "",
+            "role": "switch",
+            "focused_visible": true,
+            "x": 387,
+            "y": 492,
+            "w": 506,
+            "h": 64
+          }
+        },
+        {
+          "i": 10,
+          "md5": "66d20c2b776e63367bbfc386034aa9bd",
+          "active": {
+            "tag": "flt-semantics",
+            "label": "",
+            "text": "资料与偏好",
+            "role": "button",
+            "focused_visible": true,
+            "x": 387,
+            "y": 547,
+            "w": 506,
+            "h": 32
+          }
+        },
+        {
+          "i": 11,
+          "md5": "e58383792b361b5c295d3c30d3e255b9",
+          "active": {
+            "tag": "textarea",
+            "label": "想问什么\n问一句，或采用刚才那段语音",
+            "text": "",
+            "role": null,
+            "focused_visible": true,
+            "x": 384,
+            "y": 495,
+            "w": 518,
+            "h": 90
+          }
+        }
+      ],
+      "screenshot": "e58383792b361b5c295d3c30d3e255b9"
+    },
+    "6_enter": {
+      "before_enter_md5": "4c69acec6aeb393e6c474cd8467ff5e6",
+      "enter_changed_screen": true,
+      "tab_changed_screen": true,
+      "active_after": {
+        "tag": "flt-semantics",
+        "label": "",
+        "text": "Back",
+        "role": "button",
+        "focused_visible": true,
+        "x": 8,
+        "y": 8,
+        "w": 40,
+        "h": 40
+      }
+    },
+    "7": {
+      "ctrl_plus_changed": false,
+      "before": {
+        "iw": 1280,
+        "dpr": 1
+      },
+      "after_ctrl_plus": {
+        "iw": 1280,
+        "dpr": 1
+      },
+      "method": "Control+= 不生效，改用 640x372 视口（CSS 像素减半）模拟 200% 缩放",
+      "end_visible": true,
+      "end_node": {
+        "text": "结束本场",
+        "label": "",
+        "role": "button",
+        "checked": null,
+        "selected": null,
+        "disabled": null,
+        "x": 67,
+        "y": 265,
+        "w": 506,
+        "h": 42
+      },
+      "short_texts": [
+        "Back本场",
+        "Back",
+        "测试主队 vs 测试客队",
+        "比赛状态：进行中",
+        "测试主队",
+        "暂不可确认",
+        "测试客队",
+        "已确认 · 更新于 19:03",
+        "本场控制",
+        "防剧透档位 严格保护",
+        "防剧透档位 平衡陪看",
+        "防剧透档位 快速资讯"
+      ],
+      "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s7-zoom200.png"
+    },
+    "8": {
+      "texts_after_end": [
+        "Back本场",
+        "Back",
+        "测试主队 vs 测试客队",
+        "比赛状态：进行中",
+        "测试主队",
+        "暂不可确认",
+        "测试客队",
+        "已确认 · 更新于 19:03",
+        "本场控制",
+        "防剧透档位 严格保护",
+        "防剧透档位 平衡陪看",
+        "防剧透档位 快速资讯",
+        "声音",
+        "声音已开启；回复到达时会播放。"
+      ],
+      "says_ended": false,
+      "md5_1": "4fb48795dcce9f032e7379e99fcdced7",
+      "md5_2": "4fb48795dcce9f032e7379e99fcdced7",
+      "identical_after_12s": true,
+      "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-s8-ended.png"
+    }
+  },
+  "console_errors": [],
+  "pre_entry_buttons": [
+    "Back",
+    "进入陪看",
+    "返回比赛列表"
+  ],
+  "room_ready_s": 0.0
+}

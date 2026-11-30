@@ -39,9 +39,8 @@
 
 ## 证据
 
-- 截图 30 张：`%TEMP%\cp6-win-shots\chrome-*.png`（首屏、三档、四模式、声音、Tab 逐帧、200%、结束后 12 秒）
-- 断言原始数据：`%TEMP%\cp6-driver\chrome.json`
-- 未入库。截图与 JSON 都在执行机临时目录，需要对外举证时应先复制进仓库再引用。
+- 已入库：`docs/acceptance/evidence/CP6-web-20261130/windows-chrome/`，19 张截图 + `chrome-run.json` + `chrome-verify.json`，逐张说明见同级 `MANIFEST.md`。
+- 未入库：Tab 逐帧的 12 张（`s6-tab-00..11`）留在执行机临时目录，其中两张（焦点落在「平衡陪看」「开启声音」）已收进上面的目录。
 - 控制台无红色报错。
 
 ## 与上一轮的差异
