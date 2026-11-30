@@ -346,6 +346,7 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 		return
 	}
 
+	sentAny := false
 	for i, seg := range segs {
 		// 每一段之前重新确认回合仍在呈现态：取消与结束都不得补发。
 		if cur, err := s.cfg.Store.Get(ctx, t.TurnID); err != nil || cur.State != string(turn.StatePresented) {
@@ -374,10 +375,16 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 				s.publishVoiceInUse(t)
 				return
 			}
+			// 合成不可用：得告诉客户端这一轮不会有声音，否则它会一直等 audio.ready。
+			// 只在还没发出任何一段时说一次；后段失败不重复打扰。
+			if !sentAny {
+				s.publishSpeechFailed(t)
+			}
 			// 后段失败不影响已发的段，也不整段重试。
 			s.noteSpeechFailure(t, err)
 			continue
 		}
+		sentAny = true
 
 		s.mu.Lock()
 		delete(s.fails, t.SessionID)
@@ -394,6 +401,14 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 			"mode":                res.Mode,
 		})
 	}
+}
+
+// publishSpeechFailed 说明本轮合成没成功，客户端据此收尾并给一句说明。
+func (s *Server) publishSpeechFailed(t *store.Turn) {
+	s.cfg.Logger.Warn("合成失败，本回合仅文字", "session", t.SessionID, "turn", t.TurnID)
+	s.broker.publish(t.TurnID, EventSessionDegraded, map[string]any{
+		"turn_id": t.TurnID, "capability": "text_only", "reason": "speech_failed",
+	})
 }
 
 // publishVoiceInUse 说明本轮没有声音是单路准入造成的，不是合成失败。

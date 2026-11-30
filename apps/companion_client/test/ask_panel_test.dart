@@ -621,6 +621,86 @@ void _playbackReportTests() {
     expect(reporter.reasons.last, 'hidden');
   });
 
+  testWidgets('回复到了却没有音频：3 秒后给一句说明，不静默', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'text': '目前一比零。',
+      'class': 'fact_answer',
+    });
+    await tester.pump();
+    expect(find.text('这轮没有声音，文字在上方。'), findsNothing,
+        reason: '宽限期内先不打扰');
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('这轮没有声音，文字在上方。'), findsOneWidget);
+    expect(sink.played, isEmpty);
+  });
+
+  testWidgets('服务端说合成失败：立刻说明，不等满 3 秒', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: true,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'text': '目前一比零。',
+      'class': 'fact_answer',
+    });
+    await tester.pump();
+    api.emit('session.degraded', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'capability': 'text_only',
+      'reason': 'speech_failed',
+    });
+    await tester.pump();
+    expect(find.text('这轮没有声音，文字在上方。'), findsOneWidget);
+  });
+
+  testWidgets('没开声音就不该出现这句说明', (tester) async {
+    final sink = _FakeSink();
+    final reporter = _FakeReporter();
+    final api = _FakeAskApi();
+    addTearDown(api.close);
+    await tester.pumpWidget(_wrap(_panel(api,
+        voiceAllowed: false,
+        player: AudioPlayer(sink: sink),
+        reporter: reporter,
+        controlVersion: 2)));
+    await tester.enterText(find.byType(TextField), '现在比分多少');
+    await tester.tap(find.text('发送'));
+    await tester.pump();
+    await tester.pump();
+    api.emit('reply.ready', <String, dynamic>{
+      'turn_id': 'ct_test',
+      'text': '目前一比零。',
+      'class': 'fact_answer',
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('这轮没有声音，文字在上方。'), findsNothing);
+  });
+
   testWidgets('关回仅文字上报 voice_off', (tester) async {
     final sink = _FakeSink();
     final reporter = _FakeReporter();

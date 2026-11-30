@@ -80,6 +80,10 @@ class AskPanelState extends State<AskPanel> {
   static const String _speakingMessage = '正在说话';
   static const String _mutedMessage = '已静音';
   static const String _voiceInUseMessage = '另一位正在使用声音，本句只有文字。';
+  static const String _noVoiceMessage = '这轮没有声音，文字在上方。';
+  /// 回复到达后等音频的宽限：合成不可用时服务端会发 speech_failed，
+  /// 万一那个事件丢了，也不能让界面一直沉默。
+  static const Duration _voiceGrace = Duration(seconds: 3);
 
   late final AskApi _api = widget.api ?? AskApi(baseUrl: widget.baseUrl);
   late final AudioPlayer _player = widget.player ?? AudioPlayer();
@@ -117,6 +121,7 @@ class AskPanelState extends State<AskPanel> {
 
   StreamSubscription<AskEvent>? _eventsSub;
   Timer? _timeoutTimer;
+  Timer? _voiceWaitTimer;
 
   /// 每次发送/停止都加一，避免旧请求的回调覆盖新状态。
   int _requestSeq = 0;
@@ -146,6 +151,7 @@ class AskPanelState extends State<AskPanel> {
   void dispose() {
     _player.stop();
     _timeoutTimer?.cancel();
+    _voiceWaitTimer?.cancel();
     _eventsSub?.cancel();
     _text.dispose();
     super.dispose();
@@ -304,9 +310,21 @@ class AskPanelState extends State<AskPanel> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         mark('text_visible', <String, Object?>{'session': widget.sessionId});
       });
+      // 开了声音却等不到 audio.ready：给一句说明，不留空。
+      _voiceWaitTimer?.cancel();
+      if (widget.voiceAllowed) {
+        _voiceWaitTimer = Timer(_voiceGrace, () {
+          if (!mounted || _speaking || _audioRevoked) return;
+          setState(() {
+            _status = _noVoiceMessage;
+          });
+        });
+      }
       return;
     }
     if (event.name == 'audio.ready') {
+      _voiceWaitTimer?.cancel();
+      _voiceWaitTimer = null;
       if (!widget.voiceAllowed || _audioRevoked) return;
       final speechId = event.data['speech_id'];
       if (speechId is! String || speechId.isEmpty) return;
@@ -331,10 +349,20 @@ class AskPanelState extends State<AskPanel> {
       return;
     }
     if (event.name == 'session.degraded') {
+      final reason = event.data['reason'];
       // 单路准入：另一个会话正占用声音，本轮只有文字。
-      if (event.data['reason'] == 'voice_in_use' && !_speaking) {
+      if (reason == 'voice_in_use' && !_speaking) {
         setState(() {
           _status = _voiceInUseMessage;
+        });
+        return;
+      }
+      // 合成不可用：说明这一轮没有声音，避免界面假装成功。
+      if ((reason == 'speech_failed' || reason == 'speech_cooldown') && !_speaking) {
+        _voiceWaitTimer?.cancel();
+        _voiceWaitTimer = null;
+        setState(() {
+          _status = _noVoiceMessage;
         });
       }
       return;
