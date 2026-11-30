@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.16.0
+  version: 1.17.0
   description: |
+    契约版本 1.17.0（OC 增量，向后兼容）：新增运营导播台本机路径——场次运营状态、
+    草稿、复核决定、更正、撤回与审计；鉴权改用逐人运营令牌（X-Operator-Token）。
+    名册存在时旧 X-Admin-Token 在管理端点失效，候选自动确认关闭。用户端快照与
+    fact.* 事件语义不变。1.16.0 的舞台与资产语义不变。
+
     契约版本 1.16.0（CP5d 增量，向后兼容）：舞台配置增加 degradation（D0–D3），
     资产不可用即动作不可用并降级；新增 asset.unavailable 事件。1.15.0 的计划与
     核对语义不变。
@@ -1141,6 +1146,255 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /v1/admin/operator/match-state:
+    post:
+      tags: [admin]
+      operationId: setOperatorMatchState
+      summary: 切换场次运营状态
+      description: |
+        仅 APP_ENV=local 且已配置运营名册；需要运营令牌与 Idempotency-Key。
+        只有 match_lead 可调用。expected_version 不符返回 stale_revision。
+      parameters:
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorMatchStateRequest"
+      responses:
+        "200":
+          description: 新的场次运营状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorMatchStateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/admin/operator/drafts:
+    post:
+      tags: [admin]
+      operationId: createOperatorDraft
+      summary: 由候选条目创建草稿
+      description: |
+        仅 APP_ENV=local 且已配置运营名册；需要 fact_editor 角色与 Idempotency-Key。
+        草稿必须引用已存在的候选条目；不从零录入事实。
+      parameters:
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorDraftCreateRequest"
+      responses:
+        "201":
+          description: 草稿已创建或已存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorDraft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /v1/admin/operator/drafts/{id}/submit:
+    post:
+      tags: [admin]
+      operationId: submitOperatorDraft
+      summary: 提交草稿复核
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorDraftSubmitRequest"
+      responses:
+        "200":
+          description: 草稿进入待复核
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorDraft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/admin/operator/drafts/{id}/decisions:
+    post:
+      tags: [admin]
+      operationId: decideOperatorDraft
+      summary: 发布、等待、退回或拒绝草稿
+      description: |
+        仅 publish_reviewer 可调用；发布需同时满足五条门槛，且复核人不同于草稿创建人。
+        草稿、复核与等待不产生公共事件。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorDecisionRequest"
+      responses:
+        "200":
+          description: 复核结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorDecisionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/admin/operator/facts/{entry_id}/corrections:
+    post:
+      tags: [admin]
+      operationId: correctOperatorFact
+      summary: 更正已确认事实
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorCorrectionRequest"
+      responses:
+        "200":
+          description: 更正结果与新快照版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorFactResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/admin/operator/facts/{entry_id}/retractions:
+    post:
+      tags: [admin]
+      operationId: retractOperatorFact
+      summary: 撤回已确认事实
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OperatorToken"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorRetractionRequest"
+      responses:
+        "200":
+          description: 撤回结果与新快照版本
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorFactResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/admin/operator/audit:
+    get:
+      tags: [admin]
+      operationId: listOperatorAudit
+      summary: 查询最小责任线索
+      description: 按场次、对象与时间窗查询；不提供跨人聚合或用户资料。
+      parameters:
+        - $ref: "#/components/parameters/OperatorToken"
+        - name: match_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: object_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        "200":
+          description: 审计列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperatorAuditResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/voice-turns:
     post:
       tags: [voice]
@@ -2008,7 +2262,13 @@ components:
       name: X-Admin-Token
       in: header
       required: true
-      description: 仅 local 管理端点的本机令牌；与 LEDGER_ADMIN_TOKEN 一致，否则 404。
+      description: 仅 local 管理端点的本机令牌；与 LEDGER_ADMIN_TOKEN 一致，否则 404。名册存在时失效。
+      schema: { type: string, minLength: 1 }
+    OperatorToken:
+      name: X-Operator-Token
+      in: header
+      required: true
+      description: 运营名册中逐人发放的令牌；名册未配置、令牌不匹配、过期或角色不足一律拒绝。
       schema: { type: string, minLength: 1 }
     SessionPath:
       name: id
@@ -2023,9 +2283,11 @@ components:
       schema: { type: string }
     IdempotencyKey:
       name: Idempotency-Key
+      # 运营面：同键同内容 7 天内返回首次结果（响应头 Idempotent-Replay: true）；
+      # 同键不同内容返回 409 idempotency_conflict。
       in: header
       required: true
-      description: 幂等键；同键同请求返回首次结果，同键不同请求 409。
+      description: 幂等键；同键同请求 7 天内返回首次结果（响应头 Idempotent-Replay 为 true），同键不同请求 409 idempotency_conflict。
       schema: { type: string, minLength: 1 }
     TurnId:
       name: id
@@ -2047,7 +2309,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Forbidden:
-      description: 无权限或共享环境（unauthorized_scope / identity_required / MEMORY_SCOPE_DENIED / CONSENT_REQUIRED）
+      description: 无权限或共享环境（unauthorized_scope / identity_required / MEMORY_SCOPE_DENIED / CONSENT_REQUIRED / not_authorized / out_of_scope / expired）
       content:
         application/json:
           schema:
@@ -2059,7 +2321,13 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Conflict:
-      description: 状态冲突（session_ended / version_conflict / idempotency_conflict / identity_exists / capability_unavailable / CONSENT_EXPIRED / MEMORY_PAUSED / DELETE_IN_PROGRESS / RELATIONSHIP_GUARDRAIL）
+      description: 状态冲突（session_ended / version_conflict / idempotency_conflict / identity_exists / capability_unavailable / CONSENT_EXPIRED / MEMORY_PAUSED / DELETE_IN_PROGRESS / RELATIONSHIP_GUARDRAIL / match_collected / transition_not_allowed / stale_revision / conflict_open / already_retracted）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    UnprocessableEntity:
+      description: 对象不满足处理条件（invalid_source）
       content:
         application/json:
           schema:
@@ -3206,3 +3474,161 @@ components:
           enum: [armed, playing, stopped, ended, blocked]
         reason: { type: string }
         control_version: { type: integer, minimum: 1 }
+
+    OperatorMatchStateRequest:
+      type: object
+      required: [match_id, state, expected_version, reason_category]
+      properties:
+        match_id: { type: string }
+        state:
+          type: string
+          enum: [running, collecting, closed]
+        close_reason:
+          type: string
+          enum: [collected, cancelled]
+        expected_version: { type: integer, minimum: 0 }
+        reason_category:
+          type: string
+          enum: [source_confirmed, conflict, safety, stale, permission]
+
+    OperatorMatchStateResponse:
+      type: object
+      required: [match_id, state, version]
+      properties:
+        match_id: { type: string }
+        state:
+          type: string
+          enum: [preparing, running, collecting, closed]
+        close_reason:
+          type: [string, "null"]
+          enum: [collected, cancelled, null]
+        version: { type: integer, minimum: 1 }
+        updated_by: { type: string }
+
+    OperatorDraftCreateRequest:
+      type: object
+      required: [match_id, candidate_entry_id, client_draft_id, reason_summary]
+      properties:
+        match_id: { type: string }
+        candidate_entry_id: { type: string }
+        client_draft_id: { type: string, description: 客户端稳定生成的草稿标识，用于效果侧幂等。 }
+        match_time: { type: [string, "null"] }
+        reason_summary: { type: string, maxLength: 500 }
+
+    OperatorDraftSubmitRequest:
+      type: object
+      required: [expected_revision]
+      properties:
+        expected_revision: { type: integer, minimum: 1 }
+
+    OperatorDraft:
+      type: object
+      required: [draft_id, match_id, candidate_entry_id, kind, status, revision]
+      properties:
+        draft_id: { type: string }
+        match_id: { type: string }
+        candidate_entry_id: { type: string }
+        kind:
+          type: string
+          enum: [goal, stage, end, correction]
+        match_time:
+          type: [string, "null"]
+        status:
+          type: string
+          enum: [draft, awaiting_review, waiting, published, abandoned]
+        revision: { type: integer, minimum: 1 }
+        created_by: { type: string }
+        reason_summary: { type: string }
+
+    OperatorDecisionRequest:
+      type: object
+      required: [action, expected_revision, reason_category]
+      properties:
+        action:
+          type: string
+          enum: [publish, wait, return, reject]
+        expected_revision: { type: integer, minimum: 1 }
+        expected_snapshot_version: { type: integer, minimum: 0 }
+        reason_category:
+          type: string
+          enum: [source_confirmed, conflict, safety, stale, permission]
+        note: { type: string, maxLength: 500 }
+
+    OperatorDecisionResponse:
+      type: object
+      required: [draft_id, status]
+      properties:
+        draft_id: { type: string }
+        status:
+          type: string
+          enum: [draft, awaiting_review, waiting, published, abandoned]
+        fact_entry_id: { type: [string, "null"] }
+        snapshot_version: { type: [integer, "null"] }
+        replayed: { type: boolean }
+
+    OperatorCorrectionRequest:
+      type: object
+      required: [payload, reason_category, expected_snapshot_version]
+      properties:
+        payload: { type: object }
+        reason_category:
+          type: string
+          enum: [source_confirmed, conflict, safety, stale, permission]
+        expected_snapshot_version: { type: integer, minimum: 0 }
+
+    OperatorRetractionRequest:
+      type: object
+      required: [reason_category, expected_snapshot_version]
+      properties:
+        reason_category:
+          type: string
+          enum: [source_confirmed, conflict, safety, stale, permission]
+        expected_snapshot_version: { type: integer, minimum: 0 }
+
+    OperatorFactResponse:
+      type: object
+      required: [entry_id, slot, snapshot_version, completeness]
+      properties:
+        entry_id: { type: string }
+        slot:
+          type: string
+          enum: [match_stage, goal_event, match_end]
+        snapshot_version: { type: integer, minimum: 1 }
+        completeness:
+          type: string
+          enum: [confirmed, waiting, conflicted, corrected, retracted]
+
+    OperatorAuditItem:
+      type: object
+      required: [audit_id, action, operator_id, operator_role, match_id, object_type, object_id, reason_category, impact_scope, result, created_at]
+      properties:
+        audit_id: { type: string }
+        action: { type: string }
+        operator_id: { type: string }
+        operator_role: { type: string }
+        match_id: { type: string }
+        object_type:
+          type: string
+          enum: [match, draft, fact]
+        object_id: { type: string }
+        object_revision:
+          type: [integer, "null"]
+        reason_category: { type: string }
+        impact_scope:
+          type: string
+          enum: [facts, planned_presentation, global_safety]
+        result:
+          type: string
+          enum: [executed, duplicate, rejected, needs_review]
+        operation_key: { type: string }
+        created_at: { type: string, format: date-time }
+
+    OperatorAuditResponse:
+      type: object
+      required: [items, count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperatorAuditItem"
+        count: { type: integer, minimum: 0 }

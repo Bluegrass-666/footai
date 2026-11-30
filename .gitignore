@@ -3,6 +3,9 @@
 .env.*.local
 infrastructure/compose/.env
 
+# 运营名册：只提交示例，真实名册与 token 哈希不入库
+infrastructure/operator/operator-roster.json
+
 # Go
 *.exe
 *.exe~
