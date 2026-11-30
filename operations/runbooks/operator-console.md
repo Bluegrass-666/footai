@@ -71,7 +71,28 @@ docker compose --env-file .env.local -f infrastructure/compose/compose.yaml exec
 - 超过 7 天后同键视为新请求；旧的演练记录由 `operator-retention.ps1` 清理。
 - 即使绕过键表（例如换了一个键），服务端仍会以草稿修订号、账本 `operation_id` 与状态机拒绝第二次效果。
 
-## 7. 禁止事项
+## 7. 安全暂停
+
+```powershell
+# 立即暂停某场的自动声音与动作（可先不写理由）
+$env:OPERATOR_TOKEN = '<safety_observer 的 token>'
+pwsh scripts/operator-pause.ps1 -Scope match -Match <内部场次ID> -Targets voice,action -ReasonCategory safety
+
+# 全局暂停（需要名册里的 match_scope 含 *）
+pwsh scripts/operator-pause.ps1 -Scope global -Targets voice -ReasonCategory safety
+
+# 30 分钟内补理由；理由补齐前不能确认恢复
+# 恢复：发起与确认必须是两个人
+pwsh scripts/operator-resume.ps1 -PauseID <pause_id> -Action request
+$env:OPERATOR_TOKEN = '<publish_reviewer 的 token>'
+pwsh scripts/operator-resume.ps1 -PauseID <pause_id> -Action confirm
+```
+
+- 暂停不会自动解除；30 分钟未补理由会保持暂停并标记为待处理。
+- 暂停不阻断事实发布、更正、撤回，也不阻断用户主动发起的文字。
+- 用户已选择安静、仅文字、结束或删除时，解除暂停也不会恢复那些能力。
+
+## 8. 禁止事项
 
 - 不共享 token，不用一个 token 同时扮演编辑与复核。
 - 不把真实人员姓名、联系方式写入名册或审计。

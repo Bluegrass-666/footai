@@ -143,3 +143,39 @@ func TestParseRejectsDuplicates(t *testing.T) {
 		t.Fatal("重复 token 哈希应被拒绝")
 	}
 }
+
+func TestGlobalScope(t *testing.T) {
+	roster := fmt.Sprintf(`{"operators":[{"operator_id":"op-safety","roles":["safety_observer"],"match_scope":["*"],"valid_until":"2030-01-01T00:00:00Z","token_sha256":%q}]}`, HashToken("safety-token"))
+	r, err := Parse([]byte(roster))
+	if err != nil {
+		t.Fatalf("全局名册解析失败: %v", err)
+	}
+	op, ok := r.Authenticate("safety-token")
+	if !ok {
+		t.Fatal("token 应通过认证")
+	}
+	if !op.HasRole(RoleSafetyObserver) {
+		t.Fatal("应具备 safety_observer")
+	}
+	if !op.Global() {
+		t.Fatal("* 应视为全局授权")
+	}
+	if !op.InScope("any-match") {
+		t.Fatal("全局授权应在任意场次内")
+	}
+}
+
+func TestSafetyRoleWithoutGlobal(t *testing.T) {
+	roster := fmt.Sprintf(`{"operators":[{"operator_id":"op-safety","roles":["safety_observer"],"match_scope":["m-1"],"valid_until":"2030-01-01T00:00:00Z","token_sha256":%q}]}`, HashToken("safety-token"))
+	r, err := Parse([]byte(roster))
+	if err != nil {
+		t.Fatalf("名册解析失败: %v", err)
+	}
+	op, _ := r.Authenticate("safety-token")
+	if op.Global() {
+		t.Fatal("单场授权不应视为全局")
+	}
+	if op.InScope("m-2") {
+		t.Fatal("单场授权不应覆盖其他场次")
+	}
+}

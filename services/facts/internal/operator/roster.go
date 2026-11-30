@@ -25,12 +25,17 @@ const (
 	RoleMatchLead       Role = "match_lead"
 	RoleFactEditor      Role = "fact_editor"
 	RolePublishReviewer Role = "publish_reviewer"
+	RoleSafetyObserver  Role = "safety_observer"
 )
+
+// GlobalScope 是名册中表示全局授权的场次范围值。
+const GlobalScope = "*"
 
 var validRoles = map[Role]struct{}{
 	RoleMatchLead:       {},
 	RoleFactEditor:      {},
 	RolePublishReviewer: {},
+	RoleSafetyObserver:  {},
 }
 
 // Entry 是名册文件中的一条操作者记录。
@@ -64,9 +69,18 @@ func (o *Operator) HasRole(role Role) bool {
 	return ok
 }
 
-// InScope 判断场次是否在授权范围内。
+// InScope 判断场次是否在授权范围内；`*` 表示任意场次。
 func (o *Operator) InScope(matchID string) bool {
+	if o.Global() {
+		return true
+	}
 	_, ok := o.scope[matchID]
+	return ok
+}
+
+// Global 判断操作者是否具备全局授权（`*`），全局暂停与恢复确认需要它。
+func (o *Operator) Global() bool {
+	_, ok := o.scope[GlobalScope]
 	return ok
 }
 

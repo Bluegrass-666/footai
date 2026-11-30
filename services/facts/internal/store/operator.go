@@ -49,6 +49,14 @@ type AuditRecord struct {
 	OperationKey   string
 }
 
+// MatchExists 判断场次是否存在。
+func (s *Store) MatchExists(ctx context.Context, matchID string) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx,
+		`select exists(select 1 from app.matches where match_id = $1)`, matchID).Scan(&ok)
+	return ok, err
+}
+
 // GetMatchState 读取场次运营状态；缺行视为 preparing（version 0）。
 func (s *Store) GetMatchState(ctx context.Context, matchID string) (*MatchState, error) {
 	var st MatchState

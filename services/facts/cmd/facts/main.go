@@ -73,6 +73,7 @@ func main() {
 
 	mux.HandleFunc("GET /v1/matches", handleListMatches(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/snapshot", handleSnapshot(st, logger))
+	mux.HandleFunc("GET /v1/matches/{id}/safety", handleMatchSafety(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/companion-snapshot", handleCompanionSnapshot(st, logger))
 
 	// 管理端点只在 local 环境注册；非 local 连路由都不存在。
@@ -137,7 +138,41 @@ func handleSnapshot(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
 			return
 		}
+		safety, err := st.EffectiveSafety(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询安全状态失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "安全状态暂时不可用，请稍后再试")
+			return
+		}
+		sn.Safety = safety
 		httpx.WriteJSON(w, http.StatusOK, sn)
+	}
+}
+
+// handleMatchSafety 是公开的只读安全开关，不含运营人员与理由。
+func handleMatchSafety(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		matchID := r.PathValue("id")
+		exists, err := st.MatchExists(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询场次失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用")
+			return
+		}
+		if !exists {
+			httpx.WriteError(w, r, http.StatusNotFound, "match_not_found", "没有找到这场比赛")
+			return
+		}
+		safety, err := st.EffectiveSafety(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询安全状态失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "安全状态暂时不可用")
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, safety)
 	}
 }
 
@@ -178,6 +213,15 @@ func handleCompanionSnapshot(st *store.Store, logger *slog.Logger) http.HandlerF
 				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
 			return
 		}
+
+		safety, err := st.EffectiveSafety(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询安全状态失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "安全状态暂时不可用，请稍后再试")
+			return
+		}
+		sn.Safety = safety
 
 		confirmed, corrections, err := st.ConfirmedSlots(r.Context(), matchID, sn.LedgerPosition)
 		if err != nil {

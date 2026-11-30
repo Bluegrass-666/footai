@@ -51,6 +51,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/admin/operator/facts/{entry_id}/corrections", s.handleCorrect)
 	mux.HandleFunc("POST /v1/admin/operator/facts/{entry_id}/retractions", s.handleRetract)
 	mux.HandleFunc("GET /v1/admin/operator/audit", s.handleAudit)
+	mux.HandleFunc("POST /v1/admin/operator/safety-pauses", s.handleCreatePause)
+	mux.HandleFunc("GET /v1/admin/operator/safety-pauses", s.handleListPauses)
+	mux.HandleFunc("POST /v1/admin/operator/safety-pauses/{id}/reasons", s.handleAddPauseReason)
+	mux.HandleFunc("POST /v1/admin/operator/safety-pauses/{id}/release-requests", s.handleReleaseRequest)
+	mux.HandleFunc("POST /v1/admin/operator/safety-pauses/{id}/release-confirmations", s.handleReleaseConfirm)
 }
 
 // Wrap 用运营令牌保护既有管理端点（名册存在时替代 X-Admin-Token）。
@@ -99,6 +104,26 @@ func (s *Service) authenticate(w http.ResponseWriter, r *http.Request, role Role
 		return nil, false
 	}
 	return op, true
+}
+
+// authenticateAny 允许具备任一给定角色，不判断场次范围。
+func (s *Service) authenticateAny(w http.ResponseWriter, r *http.Request, roles []Role) (*Operator, bool) {
+	op, ok := s.roster.Authenticate(r.Header.Get("X-Operator-Token"))
+	if !ok {
+		httpx.WriteError(w, r, http.StatusNotFound, "not_found", "资源不存在")
+		return nil, false
+	}
+	if !op.Active(s.now()) {
+		httpx.WriteError(w, r, http.StatusForbidden, "expired", "授权已过期")
+		return nil, false
+	}
+	for _, role := range roles {
+		if op.HasRole(role) {
+			return op, true
+		}
+	}
+	httpx.WriteError(w, r, http.StatusForbidden, "not_authorized", "这个角色不能执行该操作")
+	return nil, false
 }
 
 // requireScope 校验场次范围；失败时写 403 并留下拒绝审计。
