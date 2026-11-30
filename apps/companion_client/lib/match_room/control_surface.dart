@@ -89,11 +89,16 @@ class ControlSurface extends StatelessWidget {
           children: [
             for (final entry in kSpoilerLabels.entries)
               // CP6d：读屏要读出"哪一档"与"是否选中"，不只念一个词。
+              // macOS 两格之后：动作必须挂在这一层语义节点上，
+              // 否则 excludeSemantics 把子节点的 tap 一起丢掉，
+              // 浏览器里这些控件 tabindex 为 null，键盘根本到不了。
               Semantics(
                 label: '防剧透档位 ${entry.value}',
                 button: true,
                 enabled: !disabled,
                 selected: spoilerMode == entry.key,
+                focusable: !disabled,
+                onTap: disabled ? null : () => onSpoilerChanged(entry.key),
                 excludeSemantics: true,
                 child: FocusRing(
                   child: ChoiceChip(
@@ -123,6 +128,10 @@ class ControlSurface extends StatelessWidget {
             label: muted ? '开启声音' : '关闭声音',
             value: muted ? '本场声音已关闭' : '本场声音已开启',
             hint: soundStatus,
+            focusable: !(disabled || (muted && _soundBlocked)),
+            onTap: disabled || (muted && _soundBlocked)
+                ? null
+                : () => onMutedChanged(!muted),
             excludeSemantics: true,
             child: FocusRing(
               child: FilledButton.tonal(

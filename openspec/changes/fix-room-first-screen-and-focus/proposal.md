@@ -16,10 +16,11 @@ CP6d 四格浏览器矩阵的 macOS 两格在 2026-11-29 人工执行后判为�
 ## What Changes
 
 - **首屏**：把「本场控制」（防剧透三档）放进首屏，与事实状态同屏可见；1280×745 与 1280×898 两个视口都不需要滚动即可看到档位与「结束本场」。
-- **语义与焦点顺序**：房间页语义顺序统一为 比赛标题与事实 → 本场控制 → 呈现方式 → 声音（能力可用时）→ 结束；Tab 顺序与之完全一致。
+- **语义与焦点顺序**：房间页语义顺序统一为 比赛标题与事实 → 本场控制（含档位与声音入口）→ 呈现方式 → 状态说明 → 对话 → 舞台 → 输入；Tab 顺序与视觉顺序都跟着对齐。
 - **焦点遍历**：Enter 生效后按 Tab 继续前进到相邻控件，不回到上一组之前。
+- **语义可达性（执行中发现）**：档位、呈现方式、声音三组控件的语义节点只有标签、没有动作，`excludeSemantics` 把子控件的 tap 一起丢了，浏览器里 `tabindex` 为空，键盘根本进不去。改为在这层语义节点上挂 `onTap` 与 `focusable: true`。
 - **焦点可见**：焦点态改为独立描边环，不只靠底色变化。
-- **验收方法**：`docs/acceptance/CP6-web-manual-check.md` 第 7 步（字号 200%）改为人工缩放（Shift 加加号 / Cmd 加加号），写明 WebDriver 不适用；第 5 步写明需以 `VOICE_CAPABILITY=local` 启动 gateway 才可判，默认关闭时该步记「不适用」而不是「未通过」。
+- **验收方法**：`docs/acceptance/CP6-web-manual-check.md` 第 7 步（字号 200%）人工缩放优先，自动化可用等价视口（CSS 像素减半 + DPR 2）但必须写明方法；第 5 步写明需以 `VOICE_CAPABILITY=local` 启动 gateway 才可判，默认关闭时记「不适用」而不是「未通过」。
 
 ## Capabilities
 
@@ -33,7 +34,7 @@ CP6d 四格浏览器矩阵的 macOS 两格在 2026-11-29 人工执行后判为�
 
 ## Impact
 
-- 代码：`apps/companion_client/lib/main.dart`（房间页布局顺序与更正说明位置）、`lib/match_room/control_surface.dart`、`lib/match_room/presentation_picker.dart`（焦点环）、新增 `lib/accessibility/focus_ring.dart`；测试新增 `test/room_first_screen_test.dart`、`test/focus_ring_test.dart`。
+- 代码：`apps/companion_client/lib/main.dart`（房间页布局顺序与更正说明位置）、`lib/match_room/control_surface.dart`、`lib/match_room/presentation_picker.dart`（焦点环与语义动作）、新增 `lib/accessibility/focus_ring.dart`；测试新增 `test/room_first_screen_test.dart`、`test/focus_ring_test.dart`。
 - 文档：`docs/acceptance/CP6-web-manual-check.md` 的第 5、7 步口径；`scripts/web-matrix.ps1` 生成的格模板文案同步（只改模板文字，不改脚本逻辑）。
 - 规格：`openspec/specs/accessible-room/spec.md` 的验收条件表述（归档时同步）。
 - **不改**：任何事实域对象、`fact_revisions`、删除与撤回路径、`VOICE_CAPABILITY` 默认值（仍为 `off`）、任何 `FEATURE_*`。

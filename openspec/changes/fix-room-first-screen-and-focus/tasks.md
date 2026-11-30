@@ -30,6 +30,13 @@
 - [ ] 5.3 并入 `docs/acceptance/`，四格汇总刷新；验证：`docs/acceptance/CP6-web-matrix-<date>.md` 四格结论与各格报告一致。
 - [ ] 5.4 门禁：`cd apps/companion_client; flutter analyze`、`flutter test`、`pwsh scripts/web-matrix.ps1 -Platform all -NoServe` 全绿；验证：命令输出留存。
 
-## 6. 范围守卫
+## 6. 语义可达性（2026-11-30 用真实浏览器执行时发现）
 
-- [x] 6.1 确认未改动事实域、删除与撤回路径、`VOICE_CAPABILITY` 默认值与任何 `FEATURE_*`；验证：`git diff --stat` 只含 `apps/companion_client/`、验收文档，以及生成验收清单的 `scripts/web-matrix.ps1` 模板文案。
+- [x] 6a.1 档位、呈现方式、声音的语义节点补 `onTap` 与 `focusable: true`；验证：Chrome 与 Edge 里这三个控件的语义节点 `tabindex=0` 且有 tap 动作。
+- [x] 6a.2 键盘走查：连按 Tab 能依次到 返回 → 三档 → 声音 → 四档呈现方式 → 共享显示 → 资料与偏好 → 文字提问；验证：逐帧截图焦点环跟随（`%TEMP%\cp6-win-shots` 的 `*-s6-tab-*.png`）。
+- [x] 6a.3 Windows 两格实测：Chrome 158.0.8127.37 与 Edge 158.0.4370.45 八步通过，报告见 `docs/acceptance/CP6-web-windows-{chrome,edge}-20261130.md`。
+- [ ] 6a.4 回归护栏：语义可达性目前只能靠真浏览器走查发现，widget 测试看不到 DOM `tabindex`；后续考虑在矩阵脚本里加一条"关键控件必须可聚焦"的自动检查。
+
+## 7. 范围守卫
+
+- [x] 7.1 确认未改动事实域、删除与撤回路径、`VOICE_CAPABILITY` 默认值与任何 `FEATURE_*`；验证：`git diff --stat` 只含 `apps/companion_client/`、验收文档，以及生成验收清单的 `scripts/web-matrix.ps1` 模板文案。

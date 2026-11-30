@@ -35,11 +35,15 @@ class PresentationPicker extends StatelessWidget {
           children: [
             for (final option in PresentationMode.values)
               // CP6d：读出"哪种呈现方式"与"当前是否选中"。
+              // macOS 两格之后：动作挂在本层，否则子节点的 tap 被 excludeSemantics
+              // 丢掉，浏览器里没有 tabindex，键盘到不了。
               Semantics(
                 label: '呈现方式 ${option.label}',
                 button: true,
                 enabled: !disabled,
                 selected: mode == option,
+                focusable: !disabled,
+                onTap: disabled ? null : () => onChanged(option),
                 excludeSemantics: true,
                 child: FocusRing(
                   child: ChoiceChip(
