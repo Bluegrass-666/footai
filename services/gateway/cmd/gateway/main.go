@@ -56,7 +56,10 @@ func main() {
 	defer cancel()
 	voiceCap := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_CAPABILITY")))
 	if voiceCap == "" {
-		voiceCap = store.VoiceCapabilityOff
+		// 2026-11-30 负责人决定：默认开启声音（local）。
+		// 决定记录见 operations/content-governance/voice-default-on-20261130.md。
+		// 回退：显式设置 VOICE_CAPABILITY=off 即恢复仅文字，不需要改代码。
+		voiceCap = store.VoiceCapabilityLocal
 	}
 	switch voiceCap {
 	case store.VoiceCapabilityOff, store.VoiceCapabilityStub, store.VoiceCapabilityLocal:
