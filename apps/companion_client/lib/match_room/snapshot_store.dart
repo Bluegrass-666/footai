@@ -18,6 +18,32 @@ import 'package:http/http.dart' as http;
 import 'connection_state.dart';
 
 /// 公开最小状态。只由 facts 的已确认投影产生。
+/// 安全暂停开关：运营收缩自动呈现，不改变事实与控制。
+class SafetyState {
+  const SafetyState({
+    this.voice = false,
+    this.action = false,
+    this.proactive = false,
+    this.safetyVersion = 0,
+  });
+
+  static const none = SafetyState();
+
+  final bool voice;
+  final bool action;
+  final bool proactive;
+  final int safetyVersion;
+
+  bool get any => voice || action || proactive;
+
+  factory SafetyState.fromJson(Map<String, dynamic> json) => SafetyState(
+        voice: json['voice'] as bool? ?? false,
+        action: json['action'] as bool? ?? false,
+        proactive: json['proactive'] as bool? ?? false,
+        safetyVersion: (json['safety_version'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class SnapshotInfo {
   const SnapshotInfo({
     required this.state,
@@ -28,6 +54,7 @@ class SnapshotInfo {
     this.note,
     this.updatedAt,
     this.ledgerPosition = 0,
+    this.safety = SafetyState.none,
   });
 
   final String state;
@@ -43,6 +70,9 @@ class SnapshotInfo {
   final DateTime? updatedAt;
   final int ledgerPosition;
 
+  /// 运营安全开关；缺省表示三项都未暂停。
+  final SafetyState safety;
+
   factory SnapshotInfo.fromJson(Map<String, dynamic> json) => SnapshotInfo(
         state: json['state'] as String? ?? 'unavailable',
         version: (json['version'] as num?)?.toInt() ?? 0,
@@ -52,6 +82,9 @@ class SnapshotInfo {
         note: json['note'] as String?,
         updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? ''),
         ledgerPosition: (json['ledger_position'] as num?)?.toInt() ?? 0,
+        safety: json['safety'] is Map<String, dynamic>
+            ? SafetyState.fromJson(json['safety'] as Map<String, dynamic>)
+            : SafetyState.none,
       );
 
   bool get _hasScore => scoreHome != null && scoreAway != null;

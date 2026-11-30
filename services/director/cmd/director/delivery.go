@@ -71,6 +71,10 @@ func handleEnqueue(st *delivery.Store, src *source.Client, cfg eligibility.Confi
 			httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
 			return
 		}
+		if safety, err := src.Safety(r.Context(), sess.MatchID); err == nil && (safety.Action || safety.Voice) {
+			httpx.WriteError(w, r, http.StatusConflict, "safety_paused", "自动呈现已暂停，不再入队")
+			return
+		}
 		frontierAt, hasFrontier, err := src.LatestObservationAt(r.Context(), req.SessionID, watch)
 		if err != nil {
 			logger.Warn("读取观察失败，按前沿未知处理", "err", err.Error())
@@ -220,6 +224,14 @@ func handleDeliver(st *delivery.Store, src *source.Client, logger *slog.Logger) 
 		if err != nil {
 			logger.Error("读取快照失败", "err", err.Error())
 			httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "比赛状态暂时不可用")
+			return
+		}
+		// 安全暂停优先：已排队动作取消，不补发。
+		if safety, err := src.Safety(r.Context(), sess.MatchID); err == nil && (safety.Action || safety.Voice) {
+			if _, cerr := st.Cancel(r.Context(), sessionID, actionID, "safety_paused"); cerr != nil {
+				logger.Warn("暂停时取消动作失败", "err", cerr.Error())
+			}
+			httpx.WriteError(w, r, http.StatusConflict, "safety_paused", "自动呈现已暂停")
 			return
 		}
 

@@ -341,6 +341,14 @@ func (s *Server) speak(ctx context.Context, t *store.Turn, text string) {
 		}
 	}
 
+	// 暂停可能发生在回合建立之后；合成前再确认一次声音开关。
+	if t.PresentationPolicy == "voice_optional" && s.cfg.Facts != nil {
+		if safety, err := s.cfg.Facts.Safety(ctx, sess.MatchID); err != nil || safety.Voice {
+			s.publishSpeechFailed(t)
+			return
+		}
+	}
+
 	segs := SplitSegments(text)
 	if len(segs) == 0 {
 		return

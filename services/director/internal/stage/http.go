@@ -129,6 +129,12 @@ func (h Handler) handleAction(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, r, err)
 		return
 	}
+	if h.Source != nil {
+		if safety, err := h.Source.Safety(r.Context(), matchID); err == nil && safety.Action {
+			httpx.WriteError(w, r, http.StatusConflict, "safety_paused", "舞台动作已暂停")
+			return
+		}
+	}
 	ctrl.UserObserved = h.userObserved(r.Context(), sessionID, r.Header.Get("X-Watch-Session"))
 	state := DeriveState(ctrl, h.factState(r.Context(), matchID), false)
 	resp := actionResponse{SessionID: sessionID, ActionID: req.ActionID, State: string(state)}

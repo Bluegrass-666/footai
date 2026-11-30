@@ -154,6 +154,12 @@ func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
 	policy := "text_only"
 	if !sess.TextOnly && s.cfg.TTS != nil {
 		policy = "voice_optional"
+		// 安全暂停优先于默认策略；读不到安全状态时按文字处理。
+		if s.cfg.Facts != nil {
+			if safety, err := s.cfg.Facts.Safety(r.Context(), sess.MatchID); err != nil || safety.Voice {
+				policy = "text_only"
+			}
+		}
 	}
 
 	t, created, err := s.cfg.Store.Create(r.Context(), store.CreateInput{
