@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/semantics.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -75,7 +76,24 @@ const String kDirectorBase = String.fromEnvironment(
 
 /// 会话标识的读写见 session_url.dart（浏览器写地址栏，测试环境存内存）。
 
-void main() => runApp(const CompanionApp());
+/// Web 上默认开启语义树。
+///
+/// Flutter web 不主动生成语义树，只放一个隐藏在 (-1,-1)、键盘 Tab 到不了的
+/// 「Enable accessibility」按钮，等读屏用户自己找到它。2026-11-30 用 NVDA
+/// 实测：Tab 落在 flutter-view 上，那个按钮既到不了也点不着，读屏进房间后
+/// 一片空白。本项目的承诺是"不用角色、不听声音也能把事做完"，不该卡在这一步。
+///
+/// 这份 handle 要一直活着；dispose 掉语义树会关回去。公开是为了不被
+/// 静态分析当成未使用而删掉。
+SemanticsHandle? webSemanticsHandle;
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    webSemanticsHandle = SemanticsBinding.instance.ensureSemantics();
+  }
+  runApp(const CompanionApp());
+}
 
 // ---------------------------------------------------------------------------
 // 模型
