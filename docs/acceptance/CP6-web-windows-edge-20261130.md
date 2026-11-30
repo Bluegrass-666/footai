@@ -6,7 +6,7 @@
 - 浏览器版本：Microsoft Edge 158.0.4370.45（UA `Edg/158.0.0.0`，`navigator.userAgentData` 报 Microsoft Edge 158）
 - 视图：1280×745（页面可视区），DPR 1
 - 执行环境：http://127.0.0.1:5173（本机静态服务 + gateway 8080 / facts 8081 / director 8085 + 本机 PostgreSQL），演示数据
-- 后端配置：`VOICE_CAPABILITY=local`（仅本次启动；默认仍为 off），用于判第 5 步
+- 后端配置：`VOICE_CAPABILITY=local`（本次执行时默认仍为 off，已显式设置；2026-11-30 晚些时候默认值已翻转为 local）
 - **结论：通过**
 
 ## 步骤与结论

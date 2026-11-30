@@ -34,7 +34,7 @@ cd apps/companion_client; flutter run -d chrome
 **第 5 步的前提**：声音入口只在语音能力可用时存在。要判这一步，必须用下面的方式起 gateway：
 
 ```powershell
-$env:VOICE_CAPABILITY = 'local'   # 仅本次启动；默认仍是 off
+$env:VOICE_CAPABILITY = 'local'   # 2026-11-30 起默认已是 local，这行只在想显式确认时设
 ```
 
 没设这个变量时页面会固定显示"仅文字 / 本版本没有声音输出，已固定开启"，这符合 `voice-capability` 规格，第 5 步记 **不适用**，不要记"未通过"。
