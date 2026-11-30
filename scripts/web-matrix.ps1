@@ -304,7 +304,7 @@ $vTable = @'
 | V6 | 实时跳号 | w9 | 确定性通过 |
 | V7 | 更正到达 | w8 | 确定性通过 |
 | V8 | 拒绝麦克风 | w13 + 格 4 | 确定性通过；人工 2026-11-30 见 docs/acceptance/CP6-web-v2-v8-20261130.md |
-| V9 | 音频中断 | w14；Safari 人工 | 确定性通过 / 人工未验证 |
+| V9 | 音频中断 | w14；Safari 人工 | 确定性通过；人工 2026-11-30 见 docs/acceptance/CP6-web-v9-20261130.md |
 | V10 | 减少动效 | w11 + 52 st18 | 确定性通过 |
 | V11 | 屏幕阅读器 | w16/w19 + 人工 | 确定性通过；人工结论见 docs/acceptance/CP6-screen-reader-check.md |
 | V12 | 大字体窄屏 | w18 | 确定性通过 |

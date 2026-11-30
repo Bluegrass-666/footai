@@ -1,0 +1,78 @@
+{
+  "session": "20136ee35d6cd6d232e62ea881a94146",
+  "voice_capability": "local",
+  "after_enable_sound": {
+    "text_only": false,
+    "version": 2
+  },
+  "state_before_turn": {
+    "state": "active",
+    "text_only": false,
+    "control_version": 2,
+    "subject_kind": "guest"
+  },
+  "send_button": {
+    "x": 422.09375,
+    "y": 887,
+    "y0": 871,
+    "h": 32,
+    "inView": true
+  },
+  "samples": [
+    {
+      "t": 1.27,
+      "paused": false,
+      "ended": false,
+      "dur": 2,
+      "calls": 1
+    }
+  ],
+  "audio_started": {
+    "t": 1.27,
+    "paused": false,
+    "ended": false,
+    "dur": 2,
+    "calls": 1
+  },
+  "after_hidden": {
+    "immediately": {
+      "t": 0,
+      "paused": true,
+      "ended": false,
+      "dur": 0,
+      "calls": 2
+    },
+    "after_2s": {
+      "t": 0,
+      "paused": true,
+      "ended": false,
+      "dur": 0,
+      "calls": 2
+    },
+    "stopped": true,
+    "frozen": true
+  },
+  "after_visible": {
+    "state": {
+      "t": 0,
+      "paused": true,
+      "ended": false,
+      "dur": 0,
+      "calls": 2
+    },
+    "did_not_resume": true
+  },
+  "media_calls": [
+    {
+      "k": "play",
+      "src": "sion_id=20136ee35d6cd6d232e62ea881a94146",
+      "at": 1796036828173
+    },
+    {
+      "k": "pause",
+      "src": "sion_id=20136ee35d6cd6d232e62ea881a94146",
+      "at": 1796036829562
+    }
+  ],
+  "screenshot": "C:/Users/PC/AppData/Local/Temp/cp6-win-shots/v9-audio-hidden.png"
+}
