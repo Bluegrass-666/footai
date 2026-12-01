@@ -21,19 +21,19 @@
 
 ## 3. SP3 消费与客户端
 
-- [ ] 3.1 companion 生成回合前读取安全状态：`voice` 暂停只走文字，`proactive` 暂停不主动发起；场景覆盖，验证：`scenario-pause-companion.ps1` 通过且不生成语音
+- [x] 3.1 companion 生成回合前读取安全状态：`voice` 暂停只走文字，`proactive` 暂停不主动发起；场景覆盖，验证：`scenario-pause-companion.ps1` 通过且不生成语音（proactive 无实现路径，按 design §6.2 记入未证明项）
 - [x] 3.2 director 签发计划前读取安全状态：对应开关暂停时拒绝签发，已签发未执行计划被取消；场景覆盖，验证：`scenario-pause-stage.ps1` 通过
 - [x] 3.3 投递路径取消未送达自动动作且不补发，验证：暂停后排队动作在列表中为已取消
 - [x] 3.4 客户端读取快照 `safety`，暂停时停止对应播放并显示最小说明；验证：`flutter test` 覆盖声音停止与文字保留
 - [x] 3.5 gateway 会话快照加入 `safety` 并透传版本，验证：`scenario-pause-session.ps1` 或既有 web 场景断言通过
-- [ ] 3.6 更新 `docs/acceptance/SP*` 与 `docs/handover/SP.md`，验证：报告区分已运行、未运行与未证明项
+- [x] 3.6 更新 `docs/acceptance/SP*` 与 `docs/handover/SP.md`，验证：报告区分已运行、未运行与未证明项
 
 ## 4. 集成与放行
 
-- [ ] 4.1 回归 OC1–OC5 与 47 的既有场景（fixture 模式），验证：`acceptance -Stage OC5` 仍全部通过
+- [x] 4.1 回归 OC1–OC5 与 47 的既有场景（fixture 模式），验证：`acceptance -Stage OC5` 仍全部通过
 - [x] 4.2 暂停期间事实发布、更正与撤回仍可用，验证：`scenario-pause-facts-still-work.ps1` 通过
-- [ ] 4.3 执行反向演练：越范围暂停无效、同一人不能确认恢复、逾期不自动解除、解除不覆盖用户安静、暂停不产生用户资料字段
-- [ ] 4.4 汇总 `pwsh scripts/acceptance.ps1 -Stage SP3`，验证：全部场景通过并生成报告
+- [x] 4.3 执行反向演练：越范围暂停无效、同一人不能确认恢复、逾期不自动解除、解除不覆盖用户安静、暂停不产生用户资料字段
+- [x] 4.4 汇总 `pwsh scripts/acceptance.ps1 -Stage SP3`，验证：全部场景通过并生成报告
 
 ## Workflow follow-up
 
