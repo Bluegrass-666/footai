@@ -94,7 +94,7 @@ func main() {
 	}.Register(mux)
 
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
-	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, logger))
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, src2(cfg), logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/cancel", handleCancel(dst, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/deliver", handleDeliver(dst, src2(cfg), logger))
 
