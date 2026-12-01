@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4', 'DB1', 'DB2', 'DB3')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4', 'DB1', 'DB2', 'DB3', 'DB4')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -742,7 +742,7 @@ if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {
         })
 }
 
-if ($Stage -eq 'DB1' -or $Stage -eq 'DB2' -or $Stage -eq 'DB3') {
+if ($Stage -eq 'DB1' -or $Stage -eq 'DB2' -or $Stage -eq 'DB3' -or $Stage -eq 'DB4') {
     # 持久化门禁（56 号施工设计 §7、DEC-0008）：
     #   DB1 只读文件；DB2 需要 Docker 与已启动的 postgres；DB3 需要 POSTGRES_DSN。
     # 环境缺失时由脚本返回退出码 3，本入口记为"未验证"，不计入通过。
@@ -756,10 +756,15 @@ if ($Stage -eq 'DB1' -or $Stage -eq 'DB2' -or $Stage -eq 'DB3') {
                 Kind = 'script'; Name = '持久化：全量重放幂等（DB2）'
                 Path = 'scripts/check-migration-replay.ps1'
             })
-    } else {
+    } elseif ($Stage -eq 'DB3') {
         [void]$checks.Add([pscustomobject]@{
                 Kind = 'gotest'; Name = '持久化：屏障后迟到写入被拒（DB3）'
                 Path = './services/gateway/internal/store/'; Args = @('-run', 'Tombstone'); Verbose = $true
+            })
+    } else {
+        [void]$checks.Add([pscustomobject]@{
+                Kind = 'script'; Name = '持久化：运行器版本门禁（DB4）'
+                Path = 'scripts/check-migration-runner.ps1'
             })
     }
 }

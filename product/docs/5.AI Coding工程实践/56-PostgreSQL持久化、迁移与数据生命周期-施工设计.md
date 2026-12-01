@@ -374,7 +374,7 @@ flowchart TD
 
 ## 6. 保留等级参数表
 
-集中定义，**只此一处**。本轮只定义键名与语义，不接入进程环境变量（接入见 §8 T6）。
+集中定义，**只此一处**。键名已接入 `packages/gokit/config`（T6）；R4/R5 留空表示"未定"，消费方 MUST 失败关闭。
 
 | 等级 | 参数键 | 候选默认 | 说明 | 状态 |
 |---|---|---|---|---|
@@ -400,7 +400,8 @@ flowchart TD
 |---|---|---|---|---|
 | **DB1** 元数据完整 | `0025+` 头块 8 键齐全；版本号连续唯一；登记行与文件对应；基线内缺口只报告 | 全覆盖，退出 0 | 退出 1，列出缺失文件与键 | 无（纯静态，必须可跑） |
 | **DB2** 全量重放幂等 | 空库跑两遍 `migrate`，`pg_dump --schema-only` 两次 diff 为空 | diff 为空 | diff 非空，输出差异 | 无 Docker 时标"未验证"，**不计通过** |
-| **DB3** 防回写契约 | 墓碑建立后，迟到写入被拒（privacy store 层） | 断言通过 | 断言失败 | 无 `POSTGRES_DSN` 时标"未验证"，**不计通过** |
+| **DB3** 防回写契约 | 墓碑建立后，迟到写入被拒（gateway 控制路径） | 断言通过 | 断言失败 | 无 `POSTGRES_DSN` 时标"未验证"，**不计通过** |
+| **DB4** 运行器版本门禁 | 空临时库连跑两遍：第二遍 `applied=0`；篡改已登记校验和后 MUST 拒绝 | 两遍统计正确且篡改非零退出 | 统计不符或篡改仍通过 | 无 Docker 时标"未验证"，**不计通过** |
 
 **接线**：`acceptance.ps1` 的 `ValidateSet` 增加 `DB1`、`DB2`、`DB3`，与现有阶段同构；报告路径 `docs/acceptance/DB<n>-<YYYYMMDD>.md`。
 
@@ -412,7 +413,7 @@ flowchart TD
 
 ## 8. 任务卡
 
-任务卡是后续可独立领取的施工单元。**落地状态（2026-12-01，change `add-persistence-gates`）**：
+任务卡是后续可独立领取的施工单元。**落地状态（2026-12-01，changes `add-persistence-gates`、`add-migration-runner-and-retention-config`）**：
 
 | 任务 | 状态 | 实际产物与偏差 |
 |---|---|---|
@@ -421,8 +422,10 @@ flowchart TD
 | T3 | 已落地 | `scripts/check-migration-replay.ps1`。**偏差**：pg_dump 会输出带随机令牌的 `\restrict` / `\unrestrict` 行，比较前已剔除；其余结构行严格比对 |
 | T4 | 已落地 | `services/gateway/internal/store/tombstone_test.go`。**偏差**：位置由 privacy 改为 gateway——privacy 只有"建屏障"的写入，真正拒绝迟到写入的是 gateway 的控制路径 |
 | T5 | 已落地 | `infrastructure/database/README.md` 四段保留，原则指向本设计 |
-| T6 | 未开始 | 保留参数尚未接入进程环境变量 |
-| T7 | 未开始 | 运行器仍为全量重放，须在 T3 之后单独立项 |
+| T6 | 已落地 | `packages/gokit/config` 新增 `Retention`：R1 默认 15m **仍是待验证假设**；R4/R5 留空即"未定"，消费方失败关闭；键已进 `.env.example` |
+| T7 | 已落地 | `0025` 补登记行并加 `checksum` 列；`run-migrations.sh` 按登记表跳过、校验和不符即拒绝；DB4 覆盖两遍与篡改 |
+
+**T7 落地后的已知边界**：`0025` 之前的登记行没有校验和，修改这些文件仍不会被发现；运行器对未登记版本（`0012/0023/0024` 在旧库上）仍会重放一次，直到 `0025` 补登完成。
 
 三个门禁已接入 `acceptance.ps1`（`DB1`–`DB3`），环境缺失时记为"未验证"并阻断。
 
