@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"example.com/football-companion/packages/gokit/httpx"
+	"example.com/football-companion/packages/gokit/logging"
 	"example.com/football-companion/services/tts/internal/audiostream"
 	"example.com/football-companion/services/tts/internal/session"
 	"example.com/football-companion/services/tts/internal/synth"
@@ -190,7 +191,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	case s.sem <- struct{}{}:
 		defer func() { <-s.sem }()
 	default:
-		s.countFailure(req.SessionID)
+		s.countFailure(r.Context(), req.SessionID)
 		httpx.WriteError(w, r, http.StatusBadGateway, "speech_failed", "合成暂时不可用")
 		return
 	}
@@ -213,12 +214,12 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	select {
 	case res = <-done:
 	case <-ctx.Done():
-		s.countFailure(req.SessionID)
+		s.countFailure(r.Context(), req.SessionID)
 		httpx.WriteError(w, r, http.StatusGatewayTimeout, "speech_timeout", "合成超时，先看文字")
 		return
 	}
 	if res.err != nil {
-		s.countFailure(req.SessionID)
+		s.countFailure(r.Context(), req.SessionID)
 		if errors.Is(res.err, synth.ErrEngineTimeout) {
 			httpx.WriteError(w, r, http.StatusGatewayTimeout, "speech_timeout", "合成超时，先看文字")
 			return
@@ -308,13 +309,14 @@ func (s *Server) reject(w http.ResponseWriter, r *http.Request, err error, code 
 }
 
 // countFailure 记录连续失败；连续三次即由上层停止为本场请求合成。
-func (s *Server) countFailure(sessionID string) {
+func (s *Server) countFailure(ctx context.Context, sessionID string) {
 	s.mu.Lock()
 	s.fails[sessionID]++
 	n := s.fails[sessionID]
 	s.mu.Unlock()
 	if n >= 3 {
-		s.logger.Warn("合成连续失败，本场应转无声", "session", sessionID, "fails", n)
+		s.logger.Warn("合成连续失败，本场应转无声",
+			"request_id", logging.RequestID(ctx), "fails", n)
 	}
 }
 

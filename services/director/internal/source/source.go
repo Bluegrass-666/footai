@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // Client 是本机服务的最小读客户端。
@@ -66,6 +68,7 @@ func (c *Client) Safety(ctx context.Context, matchID string) (*SafetyState, erro
 	if err != nil {
 		return nil, err
 	}
+	httpx.PropagateRequestID(ctx, req)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, err
@@ -130,6 +133,7 @@ func (c *Client) get(ctx context.Context, url, watchSession string, out any) err
 	if err != nil {
 		return err
 	}
+	httpx.PropagateRequestID(ctx, req)
 	if watchSession != "" {
 		req.Header.Set("X-Watch-Session", watchSession)
 	}

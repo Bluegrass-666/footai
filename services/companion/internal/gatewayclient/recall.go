@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+
+	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // RecallItem 是一条可以被提起的已保存内容。
@@ -47,6 +49,7 @@ func (c *Client) GetRecall(ctx context.Context, sessionID, task string) (*Recall
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	httpx.PropagateRequestID(ctx, req)
 	req.Header.Set("X-Watch-Session", sessionID)
 	resp, err := c.hc.Do(req)
 	if err != nil {

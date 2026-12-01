@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // 访问层错误。
@@ -80,6 +82,7 @@ func (c *Client) Synthesize(ctx context.Context, req Request) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	httpx.PropagateRequestID(ctx, httpReq)
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.hc.Do(httpReq)

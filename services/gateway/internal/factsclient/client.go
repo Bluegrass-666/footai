@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // 访问层错误。
@@ -60,6 +62,7 @@ func (c *Client) Get(ctx context.Context, matchID string) (*Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	httpx.PropagateRequestID(ctx, req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)

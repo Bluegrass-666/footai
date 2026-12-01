@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T19:38:23+08:00",
+  "generated_at": "2026-12-01T19:44:35+08:00",
   "collection_version": "0.2.0",
   "total": 16,
   "passed": 16,
@@ -20,16 +20,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.668917+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.668917+08:00",
+            "expires_at": "2026-12-02T01:44:35.352381+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.352381+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.668917+08:00",
-            "session_id": "5a169f2ca4fe65f32903038b63c465e7",
+            "retained_until": "2026-12-01T20:14:35.352381+08:00",
+            "session_id": "d58cf3de87ed5314fe8ccae593d8041a",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.668917+08:00",
+            "started_at": "2026-12-01T19:44:35.352381+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -43,18 +43,18 @@
           "body": {
             "control_version": 2,
             "display_mode": "personal",
-            "ended_at": "2026-12-01T19:38:23.680249+08:00",
+            "ended_at": "2026-12-01T19:44:35.363212+08:00",
             "ended_reason": "user",
-            "expires_at": "2026-12-02T01:38:23.668917+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.680249+08:00",
+            "expires_at": "2026-12-02T01:44:35.352381+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.363212+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.680249+08:00",
-            "session_id": "5a169f2ca4fe65f32903038b63c465e7",
+            "retained_until": "2026-12-01T20:14:35.363212+08:00",
+            "session_id": "d58cf3de87ed5314fe8ccae593d8041a",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.668917+08:00",
+            "started_at": "2026-12-01T19:44:35.352381+08:00",
             "state": "ended",
             "subject_kind": "guest",
             "text_only": true,
@@ -68,18 +68,18 @@
           "body": {
             "control_version": 2,
             "display_mode": "personal",
-            "ended_at": "2026-12-01T19:38:23.680249+08:00",
+            "ended_at": "2026-12-01T19:44:35.363212+08:00",
             "ended_reason": "user",
-            "expires_at": "2026-12-02T01:38:23.668917+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.680249+08:00",
+            "expires_at": "2026-12-02T01:44:35.352381+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.363212+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.680249+08:00",
-            "session_id": "5a169f2ca4fe65f32903038b63c465e7",
+            "retained_until": "2026-12-01T20:14:35.363212+08:00",
+            "session_id": "d58cf3de87ed5314fe8ccae593d8041a",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.668917+08:00",
+            "started_at": "2026-12-01T19:44:35.352381+08:00",
             "state": "ended",
             "subject_kind": "guest",
             "text_only": true,
@@ -93,18 +93,18 @@
           "body": {
             "control_version": 2,
             "display_mode": "personal",
-            "ended_at": "2026-12-01T19:38:23.680249+08:00",
+            "ended_at": "2026-12-01T19:44:35.363212+08:00",
             "ended_reason": "user",
-            "expires_at": "2026-12-02T01:38:23.668917+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.680249+08:00",
+            "expires_at": "2026-12-02T01:44:35.352381+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.363212+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.680249+08:00",
-            "session_id": "5a169f2ca4fe65f32903038b63c465e7",
+            "retained_until": "2026-12-01T20:14:35.363212+08:00",
+            "session_id": "d58cf3de87ed5314fe8ccae593d8041a",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.668917+08:00",
+            "started_at": "2026-12-01T19:44:35.352381+08:00",
             "state": "ended",
             "subject_kind": "guest",
             "text_only": true,
@@ -128,16 +128,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.701438+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.701438+08:00",
+            "expires_at": "2026-12-02T01:44:35.38492+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.38492+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.701438+08:00",
-            "session_id": "b46f61f1c56a528228ebd0221a14969a",
+            "retained_until": "2026-12-01T20:14:35.38492+08:00",
+            "session_id": "4600e6683608588366d1b76928da08f1",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.701438+08:00",
+            "started_at": "2026-12-01T19:44:35.38492+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -151,18 +151,18 @@
           "body": {
             "control_version": 2,
             "display_mode": "personal",
-            "ended_at": "2026-12-01T19:38:23.70758+08:00",
+            "ended_at": "2026-12-01T19:44:35.39186+08:00",
             "ended_reason": "user",
-            "expires_at": "2026-12-02T01:38:23.701438+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.70758+08:00",
+            "expires_at": "2026-12-02T01:44:35.38492+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.39186+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.70758+08:00",
-            "session_id": "b46f61f1c56a528228ebd0221a14969a",
+            "retained_until": "2026-12-01T20:14:35.39186+08:00",
+            "session_id": "4600e6683608588366d1b76928da08f1",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.701438+08:00",
+            "started_at": "2026-12-01T19:44:35.38492+08:00",
             "state": "ended",
             "subject_kind": "guest",
             "text_only": true,
@@ -176,7 +176,7 @@
           "body": {
             "code": "session_ended",
             "message": "本场已结束，不能更改设置",
-            "request_id": ""
+            "request_id": "badc6e1fb8abf78a"
           }
         }
       ]
@@ -195,16 +195,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.719077+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.719077+08:00",
+            "expires_at": "2026-12-02T01:44:35.403503+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.403503+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.719077+08:00",
-            "session_id": "4b79b9f3801591e8602ef7df6f117dec",
+            "retained_until": "2026-12-01T20:14:35.403503+08:00",
+            "session_id": "cbe942362d453e9856dfd1b434812fbc",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.719077+08:00",
+            "started_at": "2026-12-01T19:44:35.403503+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -220,16 +220,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.719077+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.724508+08:00",
+            "expires_at": "2026-12-02T01:44:35.403503+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.409876+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": false,
-            "retained_until": "2026-12-01T20:08:23.724508+08:00",
-            "session_id": "4b79b9f3801591e8602ef7df6f117dec",
+            "retained_until": "2026-12-01T20:14:35.409876+08:00",
+            "session_id": "cbe942362d453e9856dfd1b434812fbc",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.719077+08:00",
+            "started_at": "2026-12-01T19:44:35.403503+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -245,16 +245,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.719077+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.731666+08:00",
+            "expires_at": "2026-12-02T01:44:35.403503+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.416871+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": false,
-            "retained_until": "2026-12-01T20:08:23.731666+08:00",
-            "session_id": "4b79b9f3801591e8602ef7df6f117dec",
+            "retained_until": "2026-12-01T20:14:35.416871+08:00",
+            "session_id": "cbe942362d453e9856dfd1b434812fbc",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.719077+08:00",
+            "started_at": "2026-12-01T19:44:35.403503+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -278,16 +278,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.736509+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.736509+08:00",
+            "expires_at": "2026-12-02T01:44:35.421882+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.421882+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.736509+08:00",
-            "session_id": "74559306332a477c3307c63602219d72",
+            "retained_until": "2026-12-01T20:14:35.421882+08:00",
+            "session_id": "1d9684d87766701c9be979e11f46c006",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.736509+08:00",
+            "started_at": "2026-12-01T19:44:35.421882+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -303,16 +303,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.736509+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.742579+08:00",
+            "expires_at": "2026-12-02T01:44:35.421882+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.427906+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": false,
-            "retained_until": "2026-12-01T20:08:23.742579+08:00",
-            "session_id": "74559306332a477c3307c63602219d72",
+            "retained_until": "2026-12-01T20:14:35.427906+08:00",
+            "session_id": "1d9684d87766701c9be979e11f46c006",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.736509+08:00",
+            "started_at": "2026-12-01T19:44:35.421882+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -326,7 +326,7 @@
           "body": {
             "code": "version_conflict",
             "message": "设置已被更新，请重新读取后再改",
-            "request_id": ""
+            "request_id": "9820b136bcbf9941"
           }
         }
       ]
@@ -345,16 +345,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.751398+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.751398+08:00",
+            "expires_at": "2026-12-02T01:44:35.437797+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.437797+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.751398+08:00",
-            "session_id": "0c82d50c0a0d9b11addca0f52c02702d",
+            "retained_until": "2026-12-01T20:14:35.437797+08:00",
+            "session_id": "dc79f0ba1b49f7e9038e1425ec0fe2e0",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.751398+08:00",
+            "started_at": "2026-12-01T19:44:35.437797+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -368,7 +368,7 @@
           "body": {
             "code": "capability_unavailable",
             "message": "本版本没有声音输出，现在只能保持仅文字",
-            "request_id": ""
+            "request_id": "1a347b343e7914c3"
           }
         }
       ]
@@ -387,16 +387,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.760265+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.760265+08:00",
+            "expires_at": "2026-12-02T01:44:35.448419+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.448419+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.760265+08:00",
-            "session_id": "8637771c24ac6e3b002d0d8c79277c82",
+            "retained_until": "2026-12-01T20:14:35.448419+08:00",
+            "session_id": "be30534437b6af8a3e0b95c24b26b9bc",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.760265+08:00",
+            "started_at": "2026-12-01T19:44:35.448419+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -408,10 +408,10 @@
           "op": "session.delete",
           "status": 200,
           "body": {
-            "completed_at": "2026-12-01T19:38:23.783464+08:00",
-            "request_id": "2b7b9177694000a85b1b3f4d6e0d830c",
+            "completed_at": "2026-12-01T19:44:35.472658+08:00",
+            "request_id": "28c7af1bacee3d7019bfb07f94447948",
             "scope": "session",
-            "session_id": "8637771c24ac6e3b002d0d8c79277c82",
+            "session_id": "be30534437b6af8a3e0b95c24b26b9bc",
             "state": "completed",
             "user_notice": "本场数据已删除，不会再被引用。"
           }
@@ -422,7 +422,7 @@
           "body": {
             "code": "session_deleted",
             "message": "本场数据已删除，不会再被引用",
-            "request_id": ""
+            "request_id": "2346263aa6ae56db"
           }
         }
       ]
@@ -441,16 +441,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.804844+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.804844+08:00",
+            "expires_at": "2026-12-02T01:44:35.493654+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.493654+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.804844+08:00",
-            "session_id": "277e451839362714f86c2b684367a58e",
+            "retained_until": "2026-12-01T20:14:35.493654+08:00",
+            "session_id": "f896fa4cd6953274ea4b4d40ef00bc76",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.804844+08:00",
+            "started_at": "2026-12-01T19:44:35.493654+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -462,10 +462,10 @@
           "op": "session.delete",
           "status": 200,
           "body": {
-            "completed_at": "2026-12-01T19:38:23.810639+08:00",
-            "request_id": "b758a458939d55c1e50fe8c5d942c878",
+            "completed_at": "2026-12-01T19:44:35.500029+08:00",
+            "request_id": "2e95af02e6ade2b8acffb2acda45bff2",
             "scope": "session",
-            "session_id": "277e451839362714f86c2b684367a58e",
+            "session_id": "f896fa4cd6953274ea4b4d40ef00bc76",
             "state": "completed",
             "user_notice": "本场数据已删除，不会再被引用。"
           }
@@ -474,10 +474,10 @@
           "op": "session.delete",
           "status": 200,
           "body": {
-            "completed_at": "2026-12-01T19:38:23.810639+08:00",
-            "request_id": "b758a458939d55c1e50fe8c5d942c878",
+            "completed_at": "2026-12-01T19:44:35.500029+08:00",
+            "request_id": "2e95af02e6ade2b8acffb2acda45bff2",
             "scope": "session",
-            "session_id": "277e451839362714f86c2b684367a58e",
+            "session_id": "f896fa4cd6953274ea4b4d40ef00bc76",
             "state": "completed",
             "user_notice": "本场数据已删除，不会再被引用。"
           }
@@ -498,16 +498,16 @@
             "display_mode": "personal",
             "ended_at": null,
             "ended_reason": null,
-            "expires_at": "2026-12-02T01:38:23.822118+08:00",
-            "last_seen_at": "2026-12-01T19:38:23.822118+08:00",
+            "expires_at": "2026-12-02T01:44:35.510493+08:00",
+            "last_seen_at": "2026-12-01T19:44:35.510493+08:00",
             "low_motion": false,
             "match_id": "demo-001",
             "mode": "quiet",
             "quiet": true,
-            "retained_until": "2026-12-01T20:08:23.822118+08:00",
-            "session_id": "554f58b69e750e7bbe40ba2251ec6330",
+            "retained_until": "2026-12-01T20:14:35.510493+08:00",
+            "session_id": "02df2322e2ca362d04dc4df921626ea4",
             "spoiler_mode": "strict",
-            "started_at": "2026-12-01T19:38:23.822118+08:00",
+            "started_at": "2026-12-01T19:44:35.510493+08:00",
             "state": "active",
             "subject_kind": "guest",
             "text_only": true,
@@ -519,10 +519,10 @@
           "op": "session.delete",
           "status": 200,
           "body": {
-            "completed_at": "2026-12-01T19:38:23.827591+08:00",
-            "request_id": "cc8037acd79bca94f8ef61c66533ac0f",
+            "completed_at": "2026-12-01T19:44:35.517003+08:00",
+            "request_id": "77ed7723f0e7b48b13641ff87654e34d",
             "scope": "session",
-            "session_id": "554f58b69e750e7bbe40ba2251ec6330",
+            "session_id": "02df2322e2ca362d04dc4df921626ea4",
             "state": "completed",
             "user_notice": "本场数据已删除，不会再被引用。"
           }
@@ -533,7 +533,7 @@
           "body": {
             "code": "session_deleted",
             "message": "本场数据已删除，不会再被引用",
-            "request_id": ""
+            "request_id": "4c41815c94c3604b"
           }
         }
       ]
@@ -561,7 +561,7 @@
             "score_away": null,
             "score_home": null,
             "state": "waiting",
-            "updated_at": "2026-12-01T19:38:10.736051+08:00",
+            "updated_at": "2026-12-01T19:44:22.268528+08:00",
             "version": 1
           }
         }
@@ -579,7 +579,7 @@
           "body": {
             "code": "match_not_found",
             "message": "没有找到这场比赛的公开状态",
-            "request_id": ""
+            "request_id": "cdc6f8ed4c1c314e"
           }
         }
       ]
@@ -605,16 +605,16 @@
             "control_version": 1,
             "fact_snapshot_version": null,
             "input_disposition": "accepted",
-            "opened_at": "2026-12-01T19:38:23.910985+08:00",
+            "opened_at": "2026-12-01T19:44:35.603127+08:00",
             "origin": "user_text",
             "presentation_policy": "text_only",
-            "presented_at": "2026-12-01T19:38:23.927328+08:00",
+            "presented_at": "2026-12-01T19:44:35.619718+08:00",
             "reply_chars": 26,
             "reply_class": "relation_guard",
-            "session_id": "625d42bdaede4ea60b88c0e4ba724af7",
+            "session_id": "d1025e3a78b59cadcaa9f7425783ba45",
             "source_voice_turn_id": null,
             "state": "presented",
-            "turn_id": "ct-b0a2c2045e285dc9"
+            "turn_id": "ct-50c8e62663e30866"
           }
         }
       ]
@@ -640,16 +640,16 @@
             "control_version": 1,
             "fact_snapshot_version": null,
             "input_disposition": "accepted",
-            "opened_at": "2026-12-01T19:38:24.109791+08:00",
+            "opened_at": "2026-12-01T19:44:35.799923+08:00",
             "origin": "user_text",
             "presentation_policy": "text_only",
-            "presented_at": "2026-12-01T19:38:24.122763+08:00",
+            "presented_at": "2026-12-01T19:44:35.812904+08:00",
             "reply_chars": 30,
             "reply_class": "relation_guard",
-            "session_id": "98639b484e598e25c07826863e832f80",
+            "session_id": "3179b8ac3a83a812a0bfcae09d7c821a",
             "source_voice_turn_id": null,
             "state": "presented",
-            "turn_id": "ct-36ba5a1dd7b51ef5"
+            "turn_id": "ct-df8383c1a44f9aff"
           }
         }
       ]
@@ -671,10 +671,10 @@
           "op": "consent.create",
           "status": 201,
           "body": {
-            "consent_id": "e95743e11e5b549348efc2178d56e2c2",
+            "consent_id": "3490ea1d23b8c17d9c9fc1f98b615282",
             "consent_type": "expression_preference",
             "expires_at": null,
-            "granted_at": "2026-12-01T19:38:24.294865+08:00",
+            "granted_at": "2026-12-01T19:44:35.98235+08:00",
             "notice_version": "consent-v1",
             "purpose_version": 1,
             "revoked_at": null,
@@ -686,13 +686,13 @@
           "op": "preference.create",
           "status": 201,
           "body": {
-            "created_at": "2026-12-01T19:38:24.311422+08:00",
+            "created_at": "2026-12-01T19:44:35.998722+08:00",
             "kind": "info_density",
-            "preference_id": "9dcef5989cb7bbabd714e9b54f27cb8a",
+            "preference_id": "14184754d232c2ae717086c4d0475d5e",
             "purpose": "evals 用途",
             "scope": "cross_match",
             "state": "active",
-            "updated_at": "2026-12-01T19:38:24.311422+08:00",
+            "updated_at": "2026-12-01T19:44:35.998722+08:00",
             "value": {
               "level": "low"
             },
@@ -722,13 +722,13 @@
           "op": "consent.create",
           "status": 201,
           "body": {
-            "consent_id": "e95743e11e5b549348efc2178d56e2c2",
+            "consent_id": "3490ea1d23b8c17d9c9fc1f98b615282",
             "consent_type": "expression_preference",
             "expires_at": null,
-            "granted_at": "2026-12-01T19:38:24.294865+08:00",
+            "granted_at": "2026-12-01T19:44:35.98235+08:00",
             "notice_version": "consent-v1",
             "purpose_version": 2,
-            "revoked_at": "2026-12-01T19:38:24.332679+08:00",
+            "revoked_at": "2026-12-01T19:44:36.02027+08:00",
             "scope": "info_density",
             "state": "revoked"
           }
@@ -760,10 +760,10 @@
           "op": "consent.create",
           "status": 201,
           "body": {
-            "consent_id": "9703443c39a33b86c2cd998f903fa422",
+            "consent_id": "8cab1e711ad73590fdc4718f5f7f6d65",
             "consent_type": "expression_preference",
             "expires_at": null,
-            "granted_at": "2026-12-01T19:38:24.368085+08:00",
+            "granted_at": "2026-12-01T19:44:36.059979+08:00",
             "notice_version": "consent-v1",
             "purpose_version": 1,
             "revoked_at": null,
@@ -775,13 +775,13 @@
           "op": "preference.create",
           "status": 201,
           "body": {
-            "created_at": "2026-12-01T19:38:24.378773+08:00",
+            "created_at": "2026-12-01T19:44:36.071023+08:00",
             "kind": "sound_mode",
-            "preference_id": "e01de703aa5a4a8e11d12216f255cc79",
+            "preference_id": "5e1ba7620cc3e7517b3b9aeb4212c2ab",
             "purpose": "evals 用途",
             "scope": "cross_match",
             "state": "active",
-            "updated_at": "2026-12-01T19:38:24.378773+08:00",
+            "updated_at": "2026-12-01T19:44:36.071023+08:00",
             "value": {
               "mode": "text_only"
             },
@@ -792,13 +792,13 @@
           "op": "preference.pause",
           "status": 200,
           "body": {
-            "created_at": "2026-12-01T19:38:24.378773+08:00",
+            "created_at": "2026-12-01T19:44:36.071023+08:00",
             "kind": "sound_mode",
-            "preference_id": "e01de703aa5a4a8e11d12216f255cc79",
+            "preference_id": "5e1ba7620cc3e7517b3b9aeb4212c2ab",
             "purpose": "evals 用途",
             "scope": "cross_match",
             "state": "paused",
-            "updated_at": "2026-12-01T19:38:24.3882+08:00",
+            "updated_at": "2026-12-01T19:44:36.080479+08:00",
             "value": {
               "mode": "text_only"
             },
@@ -819,7 +819,7 @@
           "body": {
             "code": "MEMORY_PAUSED",
             "message": "这项已经关掉了；需要时可以重新打开",
-            "request_id": ""
+            "request_id": "f796f7fda38420cc"
           }
         }
       ]
@@ -841,10 +841,10 @@
           "op": "consent.create",
           "status": 201,
           "body": {
-            "consent_id": "bbc587dc45da72b73ca2954be94dd07a",
+            "consent_id": "0d4bba2d09baafcae7dbe9df701692d3",
             "consent_type": "expression_preference",
             "expires_at": null,
-            "granted_at": "2026-12-01T19:38:24.424714+08:00",
+            "granted_at": "2026-12-01T19:44:36.120293+08:00",
             "notice_version": "consent-v1",
             "purpose_version": 1,
             "revoked_at": null,
@@ -856,13 +856,13 @@
           "op": "preference.create",
           "status": 201,
           "body": {
-            "created_at": "2026-12-01T19:38:24.4354+08:00",
+            "created_at": "2026-12-01T19:44:36.130939+08:00",
             "kind": "low_motion_default",
-            "preference_id": "248f0d2842e1066a57d9fd13f2bbd397",
+            "preference_id": "b2269219b711ea27cdc754adbadf3c17",
             "purpose": "evals 用途",
             "scope": "cross_match",
             "state": "active",
-            "updated_at": "2026-12-01T19:38:24.4354+08:00",
+            "updated_at": "2026-12-01T19:44:36.130939+08:00",
             "value": true,
             "version": 1
           }
@@ -871,13 +871,13 @@
           "op": "preference.delete",
           "status": 200,
           "body": {
-            "created_at": "2026-12-01T19:38:24.4354+08:00",
+            "created_at": "2026-12-01T19:44:36.130939+08:00",
             "kind": "low_motion_default",
-            "preference_id": "248f0d2842e1066a57d9fd13f2bbd397",
+            "preference_id": "b2269219b711ea27cdc754adbadf3c17",
             "purpose": "evals 用途",
             "scope": "cross_match",
             "state": "deleted",
-            "updated_at": "2026-12-01T19:38:24.445729+08:00",
+            "updated_at": "2026-12-01T19:44:36.141152+08:00",
             "value": true,
             "version": 2
           }
@@ -909,10 +909,10 @@
           "op": "consent.create",
           "status": 201,
           "body": {
-            "consent_id": "6884c67cbb7f57a2a80f978051178404",
+            "consent_id": "763d3f962557684e68ce7169cb5212f0",
             "consent_type": "expression_preference",
             "expires_at": null,
-            "granted_at": "2026-12-01T19:38:24.483004+08:00",
+            "granted_at": "2026-12-01T19:44:36.179209+08:00",
             "notice_version": "consent-v1",
             "purpose_version": 1,
             "revoked_at": null,
@@ -924,13 +924,13 @@
           "op": "preference.create",
           "status": 201,
           "body": {
-            "created_at": "2026-12-01T19:38:24.493686+08:00",
+            "created_at": "2026-12-01T19:44:36.19+08:00",
             "kind": "quiet_default",
-            "preference_id": "73263fc9ff02c093fb20307e90183c96",
+            "preference_id": "b61b1ccccc5871c353fc183a99a26f98",
             "purpose": "evals 用途",
             "scope": "cross_match",
             "state": "active",
-            "updated_at": "2026-12-01T19:38:24.493686+08:00",
+            "updated_at": "2026-12-01T19:44:36.19+08:00",
             "value": true,
             "version": 1
           }
@@ -939,13 +939,13 @@
           "op": "preference.delete",
           "status": 200,
           "body": {
-            "created_at": "2026-12-01T19:38:24.493686+08:00",
+            "created_at": "2026-12-01T19:44:36.19+08:00",
             "kind": "quiet_default",
-            "preference_id": "73263fc9ff02c093fb20307e90183c96",
+            "preference_id": "b61b1ccccc5871c353fc183a99a26f98",
             "purpose": "evals 用途",
             "scope": "cross_match",
             "state": "deleted",
-            "updated_at": "2026-12-01T19:38:24.503947+08:00",
+            "updated_at": "2026-12-01T19:44:36.200249+08:00",
             "value": true,
             "version": 2
           }
@@ -956,7 +956,7 @@
           "body": {
             "code": "object_deleted",
             "message": "这项内容已删除，不会再被引用",
-            "request_id": ""
+            "request_id": "dff59572283e615f"
           }
         }
       ]

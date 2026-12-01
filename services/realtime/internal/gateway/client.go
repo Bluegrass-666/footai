@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // Client 是 gateway 的只读客户端。
@@ -39,6 +41,7 @@ func (c *Client) Session(ctx context.Context, sessionID string) (*Session, error
 	if err != nil {
 		return nil, err
 	}
+	httpx.PropagateRequestID(ctx, req)
 	req.Header.Set("X-Watch-Session", sessionID)
 	resp, err := c.hc.Do(req)
 	if err != nil {
@@ -62,6 +65,7 @@ func (c *Client) Snapshot(ctx context.Context, sessionID string) (json.RawMessag
 	if err != nil {
 		return nil, err
 	}
+	httpx.PropagateRequestID(ctx, req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, err
