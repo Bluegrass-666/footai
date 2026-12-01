@@ -4,6 +4,8 @@
 >
 > 核心判断：持久连接只是一种传输方式，不是事实权威，也不是保证用户会看到一切的承诺。可靠体验来自“快照优先、版本清楚、可取消、可续接、越界即收缩”。
 
+> **实现偏差与现行入口（2026-12-01）**：本文定义的实时通道已按 `add-realtime-sync` 落地并归档。仓库现实与本文假设有五处不同：客户端是 Flutter（`apps/companion_client`），不是 `apps/web` + `pnpm`；`services/realtime` 为单进程、内部 `conn` 与 `gateway` 两个包，不是 `cmd/gateway` + `cmd/dispatcher` 两个进程；事件来源是每会话 1 秒 watcher 读 gateway，而不是上游事件总线；HTTP 快照不返回续接游标，游标只在订阅内；票据只绑定会话与主题，尚无身份认证。**命令、目录与部署以仓库现状为准**。已证明项、未证明项与后续切片见 `docs/handover/RT.md`；完整偏差表见归档设计 `openspec/changes/archive/2026-12-01-add-realtime-sync/design.md`。
+
 > 方案形成时间：2026-01-28。
 
 ## 1. 施工目标、前序决策与边界
