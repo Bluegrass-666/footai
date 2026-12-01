@@ -254,7 +254,7 @@ try {
         $sid = $sess.Json.session_id
         if ($sid) {
             $hdr = @{ 'X-Watch-Session' = $sid }
-            Invoke-Api -Base $gatewayBase -Method PATCH -Path ("/v1/watch-sessions/$sid/environment") -Body @{ display_mode = 'shared' } | Out-Null
+            Invoke-Api -Base $gatewayBase -Method PATCH -Path ("/v1/watch-sessions/$sid/environment") -Body @{ display_mode = 'shared' } -Headers $hdr | Out-Null
             $r = Invoke-Api -Base $gatewayBase -Method GET -Path '/v1/recall-context?task=general' -Headers $hdr
             Check 'gr12' '共享显示下召回被拒' ($r.Status -eq 403 -and $r.Json.code -eq 'MEMORY_SCOPE_DENIED') ('状态 {0} {1}' -f $r.Status, $r.Json.code)
             Invoke-Sql ("update app.watch_sessions set state = 'ended', ended_at = now() where session_id = '{0}'" -f $sid) | Out-Null

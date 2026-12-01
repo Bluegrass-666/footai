@@ -222,9 +222,9 @@ func (e *env) runStep(s Event, vars map[string]string) StepResult {
 			}
 		}
 	case "session.end":
-		out = e.call(http.MethodPost, e.gateway+"/v1/watch-sessions/"+sessionID+"/end", nil)
+		out = e.callWithHeader(http.MethodPost, e.gateway+"/v1/watch-sessions/"+sessionID+"/end", nil, sessionID)
 	case "session.get":
-		out = e.call(http.MethodGet, e.gateway+"/v1/watch-sessions/"+sessionID, nil)
+		out = e.callWithHeader(http.MethodGet, e.gateway+"/v1/watch-sessions/"+sessionID, nil, sessionID)
 	case "controls.update":
 		payload := map[string]any{}
 		if s.Quiet != nil {
@@ -239,10 +239,10 @@ func (e *env) runStep(s Event, vars map[string]string) StepResult {
 		if s.ExpectedVersion != nil {
 			payload["expected_version"] = *s.ExpectedVersion
 		}
-		out = e.call(http.MethodPatch, e.gateway+"/v1/watch-sessions/"+sessionID+"/controls", payload)
+		out = e.callWithHeader(http.MethodPatch, e.gateway+"/v1/watch-sessions/"+sessionID+"/controls", payload, sessionID)
 	case "session.delete":
-		out = e.call(http.MethodPost, e.privacy+"/v1/privacy/deletions",
-			map[string]string{"session_id": sessionID})
+		out = e.callWithHeader(http.MethodPost, e.privacy+"/v1/privacy/deletions",
+			map[string]string{"session_id": sessionID}, sessionID)
 	case "facts.snapshot":
 		out = e.call(http.MethodGet, e.facts+"/v1/matches/"+s.Match+"/snapshot", nil)
 	case "identity.verify":

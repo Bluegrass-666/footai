@@ -125,10 +125,10 @@ try {
     }
 
     # V7：旧控制版本写入被拒。
-    $sess = Invoke-Api -Base $gatewayBase -Method GET -Path ('/v1/watch-sessions/{0}' -f $sessionId)
+    $sess = Invoke-Api -Base $gatewayBase -Method GET -Path ('/v1/watch-sessions/{0}' -f $sessionId) -Headers @{ 'X-Watch-Session' = $sessionId }
     $staleVersion = [int]$sess.Json.control_version + 5
     $stale = Invoke-Api -Base $gatewayBase -Method PATCH -Path ('/v1/watch-sessions/{0}/controls' -f $sessionId) `
-        -Body @{ quiet = $true; expected_version = $staleVersion }
+        -Body @{ quiet = $true; expected_version = $staleVersion } -Headers @{ 'X-Watch-Session' = $sessionId }
     Check 'V7 旧控制版本被拒' ($stale.Status -eq 409 -and $stale.Json.code -eq 'version_conflict') `
         ('状态 {0} 码 {1}' -f $stale.Status, $stale.Json.code)
 

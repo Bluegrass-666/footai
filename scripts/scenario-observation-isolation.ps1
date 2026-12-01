@@ -144,19 +144,19 @@ try {
     $r = Invoke-Api 'GET' "$gwBase/v1/watch-sessions/$sid/observations" $null @{ 'X-Watch-Session' = $otherSid }
     Check '其它会话读不到本场观察' ($r.Status -eq 404)
 
-    $r = Invoke-Api 'PATCH' "$gwBase/v1/watch-sessions/$sid/environment" @{ display_mode = 'shared' }
+    $r = Invoke-Api 'PATCH' "$gwBase/v1/watch-sessions/$sid/environment" @{ display_mode = 'shared' } $hdr
     $r = Invoke-Api 'GET' "$gwBase/v1/watch-sessions/$sid/observations" $null $hdr
     Check '共享显示下观察被拒' ($r.Status -eq 403 -and $r.Json.code -eq 'unauthorized_scope')
     $r = Invoke-Api 'POST' "$gwBase/v1/watch-sessions/$sid/observations" @{ content = '共享屏输入' } $hdr
     Check '共享显示下不能提交观察' ($r.Status -eq 403)
-    $r = Invoke-Api 'PATCH' "$gwBase/v1/watch-sessions/$sid/environment" @{ display_mode = 'personal' }
+    $r = Invoke-Api 'PATCH' "$gwBase/v1/watch-sessions/$sid/environment" @{ display_mode = 'personal' } $hdr
     Check '切回个人显示' ($r.Status -eq 200)
 
     $tooLong = 'x' * 501
     $r = Invoke-Api 'POST' "$gwBase/v1/watch-sessions/$sid/observations" @{ content = $tooLong } $hdr
     Check '超长观察被拒' ($r.Status -eq 400 -and $r.Json.code -eq 'content_invalid')
 
-    $r = Invoke-Api 'POST' "$gwBase/v1/watch-sessions/$sid/end" $null
+    $r = Invoke-Api 'POST' "$gwBase/v1/watch-sessions/$sid/end" $null $hdr
     $r = Invoke-Api 'POST' "$gwBase/v1/watch-sessions/$sid/observations" @{ content = '结束后输入' } $hdr
     Check '结束后不能再提交观察' ($r.Status -eq 409 -and $r.Json.code -eq 'session_ended')
 

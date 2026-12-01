@@ -297,13 +297,13 @@ try {
 
     # rs10：共享显示下拒绝私人许可
     if (Want 'rs10') {
-        $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$($s.SessionID)/environment" @{ display_mode = 'shared' }
+        $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$($s.SessionID)/environment" @{ display_mode = 'shared' } $s.Headers
         Check 'rs10' '切到共享显示' ($r.Status -eq 200 -and $r.Json.display_mode -eq 'shared')
         $r = Invoke-Api 'GET' '/v1/consents' $null $hdr
         Check 'rs10' '共享显示下读取许可被拒' ($r.Status -eq 403 -and $r.Json.code -eq 'unauthorized_scope') ("status=" + $r.Status)
         $r = Invoke-Api 'GET' '/v1/relationship-state' $null $hdr
         Check 'rs10' '共享显示下读取状态被拒' ($r.Status -eq 403) ("status=" + $r.Status)
-        [void](Invoke-Api 'PATCH' "/v1/watch-sessions/$($s.SessionID)/environment" @{ display_mode = 'personal' })
+        [void](Invoke-Api 'PATCH' "/v1/watch-sessions/$($s.SessionID)/environment" @{ display_mode = 'personal' } $s.Headers)
     }
 
     # rs9：界面文案不含状态名与等级词（源码级快照断言）

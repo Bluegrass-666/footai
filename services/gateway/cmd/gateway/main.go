@@ -194,7 +194,10 @@ func handleCreateSession(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 
 func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
+		id, ok := sessionBound(w, r)
+		if !ok {
+			return
+		}
 		sess, err := st.EndSession(r.Context(), id)
 		if err != nil {
 			if writeSessionError(w, r, err) {
@@ -228,7 +231,11 @@ func writeSessionError(w http.ResponseWriter, r *http.Request, err error) bool {
 // handleSetPaused 暂停或恢复本场。重复调用幂等，不产生副作用。
 func handleSetPaused(st *store.Store, paused bool, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sess, err := st.SetPaused(r.Context(), r.PathValue("id"), paused)
+		id, ok := sessionBound(w, r)
+		if !ok {
+			return
+		}
+		sess, err := st.SetPaused(r.Context(), id, paused)
 		if err != nil {
 			switch {
 			case errors.Is(err, store.ErrSessionDeleted):
@@ -259,6 +266,9 @@ type environmentRequest struct {
 // 设备环境是会话属性，不改变身份，也不因此获得任何私人资料。
 func handleUpdateEnvironment(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := sessionBound(w, r); !ok {
+			return
+		}
 		var req environmentRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
@@ -327,6 +337,9 @@ func validSpoilerMode(m string) bool {
 // 语义（45 号 §8.1）：成功时新版本立即生效；失败时不改动其它设置，并说明能否重试。
 func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := sessionBound(w, r); !ok {
+			return
+		}
 		var req controlsRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
@@ -378,7 +391,11 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 
 func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sess, err := st.GetSession(r.Context(), r.PathValue("id"))
+		id, ok := sessionBound(w, r)
+		if !ok {
+			return
+		}
+		sess, err := st.GetSession(r.Context(), id)
 		if err != nil {
 			if writeSessionError(w, r, err) {
 				return

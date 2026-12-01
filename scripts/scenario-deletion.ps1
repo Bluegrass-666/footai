@@ -157,7 +157,7 @@ try {
     Check '注销后 /me 不可用' ($r.Status -eq 403 -and $r.Json.code -eq 'identity_required')
 
     # 会话仍可作为访客继续
-    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null
+    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null $hdr
     Check '原会话仍可读取（访客）' ($r.Status -eq 200 -and $r.Json.state -eq 'active')
 
     # 尝试计数随会话删除级联清理（W2-A / 0026）

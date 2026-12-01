@@ -59,6 +59,7 @@ func (c *Client) GetSession(ctx context.Context, sessionID string) (*Session, er
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	req.Header.Set("X-Watch-Session", sessionID)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)

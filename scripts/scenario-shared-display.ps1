@@ -117,10 +117,10 @@ try {
     $r = Invoke-Api 'POST' '/v1/shared-records' @{ match_id = 'demo-001'; summary = $recordText } ($hdr + @{ 'Idempotency-Key' = 'sd-r1' })
     Check '准备共同记录' ($r.Status -eq 201)
 
-    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'shared' }
+    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'shared' } $hdr
     Check '切到共享显示' ($r.Status -eq 200 -and $r.Json.display_mode -eq 'shared')
 
-    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null
+    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null $hdr
     Check '共享下会话仍可读' ($r.Status -eq 200)
     Check '共享投影不含 last_seen_at' ($r.Raw -notmatch 'last_seen_at')
     Check '共享投影不含 subject_kind' ($r.Raw -notmatch 'subject_kind')
@@ -145,15 +145,15 @@ try {
     $r = Invoke-Api 'GET' '/v1/shared-records' $null $hdr
     Check '共享下共同记录被拒' ($r.Status -eq 403)
 
-    $sessionRaw = (Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null).Raw
+    $sessionRaw = (Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null $hdr).Raw
     Check '共享响应不含私人文本或显示名' (
         ($sessionRaw -notmatch '共享测试') -and
         ($sessionRaw -notmatch '大屏不应出现')
     )
 
-    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'personal' }
+    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'personal' } $hdr
     Check '切回个人显示' ($r.Status -eq 200)
-    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null
+    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null $hdr
     Check '个人显示恢复完整字段' (($r.Raw -match 'last_seen_at') -and ($r.Raw -match 'subject_kind'))
     $r = Invoke-Api 'GET' '/v1/preferences' $null $hdr
     Check '个人显示可读偏好' ($r.Status -eq 200 -and @($r.Json.preferences).Count -eq 1)

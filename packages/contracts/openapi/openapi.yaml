@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.20.0
+  version: 2.0.0
   description: |
+    契约版本 2.0.0（W2-B/C，破坏性）：会话控制与整场删除必须携带
+    `X-Watch-Session`，且与路径或请求体一致；缺失 400，不一致 404。
+    1.20.0 的尝试限制语义不变。
+
     契约版本 1.20.0（W2-A 增量，向后兼容）：身份确认与恢复增加失败尝试限制——
     挑战 5 次失败即作废，会话 15 分钟冷却；新增 `429 too_many_attempts` 与
     `Retry-After`。1.19.0 的实时票据语义不变。
@@ -234,6 +238,7 @@ paths:
         不含 subject_kind、last_seen_at、开始/结束时间或任何主体信息。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
       responses:
         "200":
           description: 会话
@@ -241,6 +246,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "410":
@@ -253,6 +260,7 @@ paths:
       description: 结束后或到期后拒绝；text_only 设为 false 返回 capability_unavailable。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
       requestBody:
         required: true
         content:
@@ -282,6 +290,7 @@ paths:
       description: 幂等；重复调用返回同一 ended 结果，不产生第二次副作用。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
       responses:
         "200":
           description: 已结束
@@ -289,6 +298,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "410":
@@ -301,6 +312,7 @@ paths:
       description: 幂等；暂停不延长保留期限，也不累积回合。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
       responses:
         "200":
           description: 已暂停
@@ -308,6 +320,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -322,6 +336,7 @@ paths:
       description: 幂等；返回同一份最新控制。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
       responses:
         "200":
           description: 已恢复
@@ -329,6 +344,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -343,6 +360,7 @@ paths:
       description: 共享可见只在共享显示下成立；切回个人显示会同步收缩可见性。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
       requestBody:
         required: true
         content:
@@ -1040,6 +1058,8 @@ paths:
       operationId: requestDeletion
       summary: 删除整场数据
       description: 先立撤回屏障，再清理；重复删除返回同一请求。
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
       requestBody:
         required: true
         content:

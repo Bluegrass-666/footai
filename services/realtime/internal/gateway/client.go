@@ -39,6 +39,7 @@ func (c *Client) Session(ctx context.Context, sessionID string) (*Session, error
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("X-Watch-Session", sessionID)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, err

@@ -958,7 +958,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       final response = await http
           .post(
             Uri.parse('$kPrivacyBase/v1/privacy/deletions'),
-            headers: const {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Watch-Session': _session.id,
+            },
             body: jsonEncode({'session_id': _session.id}),
           )
           .timeout(const Duration(seconds: 5));
@@ -1040,7 +1043,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   Future<void> _reloadSession() async {
     try {
       final response = await http
-          .get(Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}'))
+          .get(
+            Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}'),
+            headers: {'X-Watch-Session': _session.id},
+          )
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         final updated = SessionInfo.fromJson(
@@ -1068,7 +1074,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
             Uri.parse(
               '$kGatewayBase/v1/watch-sessions/${_session.id}/controls',
             ),
-            headers: const {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Watch-Session': _session.id,
+            },
             body: jsonEncode({
               ...changes,
               'expected_version': _session.controlVersion,
@@ -1193,7 +1202,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
             Uri.parse(
               '$kGatewayBase/v1/watch-sessions/${_session.id}/environment',
             ),
-            headers: const {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Watch-Session': _session.id,
+            },
             body: jsonEncode({'display_mode': shared ? 'shared' : 'personal'}),
           )
           .timeout(const Duration(seconds: 5));
@@ -1228,6 +1240,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       final response = await http
           .post(
             Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/$action'),
+            headers: {'X-Watch-Session': _session.id},
           )
           .timeout(const Duration(seconds: 5));
 
@@ -1269,7 +1282,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     });
     try {
       final response = await http
-          .post(Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/end'))
+          .post(
+            Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/end'),
+            headers: {'X-Watch-Session': _session.id},
+          )
           .timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         final updated = SessionInfo.fromJson(
