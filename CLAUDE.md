@@ -41,7 +41,7 @@
 
 改动任何模块前，先确认存在任务契约。缺失则先补齐，**不要猜测接口或跨边界改代码**。
 
-任务契约必填项（`docs/5.AI Coding工程实践/00-总体开发方案.md` §4.3）：
+任务契约必填项（`product/docs/5.AI Coding工程实践/00-总体开发方案.md` §4.3）：
 
 ```
 任务名称 / 用户结果 / 为什么现在做 / 允许改动的模块 /
@@ -75,7 +75,7 @@
 
 | 层次 | 选型 | 版本基线 | 备注 |
 |---|---|---|---|
-| 实时服务 | Go | 1.27.x | 六服务 + `packages/gokit` 共享模块 |
+| 实时服务 | Go | 1.27.x | 八个服务（gateway / facts / companion / realtime / privacy / director / voice / tts）+ `packages/gokit` |
 | 关系型资料 | PostgreSQL | 16（容器） | 结构化事实、许可、状态版本、删除与审计 |
 | 短时状态 | Redis | 7.4（容器） | 仅短生命周期会话 / 限流 / 广播，**不是事实来源** |
 | 本地编排 | Docker Compose | v2 | 只监听 `127.0.0.1` |
@@ -84,7 +84,7 @@
 | 可观测 | `slog` JSON + request id | — | OTel 只预留接口 |
 | 脚本 | PowerShell 7 | 7.7.x | 不用 make |
 
-版本一经 `environment-baseline.txt` 冻结，S0–S2 期间不漂移；升级走新的决策记录。
+版本一经 `environment-baseline.txt` 冻结即不漂移；升级走新的决策记录。
 
 ## 6. 模块边界
 
@@ -97,6 +97,8 @@
 | `services/realtime` | 实时连接、打断、转发 | 业务判定、持久化事实 |
 | `services/privacy` | 删除、撤回屏障、数据生命周期 | 角色表达、主动召回规则 |
 | `services/director` | 舞台与呈现状态 | 业务规则、事实写入 |
+| `services/voice` | 语音回合、分段接收、桩转写、取消清理 | 原始音频落盘、长期转写、角色表达 |
+| `services/tts` | 定稿文字的语音合成、内存音频、单路租约 | 对话编排与门禁、播放状态、音频落盘 |
 | `packages/contracts` | 状态、事件、接口合同（版本化） | 实现代码 |
 | `packages/prompts` | 可审议提示词、规则卡、版本说明 | 真实用户内容 |
 | `packages/evaluation` | 用例、判定器、基线、报告 | 可识别研究材料、真实语料 |
@@ -109,7 +111,7 @@
 
 ## 7. 服务实现规范
 
-- **端口固定**：gateway 8080、facts 8081、companion 8082、realtime 8083、privacy 8084、director 8085；绑定非回环地址必须显式配置并告警。
+- **端口固定**：gateway 8080、facts 8081、companion 8082、realtime 8083、privacy 8084、director 8085、voice 8086、tts 8087；绑定非回环地址必须显式配置并告警。
 - **健康契约**（三个端点语义不可混用）：
   - `GET /healthz` → 进程活着，200，**不查依赖**
   - `GET /readyz` → 依赖就绪，200 / 503 并列出失败项，**不输出 DSN 或口令**
@@ -140,7 +142,7 @@
 
 以下命令已可用；任一门禁失败时停在该阶段，不要绕过或放宽检查。
 
-注意：`check-services.ps1` 目前只覆盖六个服务，voice（8086）与 tts（8087）未纳入其健康检查；服务数量与模块边界见问题卡 `docs/handover/CLAUDE-阶段描述-问题卡.md`。
+注意：`check-services.ps1` 目前只覆盖六个服务；voice（8086）与 tts（8087）需单独构建并手工验证健康端点。`acceptance.ps1` 不带 `-ProductDocsRoot`（或环境变量 `FOOTBALL_PRODUCT_DOCS`）时，词汇一致性检查判为"未配置"，阶段不放行。
 
 ```powershell
 # S0 环境验收
@@ -153,8 +155,8 @@ docker compose -f infrastructure/compose/compose.yaml exec postgres pg_isready -
 
 # S2 服务与契约
 # 注意：工作区根不是 Go 模块，`go build ./...` 在根目录会失败，按模块逐个构建
-go build ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/...
-go vet ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/...
+go build ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/... ./services/voice/... ./services/tts/...
+go vet ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/... ./services/voice/... ./services/tts/...
 pwsh scripts/check-services.ps1
 pwsh scripts/check-contracts.ps1
 
@@ -162,8 +164,8 @@ pwsh scripts/check-contracts.ps1
 cd apps/companion_client; flutter analyze
 cd apps/companion_client; flutter build web
 
-# 汇总门禁
-pwsh scripts/acceptance.ps1 -Stage S0|S1|S2
+# 汇总门禁：每个阶段一条，阶段代号见脚本 ValidateSet（如 D1–D7、OC1–OC5、RT1–RT4、DB1–DB4）
+pwsh scripts/acceptance.ps1 -Stage DB1 -ProductDocsRoot product/docs
 ```
 
 ## 11. 提交与审阅
@@ -178,11 +180,11 @@ pwsh scripts/acceptance.ps1 -Stage S0|S1|S2
 
 | 需要了解 | 去哪里 |
 |---|---|
-| 产品全貌与边界 | `../docs/0.卷首/00-产品全貌.md` |
-| 工程执行总纲 | `../docs/5.AI Coding工程实践/00-总体开发方案.md` |
-| 环境与骨架 | `../docs/5.AI Coding工程实践/44-环境搭建与项目骨架.md`（含 `-施工设计` 落地版） |
-| 持久化与生命周期 | `../docs/5.AI Coding工程实践/56-PostgreSQL持久化、迁移与数据生命周期.md` |
-| 评测与回归 | `../docs/5.AI Coding工程实践/57-Evals评测、黄金集与自动回归.md` |
-| 术语统一语言 | `CONTEXT.md` 与 `../docs/8.附录/附录A-领域术语与统一语言.md` |
-| 领域数据模型 | `../docs/4.产品设计/41-领域数据模型设计.md` |
-| API 与实时协议 | `../docs/4.产品设计/42-API与实时协议设计.md` |
+| 产品全貌与边界 | `product/docs/0.卷首/00-产品全貌.md` |
+| 工程执行总纲 | `product/docs/5.AI Coding工程实践/00-总体开发方案.md` |
+| 环境与骨架 | `product/docs/5.AI Coding工程实践/44-环境搭建与项目骨架.md`（含 `-施工设计` 落地版） |
+| 持久化与生命周期 | `product/docs/5.AI Coding工程实践/56-PostgreSQL持久化、迁移与数据生命周期.md` |
+| 评测与回归 | `product/docs/5.AI Coding工程实践/57-Evals评测、黄金集与自动回归.md` |
+| 术语统一语言 | `CONTEXT.md` 与 `product/docs/8.附录/附录A-领域术语与统一语言.md` |
+| 领域数据模型 | `product/docs/4.产品设计/41-领域数据模型设计.md` |
+| API 与实时协议 | `product/docs/4.产品设计/42-API与实时协议设计.md` |
