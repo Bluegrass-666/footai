@@ -29,9 +29,9 @@ echoCancellation: true, noiseSuppression: true, autoGainControl: true
 
 VAD 的门限是"高于本底 8 dB，连续 3 帧"（`VAD.startDbOverFloor=8`、`startFrames=3`），本底取最近 500 ms 的**最小值**。自动增益会把安静房间的底噪抬上来，而"高于最小值 8 dB"在低电平下非常容易被风扇、键盘、呼吸触发；一旦进入 `capturing`，`classify()` 在静音 1200 ms 之前一律返回 `speech_active`，于是持续上送。
 
-**已验证（同日 A/B 对照，见 `docs/acceptance/SC10-real-noise-20261201.md` 结果 D）**：用测试注入关闭 AGC/NS/EC 后，同一浏览器、同一房间、同一支麦克风的判定从 `speech_active`（181 帧上送、回合 `review`）变成 **`silence`（0 帧、回合 `uncertain`）**。自动增益是触发条件。
+**A 项已完成，但结论随后被重复实验修正**：关掉 AGC（或连同 NS/EC 一起关）只能把误触发降低约 60–80%，**不能消除**——重复测试中"三个全关"仍有 136/325 帧，且任何上送都会产出可编辑文字。单次"0 帧"不可复现。详见 `docs/acceptance/SC10-real-noise-20261201.md` 结果 E。
 
-副作用未知：关掉 AGC 后"小声说话"是否仍能收到，需要人在现场说话验证，尚未测。
+因此 B 不能只写"关 AGC"，至少要叠加**绝对振幅门限**与**最短语音时长**；C 则从架构上不依赖 VAD 是否准确。副作用仍未测：小声说话的可达性。
 
 ## 4. 涉及哪些用户对象
 
