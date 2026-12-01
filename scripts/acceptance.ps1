@@ -754,8 +754,10 @@ if ($Stage -eq 'CP6c') {
 }
 
 if ($Stage -eq 'CP6d') {
-    # CP6d：语义、焦点、字号与四格矩阵（w16–w20）。
-    # 连 w1–w15 一起跑：本轮动的是页面结构，前三轮必须是回归。
+    # CP6d：语义、焦点、字号与四格矩阵。
+    # 注意两套编号：CP6d 证据 w16–w20 指 dart 测试与矩阵（w16 accessibility / w17 keyboard 焦点 /
+    # w18 keyboard 字号 / w19 announcement / w20 四格），不是 web-scenario.ps1 的用例；
+    # web-scenario.ps1 实际只有 w1–w15，本阶段连它们一起跑，因为本轮动的是页面结构，前三轮必须是回归。
     [void]$checks.Add([pscustomobject]@{
             Kind = 'script'; Name = '场景：web-scenario.ps1 -Case all（w1–w15）'
             Path = 'scripts/web-scenario.ps1'; Args = @('-Case', 'all')
