@@ -112,6 +112,9 @@ func handleIdentityRequest(st *store.Store, logger *slog.Logger) http.HandlerFun
 		if !ok {
 			return
 		}
+		if !allowAction(w, r, "identity.request", v.SessionID, identityIssuanceLimit, identityIssuanceWindow) {
+			return
+		}
 		if v.SubjectKind == "verified" {
 			httpx.WriteError(w, r, http.StatusConflict, "identity_exists",
 				"本设备已建立可管理身份，不需要再次确认")

@@ -50,6 +50,9 @@ func handleStartRecovery(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 			httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
 			return
 		}
+		if !allowAction(w, r, "recovery.start", v.SessionID, recoveryIssuanceLimit, recoveryIssuanceWindow) {
+			return
+		}
 		var req struct {
 			SubjectID string `json:"subject_id"`
 			Code      string `json:"code"`

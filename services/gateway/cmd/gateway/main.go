@@ -159,6 +159,9 @@ type createSessionRequest struct {
 
 func handleCreateSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !allowAction(w, r, "session.create", "process", sessionCreateLimit, sessionCreateWindow) {
+			return
+		}
 		var req createSessionRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")

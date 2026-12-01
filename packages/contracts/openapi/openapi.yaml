@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.0.0
+  version: 2.1.0
   description: |
+    契约版本 2.1.0（W3 增量，向后兼容）：建会话、身份发起、恢复发起、观察与
+    语音回合创建按动作类别限流，超限返回 `429 too_many_requests` 与
+    `Retry-After`；控制、结束与删除不受配额限制。2.0.0 的凭据绑定语义不变。
+
     契约版本 2.0.0（W2-B/C，破坏性）：会话控制与整场删除必须携带
     `X-Watch-Session`，且与路径或请求体一致；缺失 400，不一致 404。
     1.20.0 的尝试限制语义不变。
@@ -227,6 +231,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /v1/watch-sessions/{id}:
     get:
       tags: [sessions]
@@ -555,6 +561,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
     get:
       tags: [observations]
       operationId: listObservations
@@ -1622,6 +1630,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 
   /v1/voice-turns/{id}/start:
     post:
@@ -2561,7 +2571,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     TooManyRequests:
-      description: 尝试次数过多，已进入冷却（too_many_attempts）；响应带 Retry-After，本场仍可继续
+      description: 请求过于频繁或尝试次数过多（too_many_requests / too_many_attempts）；响应带 Retry-After，本场仍可继续
       headers:
         Retry-After:
           schema: { type: integer, minimum: 1 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"example.com/football-companion/packages/gokit/httpx"
+	"example.com/football-companion/packages/gokit/ratelimit"
 	"example.com/football-companion/services/voice/internal/asr"
 	"example.com/football-companion/services/voice/internal/segment"
 	"example.com/football-companion/services/voice/internal/store"
@@ -64,6 +65,7 @@ type API struct {
 	engine   *asr.Engine
 	hotwords []string
 	ttl      time.Duration
+	limiter  *ratelimit.Limiter
 
 	mu        sync.Mutex
 	engineIDs map[string]string        // turnID -> 引擎会话
@@ -89,6 +91,7 @@ func New(svc Service, cfg Config) *API {
 		engine:    cfg.Engine,
 		hotwords:  cfg.Hotwords,
 		ttl:       cfg.TurnTTL,
+		limiter:   ratelimit.New(),
 		engineIDs: map[string]string{},
 		partials:  map[string]string{},
 		versions:  map[string]int{},
@@ -271,6 +274,9 @@ func (a *API) handleCreate(w http.ResponseWriter, r *http.Request) {
 		// 本阶段不保存转写，明确拒绝而不是静默忽略。
 		httpx.WriteError(w, r, http.StatusBadRequest, "retention_not_supported",
 			"本轮不保存转写文本，文字仅用于当前回合")
+		return
+	}
+	if !a.allowTurnCreate(w, r, in.SessionID) {
 		return
 	}
 
