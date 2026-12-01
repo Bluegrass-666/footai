@@ -22,6 +22,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib-schedule-scenario.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envFile = Join-Path $repoRoot '.env.local'
 $composeFile = Join-Path $repoRoot 'infrastructure/compose/compose.yaml'
@@ -104,6 +105,8 @@ $oldFacts = $env:FACTS_ADDR
 $gw = $null; $facts = $null
 $created = New-Object System.Collections.ArrayList
 try {
+    # 夹具自重置：demo-001 可能被上一次运行推到 confirmed，先恢复到等待态。
+    Reset-DemoMatchToWaiting
     $env:FACTS_ADDR = "127.0.0.1:$factsPort"
     $facts = Start-Process -FilePath (Join-Path $binRoot 'facts.exe') -PassThru -WindowStyle Hidden
     $env:GATEWAY_ADDR = "127.0.0.1:$gwPort"
