@@ -145,9 +145,9 @@ try {
     $tombR = Invoke-Sql ("select count(*) from app.privacy_tombstones where object_type = 'shared_record' and object_id = '$recID'")
     Check '共同记录墓碑恰好一条' ($tombR -eq '1')
 
-    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sidA" $null $hdrA
+    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sidA" $null
     Check 'A 会话仍可用' ($r.Status -eq 200 -and $r.Json.state -eq 'active')
-    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sidB" $null $hdrB
+    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sidB" $null
     Check 'B 会话仍可用' ($r.Status -eq 200 -and $r.Json.state -eq 'active')
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $proc.WaitForExit(3000) | Out-Null }

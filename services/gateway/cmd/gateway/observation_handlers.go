@@ -21,9 +21,6 @@ func handleCreateObservation(st *store.Store, logger *slog.Logger) http.HandlerF
 			httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
 			return
 		}
-		if !allowAction(w, r, "observation.create", v.SessionID, observationLimit, observationWindow) {
-			return
-		}
 		var req struct {
 			Content string `json:"content"`
 		}

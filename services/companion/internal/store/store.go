@@ -81,8 +81,6 @@ type CreateInput struct {
 	ControlVersion      int
 	SourceVoiceTurnID   string
 	FactSnapshotVersion string
-	// PresentationPolicy 是本回合的呈现策略；空值按 text_only 落库。
-	PresentationPolicy string
 }
 
 // Create 建立回合。已存在同一 (session_id, client_nonce) 时返回原回合，created=false。
@@ -90,10 +88,6 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Turn, bool, error)
 	id, err := newTurnID()
 	if err != nil {
 		return nil, false, err
-	}
-	policy := in.PresentationPolicy
-	if policy == "" {
-		policy = "text_only"
 	}
 	var src, snap *string
 	if in.SourceVoiceTurnID != "" {
@@ -108,10 +102,10 @@ func (s *Store) Create(ctx context.Context, in CreateInput) (*Turn, bool, error)
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO app.companion_turns
 			(turn_id, session_id, client_nonce, origin, state, control_version,
-			 source_voice_turn_id, fact_snapshot_version, presentation_policy)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			 source_voice_turn_id, fact_snapshot_version)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (session_id, client_nonce) DO NOTHING`,
-		id, in.SessionID, in.ClientNonce, in.Origin, string(turn.StateReceived), in.ControlVersion, src, snap, policy)
+		id, in.SessionID, in.ClientNonce, in.Origin, string(turn.StateReceived), in.ControlVersion, src, snap)
 	if err != nil {
 		// 外键失败说明会话不存在；交给上层映射成 404。
 		if isForeignKeyViolation(err) {

@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"example.com/football-companion/packages/gokit/buildinfo"
@@ -78,14 +77,6 @@ type deletionInput struct {
 
 func handleRequestDeletion(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// 归属证明：请求头必须存在，且与请求体指向同一会话。
-		// 缺失时不读请求体；不一致时在任何事务之前返回，不建立墓碑。
-		sessionHeader := strings.TrimSpace(r.Header.Get("X-Watch-Session"))
-		if sessionHeader == "" {
-			httpx.WriteError(w, r, http.StatusBadRequest, "session_required",
-				"需要本场会话标识才能删除")
-			return
-		}
 		var in deletionInput
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
@@ -93,11 +84,6 @@ func handleRequestDeletion(st *store.Store, logger *slog.Logger) http.HandlerFun
 		}
 		if in.SessionID == "" {
 			httpx.WriteError(w, r, http.StatusBadRequest, "session_required", "需要指定要删除的本场")
-			return
-		}
-		if sessionHeader != in.SessionID {
-			httpx.WriteError(w, r, http.StatusNotFound, "session_not_found",
-				"没有找到这个本场会话")
 			return
 		}
 		// 首轮只支持整场删除

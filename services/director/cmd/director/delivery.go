@@ -71,11 +71,6 @@ func handleEnqueue(st *delivery.Store, src *source.Client, cfg eligibility.Confi
 			httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
 			return
 		}
-		// 三项开关独立：只有动作暂停拦舞台动作，声音暂停不连带。
-		if safety, err := src.Safety(r.Context(), sess.MatchID); err == nil && safety.Action {
-			httpx.WriteError(w, r, http.StatusConflict, "safety_paused", "舞台动作已暂停，不再入队")
-			return
-		}
 		frontierAt, hasFrontier, err := src.LatestObservationAt(r.Context(), req.SessionID, watch)
 		if err != nil {
 			logger.Warn("读取观察失败，按前沿未知处理", "err", err.Error())
@@ -157,14 +152,9 @@ func handleEnqueue(st *delivery.Store, src *source.Client, cfg eligibility.Confi
 }
 
 // handleList 返回本会话的动作。列表字段由 Action 结构固定，不含候选与来源。
-//
-// 没有推送通道，director 不会在暂停那一刻收到通知。读取列表前先按当前
-// 安全状态收敛一次：已排队未送达的动作标记为 cancelled，解除后也不复活。
-// 读不到会话或安全状态时照常返回，不因来源不可用而误取消。
-func handleList(st *delivery.Store, src *source.Client, logger *slog.Logger) http.HandlerFunc {
+func handleList(st *delivery.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := r.PathValue("id")
-		cancelQueuedIfActionPaused(r, st, src, sessionID, logger)
 		actions, err := st.List(r.Context(), sessionID, 50)
 		if err != nil {
 			logger.Error("读取投递动作失败", "err", err.Error())
@@ -174,31 +164,6 @@ func handleList(st *delivery.Store, src *source.Client, logger *slog.Logger) htt
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"session_id": sessionID, "actions": actions, "count": len(actions),
 		})
-	}
-}
-
-// cancelQueuedIfActionPaused 在读取列表前把排队动作收敛为已取消。
-// 只按动作开关；来源不可达时保持原样，让列表仍可用。
-func cancelQueuedIfActionPaused(r *http.Request, st *delivery.Store,
-	src *source.Client, sessionID string, logger *slog.Logger) {
-	if src == nil {
-		return
-	}
-	sess, err := src.Session(r.Context(), sessionID, r.Header.Get("X-Watch-Session"))
-	if err != nil {
-		logger.Warn("读取会话失败，动作列表照常返回", "err", err.Error())
-		return
-	}
-	safety, err := src.Safety(r.Context(), sess.MatchID)
-	if err != nil {
-		logger.Warn("读取安全状态失败，动作列表照常返回", "err", err.Error())
-		return
-	}
-	if !safety.Action {
-		return
-	}
-	if _, err := st.CancelSession(r.Context(), sessionID, "safety_paused"); err != nil {
-		logger.Warn("暂停时取消排队动作失败", "err", err.Error())
 	}
 }
 
@@ -255,14 +220,6 @@ func handleDeliver(st *delivery.Store, src *source.Client, logger *slog.Logger) 
 		if err != nil {
 			logger.Error("读取快照失败", "err", err.Error())
 			httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "比赛状态暂时不可用")
-			return
-		}
-		// 安全暂停优先：已排队动作取消，不补发。只按动作开关判定。
-		if safety, err := src.Safety(r.Context(), sess.MatchID); err == nil && safety.Action {
-			if _, cerr := st.Cancel(r.Context(), sessionID, actionID, "safety_paused"); cerr != nil {
-				logger.Warn("暂停时取消动作失败", "err", cerr.Error())
-			}
-			httpx.WriteError(w, r, http.StatusConflict, "safety_paused", "舞台动作已暂停")
 			return
 		}
 

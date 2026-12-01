@@ -23,12 +23,4 @@
 
 ## 运行入口
 
-| 文件 | 内容 | 状态 |
-|---|---|---|
-| `operator-console.md` | 运营名册、令牌、暂停与恢复 | 已有 |
-| `realtime.md` | 实时通道启停、票据与排障 | 已有 |
-| `voice-demo.md` | 语音演示授权与回退 | 已有 |
-| `incident-response.md` | 事件分级、七类处置与恢复纪律 | 新增（58 号 W8） |
-| `postmortem-template.md` | 复盘问题与禁止项 | 新增（58 号 W8） |
-| `local-dev.md` | 启停与清理演练 | **未实现**：负责人角色为环境负责人；下一步随本地编排稳定后补 |
-| `degrade-checklist.md` | 降级与收缩顺序 | **未实现**：负责人角色为值守工程；下一步在接入告警路由后补 |
+S0–S2 阶段先落两份：`local-dev.md`（启停与清理演练）、`degrade-checklist.md`（降级与收缩顺序）。

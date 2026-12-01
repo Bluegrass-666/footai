@@ -47,7 +47,6 @@ type CompanionSnapshot struct {
 	Corrections     []CompanionCorrection `json:"corrections"`
 	SlotCoverage    string                `json:"slot_coverage"`
 	RenderingRule   string                `json:"rendering_rule"`
-	Safety          *SafetyState          `json:"safety,omitempty"`
 }
 
 // CompanionScore 是公开比分。
@@ -181,7 +180,6 @@ func BuildCompanionSnapshot(sn Snapshot, eligible bool, confirmed []CompanionSlo
 		Corrections:     corrections,
 		SlotCoverage:    SlotCoverage,
 		RenderingRule:   RenderingRule,
-		Safety:          sn.Safety,
 	}
 }
 

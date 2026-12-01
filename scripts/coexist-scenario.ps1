@@ -118,7 +118,7 @@ try {
     # 2) 再入队一条投递动作
     $body = @{ session_id = $sessionId; occurred_at = (Get-Date).ToUniversalTime().ToString('o')
         class = 'key_fact'; intent = 'key_fact'; level = 'F1'; expires_in_seconds = 60 }
-    $enq = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = $sessionId }
+    $enq = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken }
     Check -Name 'X2 投递动作已入队' -Ok ($enq.Status -eq 201 -and $enq.Json.state -eq 'queued') -Detail ('状态 {0}' -f $enq.Status)
 
     # 3) 把动作人为老化，等清扫周期（30 秒）跑一轮

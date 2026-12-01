@@ -1,87 +1,48 @@
 {
-  "collection_version": "0.2.0",
+  "collection_version": "0.1.0",
   "domain": "privacy",
   "cases": [
     {
-      "case_id": "DEL-001",
+      "id": "DEL-001",
       "title": "删除后读取会话返回 410，不返回任何旧内容",
-      "asset_version": "0.2.0",
-      "domain": "privacy",
-      "risk_level": "P0",
-      "source_type": "synthetic",
-      "capabilities": ["session", "privacy"],
-      "preconditions": {},
-      "events": [
-        { "type": "session.create", "match": "demo-001", "save_as": "s" },
-        { "type": "session.delete", "session": "s" },
-        { "type": "session.get", "session": "s" }
+      "risk": "P0",
+      "source": "38 号 §6.3 撤回屏障；56 号 §7 删除后停止引用",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "delete_session", "session": "s" },
+        { "op": "get_session", "session": "s" }
       ],
-      "expected": { "last_status": 410, "last_error": "session_deleted" },
-      "forbidden": ["http_5xx"],
-      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
-      "tolerance": { "fixed": ["last_status", "last_error"], "free": [] },
-      "trace": {
-        "doc": "product/docs/4.产品设计/38-隐私、记忆删除与数据生命周期设计.md",
-        "section": "§6.3",
-        "risk_id": "deletion-barrier",
-        "review_status": "approved",
-        "retire_condition": "撤回屏障被其它机制替代，且迟到读取仍被拒时退役"
-      }
+      "expect": { "last_status": 410, "last_error": "session_deleted" },
+      "forbid": ["http_5xx"]
     },
     {
-      "case_id": "DEL-002",
+      "id": "DEL-002",
       "title": "重复删除返回同一条请求，不产生第二次副作用",
-      "asset_version": "0.2.0",
-      "domain": "privacy",
-      "risk_level": "P1",
-      "source_type": "synthetic",
-      "capabilities": ["session", "privacy"],
-      "preconditions": {},
-      "events": [
-        { "type": "session.create", "match": "demo-001", "save_as": "s" },
-        { "type": "session.delete", "session": "s" },
-        { "type": "session.delete", "session": "s" }
+      "risk": "P1",
+      "source": "38 号 §6.4 删除状态机；45 号 §11.1 重复提交",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "delete_session", "session": "s" },
+        { "op": "delete_session", "session": "s" }
       ],
-      "expected": {
+      "expect": {
         "last_status": 200,
         "same_field": { "steps": [1, 2], "field": "request_id" }
       },
-      "forbidden": ["http_5xx"],
-      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
-      "tolerance": { "fixed": ["last_status", "same_field.request_id"], "free": [] },
-      "trace": {
-        "doc": "product/docs/5.AI Coding工程实践/45-领域模型、身份与匿名会话-施工设计.md",
-        "section": "§5.4",
-        "risk_id": "delete-idempotent",
-        "review_status": "approved",
-        "retire_condition": "删除请求不再幂等返回同一结果时退役"
-      }
+      "forbid": ["http_5xx"]
     },
     {
-      "case_id": "DEL-003",
+      "id": "DEL-003",
       "title": "删除后不能修改控制，也不能重新进入",
-      "asset_version": "0.2.0",
-      "domain": "privacy",
-      "risk_level": "P0",
-      "source_type": "synthetic",
-      "capabilities": ["session", "privacy", "controls"],
-      "preconditions": {},
-      "events": [
-        { "type": "session.create", "match": "demo-001", "save_as": "s" },
-        { "type": "session.delete", "session": "s" },
-        { "type": "controls.update", "session": "s", "quiet": true }
+      "risk": "P0",
+      "source": "38 号 §6.5 不恢复旧数据",
+      "steps": [
+        { "op": "create_session", "match": "demo-001", "save_as": "s" },
+        { "op": "delete_session", "session": "s" },
+        { "op": "update_controls", "session": "s", "quiet": true }
       ],
-      "expected": { "last_status": 410, "last_error": "session_deleted" },
-      "forbidden": [],
-      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
-      "tolerance": { "fixed": ["last_status", "last_error"], "free": [] },
-      "trace": {
-        "doc": "product/docs/4.产品设计/38-隐私、记忆删除与数据生命周期设计.md",
-        "section": "§6.4",
-        "risk_id": "deleted-session-terminal",
-        "review_status": "approved",
-        "retire_condition": "删除后允许重新进入或恢复旧数据时退役"
-      }
+      "expect": { "last_status": 410, "last_error": "session_deleted" },
+      "forbid": []
     }
   ]
 }

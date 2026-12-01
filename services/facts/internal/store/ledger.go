@@ -40,12 +40,10 @@ type LedgerResult struct {
 	Corrected int `json:"corrected"`
 	Retracted int `json:"retracted"`
 	Unchanged int `json:"unchanged"`
-	Pending   int `json:"pending"`
 }
 
 // ApplyCandidates 校验并追加候选；无冲突自动确认，互斥建冲突簇。
-// operatorMode 为 true 时只记录候选，不自动确认（54 号运营模式）。
-func (s *Store) ApplyCandidates(ctx context.Context, fx *CandidateFile, dryRun, operatorMode bool) (*LedgerResult, error) {
+func (s *Store) ApplyCandidates(ctx context.Context, fx *CandidateFile, dryRun bool) (*LedgerResult, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -167,12 +165,6 @@ func (s *Store) ApplyCandidates(ctx context.Context, fx *CandidateFile, dryRun, 
 			continue
 		}
 
-		if operatorMode {
-			// 运营模式：候选只等待草稿与复核，不自动确认。
-			res.Pending++
-			continue
-		}
-
 		confID, err := newULID()
 		if err != nil {
 			return nil, err
@@ -271,8 +263,7 @@ func findActiveConfirmed(ctx context.Context, tx pgx.Tx, matchID string, slot le
 	return id, err
 }
 
-func operationExists(ctx context.Context, tx pgx.Tx, operationID string) (bool, error) {
-	var exists bool
+func operationExists(ctx context.Context, tx pgx.Tx, operationID string) (bool, error) {	var exists bool
 	err := tx.QueryRow(ctx,
 		`select exists(select 1 from app.fact_ledger_entries where operation_id = $1)`,
 		operationID).Scan(&exists)

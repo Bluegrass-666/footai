@@ -60,11 +60,8 @@ func (s *Store) CreatePreference(ctx context.Context, subjectID, kind string, va
 		return nil, err
 	}
 	row := tx.QueryRow(ctx, `
-		insert into app.preferences
-		    (preference_id, subject_id, kind, value, purpose, team_id, explains_terms)
-		values ($1, $2, $3, $4, $5,
-		        case when $3 = 'team_preference' then ($4::jsonb) ->> 'team_id' end,
-		        case when $3 = 'explains_terms' then ($4::jsonb)::boolean end)
+		insert into app.preferences (preference_id, subject_id, kind, value, purpose)
+		values ($1, $2, $3, $4, $5)
 		returning `+preferenceColumns, id, subjectID, kind, string(value), purpose)
 	pref, err := scanPreference(row)
 	if err != nil {

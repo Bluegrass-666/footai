@@ -71,7 +71,7 @@ try {
         $obs = Invoke-Sql ("select count(*) from app.user_observations where session_id='$sid'")
         Check '[演练1] 观察只落在观察表' ($obs -eq '1') ("rows=" + $obs)
 
-        $r = Invoke-Api $gwBase 'POST' "/v1/watch-sessions/$sid/end" $null -Headers $hdr
+        $r = Invoke-Api $gwBase 'POST' "/v1/watch-sessions/$sid/end" $null
         Check '结束本场会话' ($r.Status -eq 200) ("status=" + $r.Status)
         $r = Invoke-Api $gwBase 'POST' "/v1/watch-sessions/$sid/observations" @{ content = '结束后输入' } $hdr
         Check '[演练5] 结束后拒收会话输入' ($r.Status -eq 409) ("status=" + $r.Status + ' code=' + $r.Json.code)
@@ -79,7 +79,7 @@ try {
         # 迟到事实：会话结束后才到达的进球
         $code = Invoke-Candidate (Join-Path $script:RepoRoot 'infrastructure/fixtures/events/goal-home.json')
         Check '迟到事实写入成功' ($code -eq 0) ("exit=" + $code)
-        $r = Invoke-Api $gwBase 'GET' "/v1/watch-sessions/$sid" $null -Headers $hdr
+        $r = Invoke-Api $gwBase 'GET' "/v1/watch-sessions/$sid" $null
         Check '[演练5] 已结束会话不被迟到事实改写' ($r.Status -eq 200 -and $r.Json.state -eq 'ended' -and $r.Json.ended_at -ne $null) ("state=" + $r.Json.state)
         Check '[演练5] 会话响应不含比分字段' ($r.Raw -notmatch 'score_home' -and $r.Raw -notmatch 'score_away') '会话只承载本场控制与状态'
         $late = Invoke-Api $factsBase 'GET' "/v1/matches/$id/snapshot" $null

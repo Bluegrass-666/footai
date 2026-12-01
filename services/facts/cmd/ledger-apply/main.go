@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"example.com/football-companion/packages/gokit/config"
@@ -53,8 +52,7 @@ func main() {
 	}
 	defer st.Close()
 
-	operatorMode := strings.TrimSpace(os.Getenv("OPERATOR_ROSTER_FILE")) != ""
-	res, err := st.ApplyCandidates(ctx, &fx, *dryRun, operatorMode)
+	res, err := st.ApplyCandidates(ctx, &fx, *dryRun)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "应用候选失败: %v\n", err)
 		os.Exit(1)

@@ -56,9 +56,15 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-football_companion}
     volumes:
       - ../database/migrations:/migrations:ro
-      - ../database/run-migrations.sh:/run-migrations.sh:ro
-    # 版本门禁：读 app.schema_migrations，已应用跳过；校验和不符即拒绝。
-    command: ["sh", "/run-migrations.sh"]
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        for f in /migrations/*.sql; do
+          echo "-- applying $$f"
+          psql -h postgres -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 -f "$$f"
+        done
 
 volumes:
   pgdata:

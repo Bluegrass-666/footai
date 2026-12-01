@@ -14,7 +14,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -29,44 +28,20 @@ const (
 )
 
 var allowedPreferenceKinds = map[string]bool{
-	"info_density":       true,
-	"sound_mode":         true,
+	"info_density":      true,
+	"sound_mode":        true,
 	"low_motion_default": true,
-	"quiet_default":      true,
-	"team_preference":    true,
-	"explains_terms":     true,
+	"quiet_default":     true,
 }
 
-// preferenceValueValid 校验固定形状的偏好内容。
-//
-// 两类观赛偏好在库里分别落到 team_id / explains_terms 列，形状不对会让
-// 写入以数据库错误收场（用户看到 503）；这里提前拦成 4xx。
-func preferenceValueValid(kind string, raw json.RawMessage) bool {
-	switch kind {
-	case "explains_terms":
-		var v bool
-		return json.Unmarshal(raw, &v) == nil
-	case "team_preference":
-		var v struct {
-			TeamID string `json:"team_id"`
-		}
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return false
-		}
-		return strings.TrimSpace(v.TeamID) != ""
-	default:
-		return true
-	}
-}
-
-func registerProfileRoutes(mux *http.ServeMux, st *store.Store, logger *slog.Logger, relationshipEnabled bool) {
+func registerProfileRoutes(mux *http.ServeMux, st *store.Store, logger *slog.Logger) {
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/identity-requests", handleIdentityRequest(st, logger))
 	mux.HandleFunc("POST /v1/identity-confirmations/{id}", handleIdentityConfirm(st, logger))
 	mux.HandleFunc("GET /v1/subjects/me", handleGetMe(st, logger))
 	mux.HandleFunc("DELETE /v1/subjects/me", handleDeleteMe(st, logger))
 
 	mux.HandleFunc("GET /v1/preferences", handleListPreferences(st, logger))
-	mux.HandleFunc("POST /v1/preferences", handleCreatePreference(st, logger, relationshipEnabled))
+	mux.HandleFunc("POST /v1/preferences", handleCreatePreference(st, logger))
 	mux.HandleFunc("PATCH /v1/preferences/{id}", handleUpdatePreference(st, logger))
 	mux.HandleFunc("DELETE /v1/preferences/{id}", handleDeletePreference(st, logger))
 
@@ -110,9 +85,6 @@ func handleIdentityRequest(st *store.Store, logger *slog.Logger) http.HandlerFun
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, ok := personalContext(w, r, st, logger)
 		if !ok {
-			return
-		}
-		if !allowAction(w, r, "identity.request", v.SessionID, identityIssuanceLimit, identityIssuanceWindow) {
 			return
 		}
 		if v.SubjectKind == "verified" {
@@ -250,7 +222,7 @@ func handleListPreferences(st *store.Store, logger *slog.Logger) http.HandlerFun
 	}
 }
 
-func handleCreatePreference(st *store.Store, logger *slog.Logger, relationshipEnabled bool) http.HandlerFunc {
+func handleCreatePreference(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, ok := personalContext(w, r, st, logger)
 		if !ok {
@@ -284,19 +256,9 @@ func handleCreatePreference(st *store.Store, logger *slog.Logger, relationshipEn
 			httpx.WriteError(w, r, http.StatusBadRequest, "value_required", "需要提供偏好内容")
 			return
 		}
-		// 新的两类偏好有固定形状：内容不对时当场拒绝，不让它落到库里再报 5xx。
-		if !preferenceValueValid(req.Kind, req.Value) {
-			httpx.WriteError(w, r, http.StatusUnprocessableEntity, "unsupported_preference_value",
-				"这项偏好的内容格式不对")
-			return
-		}
 		purpose := strings.TrimSpace(req.Purpose)
 		if purpose == "" || len([]rune(purpose)) > 200 {
 			httpx.WriteError(w, r, http.StatusBadRequest, "purpose_required", "需要说明这项偏好的用途")
-			return
-		}
-		// CP4a：关系能力打开时，先有许可再有资料；没有许可不落库，也不假装成功。
-		if relationshipEnabled && !requireConsent(w, r, st, v.SubjectID, req.Kind) {
 			return
 		}
 
@@ -349,14 +311,6 @@ func handleUpdatePreference(st *store.Store, logger *slog.Logger) http.HandlerFu
 		if err != nil {
 			writeProfileError(w, r, logger, err)
 			return
-		}
-		// 暂停/恢复是用户可见动作：发一次 memory.paused（结构化日志，本轮不推送）。
-		// 只记类别与状态，不记对象内容。
-		if req.State != nil {
-			logger.Info("memory.paused",
-				"scope", pref.Kind,
-				"state", *req.State,
-				"route", "/v1/preferences/{id}/state")
 		}
 		httpx.WriteJSON(w, http.StatusOK, pref)
 	}
@@ -635,19 +589,6 @@ func writeProfileError(w http.ResponseWriter, r *http.Request, logger *slog.Logg
 		httpx.WriteError(w, r, http.StatusGone, "object_deleted", "这项内容已删除，不会再被引用")
 	case errors.Is(err, store.ErrMatchNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, "match_not_found", "没有找到这场比赛")
-	case errors.Is(err, store.ErrTooManyAttempts):
-		retry := int(store.AuthAttemptCooldown.Seconds())
-		var tooMany *store.TooManyAttemptsError
-		if errors.As(err, &tooMany) {
-			if d := time.Until(tooMany.Until); d > 0 {
-				retry = int(d.Seconds()) + 1
-			}
-			// 只记类别与结果，不记会话、挑战或提交的码值。
-			logger.Warn("尝试次数达到上限", "event", "auth_attempt_locked", "kind", tooMany.Kind)
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(retry))
-		httpx.WriteError(w, r, http.StatusTooManyRequests, "too_many_attempts",
-			"尝试次数过多，请稍后再试；本场仍可继续观看，也可以结束。")
 	case errors.Is(err, store.ErrChallengeInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid_code", "确认码无效或已过期")
 	case errors.Is(err, store.ErrRecoveryCodeInvalid):
@@ -661,9 +602,6 @@ func writeProfileError(w http.ResponseWriter, r *http.Request, logger *slog.Logg
 	case errors.Is(err, store.ErrIdempotencyConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "idempotency_conflict",
 			"这次操作与之前不一致，请重新确认")
-	case errors.Is(err, store.ErrVersionConflict):
-		httpx.WriteError(w, r, http.StatusConflict, "version_conflict",
-			"这项内容已经被更新过，请按最新状态重新选择")
 	default:
 		logger.Error("资料请求失败", "err", err.Error())
 		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable",

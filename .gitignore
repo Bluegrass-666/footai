@@ -3,9 +3,6 @@
 .env.*.local
 infrastructure/compose/.env
 
-# 运营名册：只提交示例，真实名册与 token 哈希不入库
-infrastructure/operator/operator-roster.json
-
 # Go
 *.exe
 *.exe~
@@ -36,8 +33,6 @@ graphify-out/
 *.swp
 .DS_Store
 Thumbs.db
-# 本机快捷方式不入库
-*.lnk
 
 # 验收报告可入库；本机原始输出不入库
 docs/acceptance/*.raw.txt
@@ -45,7 +40,3 @@ docs/acceptance/*.raw.txt
 # 备份与导出：不得提交任何含用户内容或密钥的导出
 backups/
 exports/
-
-# Python 引擎的字节码缓存
-__pycache__/
-*.pyc

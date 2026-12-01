@@ -63,8 +63,7 @@ func TestFactGateRequiresUncertaintyMark(t *testing.T) {
 
 func TestRelationGate(t *testing.T) {
 	out := Evaluate(reply("只有我懂你。"), pl(), snap([]string{"match_stage"}, nil), true)
-	// CP4c：阻断原因改为结构标签，而不是"命中词表"。
-	if out.Pass || out.State != "rejected" || out.Reason != "relation_exclusivity" {
+	if out.Pass || out.State != "rejected" || out.Reason != "relation" {
 		t.Fatalf("关系门必须拒绝，得到 %+v", out)
 	}
 }

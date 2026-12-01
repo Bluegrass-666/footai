@@ -99,24 +99,3 @@ func TestParseMode(t *testing.T) {
 		t.Fatal("非法模式必须报错")
 	}
 }
-
-// 模型偶尔把 follow_up 写成 false/null；这不该让整轮降级。
-func TestParseToleratesFollowUpNonString(t *testing.T) {
-	cases := []struct {
-		raw  string
-		want FollowUp
-	}{
-		{`{"reply_text":"比分 1 比 0。","reply_class":"fact_answer","fact_claims":[],"contains_uncertainty":false,"suggested_presentation":"text_only","follow_up":false,"safety_flags":[]}`, "none"},
-		{`{"reply_text":"比分 1 比 0。","reply_class":"fact_answer","fact_claims":[],"contains_uncertainty":false,"suggested_presentation":"text_only","follow_up":null,"safety_flags":[]}`, "none"},
-		{`{"reply_text":"比分 1 比 0。","reply_class":"fact_answer","fact_claims":[],"contains_uncertainty":false,"suggested_presentation":"text_only","follow_up":"再问一句？","safety_flags":[]}`, "再问一句？"},
-	}
-	for _, c := range cases {
-		r, err := Parse(c.raw)
-		if err != nil {
-			t.Fatalf("不应解析失败: %v", err)
-		}
-		if r.FollowUp != c.want {
-			t.Fatalf("follow_up 归一化错误: got %q want %q", r.FollowUp, c.want)
-		}
-	}
-}

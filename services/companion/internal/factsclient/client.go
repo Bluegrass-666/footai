@@ -13,8 +13,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // 访问层错误。
@@ -45,14 +43,6 @@ type Correction struct {
 	Position int    `json:"position"`
 }
 
-// SafetyState 是三项暂停开关的并集结果。
-type SafetyState struct {
-	Voice         bool  `json:"voice"`
-	Action        bool  `json:"action"`
-	Proactive     bool  `json:"proactive"`
-	SafetyVersion int64 `json:"safety_version"`
-}
-
 // Snapshot 是 companion 可引用的最小事实投影。
 type Snapshot struct {
 	MatchID         string        `json:"match_id"`
@@ -66,34 +56,6 @@ type Snapshot struct {
 	Corrections     []Correction  `json:"corrections"`
 	SlotCoverage    string        `json:"slot_coverage"`
 	RenderingRule   string        `json:"rendering_rule"`
-	Safety          *SafetyState  `json:"safety,omitempty"`
-}
-
-// Safety 读取某场次的暂停开关；读取失败按不可用处理。
-func (c *Client) Safety(ctx context.Context, matchID string) (*SafetyState, error) {
-	u := fmt.Sprintf("%s/v1/matches/%s/safety", c.base, url.PathEscape(matchID))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	httpx.PropagateRequestID(ctx, req)
-	resp, err := c.hc.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return nil, ErrMatchNotFound
-	default:
-		return nil, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
-	}
-	var s SafetyState
-	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<20)).Decode(&s); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	return &s, nil
 }
 
 // Score 是当前公开比分。
@@ -124,7 +86,6 @@ func (c *Client) GetCompanionSnapshot(ctx context.Context, matchID, sessionID st
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	httpx.PropagateRequestID(ctx, req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)

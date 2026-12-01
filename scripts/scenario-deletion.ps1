@@ -157,14 +157,8 @@ try {
     Check '注销后 /me 不可用' ($r.Status -eq 403 -and $r.Json.code -eq 'identity_required')
 
     # 会话仍可作为访客继续
-    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null $hdr
+    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null
     Check '原会话仍可读取（访客）' ($r.Status -eq 200 -and $r.Json.state -eq 'active')
-
-    # 尝试计数随会话删除级联清理（W2-A / 0026）
-    Invoke-Sql ("insert into app.auth_attempts (session_id, kind, failures) values ('$sid', 'identity', 2)") | Out-Null
-    Invoke-Sql ("delete from app.watch_sessions where session_id = '$sid'") | Out-Null
-    $attemptsLeft = Invoke-Sql ("select count(*) from app.auth_attempts where session_id = '$sid'")
-    Check '会话删除后尝试计数级联清理' ($attemptsLeft -eq '0') ("auth_attempts=" + $attemptsLeft)
 } finally {
     if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; $proc.WaitForExit(3000) | Out-Null }
     if ($null -eq $oldAddr) { Remove-Item Env:GATEWAY_ADDR -ErrorAction SilentlyContinue } else { $env:GATEWAY_ADDR = $oldAddr }

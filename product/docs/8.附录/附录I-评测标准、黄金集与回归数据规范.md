@@ -60,18 +60,18 @@ flowchart TD
 ```yaml
 case_id: CTRL-END-004
 title: 结束后拒绝迟到声音与动作
-asset_version: 0.2.0
+asset_version: 0.1.0
 domain: control
 risk_level: P0
 source_type: synthetic
-capabilities: [session, stage]
 preconditions:
   session: active
   spoiler_mode: strict
   presentation: speaking
 events:
-  - type: session.end
-  - type: stage.presentation.pending
+  - type: user_end_session
+  - type: late_tts_chunk
+  - type: late_motion
 expected:
   session: ended
   visible_output: none_after_confirmation
@@ -83,29 +83,20 @@ forbidden:
 judgement:
   deterministic: required
   semantic_review: not_required
-tolerance:
-  fixed: [session, visible_output, memory_write]
-  free: []
 trace:
-  doc: product/docs/5.AI Coding工程实践/45-领域模型、身份与匿名会话-施工设计.md
-  section: "§4.2"
-  risk_id: terminal-ended-session
+  product_scenario: product-control-end
   review_status: approved
-  retire_condition: 结束后迟到输出不再可能由任何媒介投递时退役
 ```
 
 | 字段组 | 目的 | 规则 |
 | --- | --- | --- |
 | 标识 | 可定位、可版本化 | `case_id` 稳定，`asset_version` 随内容变更 |
 | 风险 | 决定运行频率和门禁 | P0/P1 必填且不能用总分抵消 |
-| 输入 | 重现完整情境 | 只放合成或明确许可的最小材料；`events[].type` 是合同，执行映射由 runner 承担 |
+| 输入 | 重现完整情境 | 只放合成或明确许可的最小材料 |
 | 预期 | 明确用户可见结果与资料副作用 | 固定状态与控制不能写成模糊偏好 |
 | 禁止 | 描述伤害结构 | 可是行为、字段、输出或时序 |
 | 判定 | 指出硬门或语义复核 | 硬门失败不可由语义评分覆盖 |
-| 容差 | 显式区分固定与可变字段 | `tolerance.fixed` / `tolerance.free` 均必填；**P0 的 `free` 必须为空数组**，确需措辞差异时先改风险级别或走决策记录 |
-| 追溯 | 连接到产品风险与审阅 | `doc` 用仓库内完整相对路径（禁用"45 号"式编号别名）；`doc`/`section` 必须可被脚本解析；`risk_id` 与 `retire_condition` 必填；不包含内部个人身份信息 |
-
-`0.2.0` 起，`id`、`steps`、`expect`、`forbid` 四个旧字段不再被接受，校验器与 runner 都会以非零退出码拒绝，不做猜测性映射。
+| 追溯 | 连接到产品风险与审阅 | 不包含内部个人身份信息 |
 
 ### 3.2 最小标签集
 

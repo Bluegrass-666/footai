@@ -39,17 +39,16 @@ type Score struct {
 
 // Response 是对外的会话快照。
 type Response struct {
-	SessionID       string                   `json:"session_id"`
-	MatchID         string                   `json:"match_id"`
-	State           string                   `json:"state"`
-	FactStatus      string                   `json:"fact_status"`
-	SnapshotVersion int                      `json:"snapshot_version"`
-	Score           *Score                   `json:"score"`
-	SpoilerMode     string                   `json:"spoiler_mode"`
-	DeliveryPolicy  string                   `json:"delivery_policy"`
-	Notice          string                   `json:"notice"`
-	Safety          *factsclient.SafetyState `json:"safety,omitempty"`
-	GeneratedAt     string                   `json:"generated_at"`
+	SessionID       string  `json:"session_id"`
+	MatchID         string  `json:"match_id"`
+	State           string  `json:"state"`
+	FactStatus      string  `json:"fact_status"`
+	SnapshotVersion int     `json:"snapshot_version"`
+	Score           *Score  `json:"score"`
+	SpoilerMode     string  `json:"spoiler_mode"`
+	DeliveryPolicy  string  `json:"delivery_policy"`
+	Notice          string  `json:"notice"`
+	GeneratedAt     string  `json:"generated_at"`
 }
 
 // Source 提供会话与事实两侧的只读数据。
@@ -83,7 +82,6 @@ func Build(sess *Session, facts *factsclient.Snapshot, factsErr error, now time.
 		return resp
 	}
 
-	resp.Safety = facts.Safety
 	resp.SnapshotVersion = facts.Version
 	resp.FactStatus = mapCompleteness(facts.Completeness, facts.State)
 	// 比分只在已确认时给出；未知一律留空，不用 0:0 冒充。

@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // 访问层错误。
@@ -58,8 +56,6 @@ func (c *Client) GetSession(ctx context.Context, sessionID string) (*Session, er
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	httpx.PropagateRequestID(ctx, req)
-	req.Header.Set("X-Watch-Session", sessionID)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -98,8 +94,6 @@ func (c *Client) EndSession(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	httpx.PropagateRequestID(ctx, req)
-	req.Header.Set("X-Watch-Session", sessionID)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -121,9 +115,7 @@ func (c *Client) patch(ctx context.Context, sessionID string, body map[string]an
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
-	httpx.PropagateRequestID(ctx, req)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Watch-Session", sessionID)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)

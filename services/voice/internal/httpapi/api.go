@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"example.com/football-companion/packages/gokit/httpx"
-	"example.com/football-companion/packages/gokit/ratelimit"
 	"example.com/football-companion/services/voice/internal/asr"
 	"example.com/football-companion/services/voice/internal/segment"
 	"example.com/football-companion/services/voice/internal/store"
@@ -65,7 +64,6 @@ type API struct {
 	engine   *asr.Engine
 	hotwords []string
 	ttl      time.Duration
-	limiter  *ratelimit.Limiter
 
 	mu        sync.Mutex
 	engineIDs map[string]string        // turnID -> 引擎会话
@@ -91,7 +89,6 @@ func New(svc Service, cfg Config) *API {
 		engine:    cfg.Engine,
 		hotwords:  cfg.Hotwords,
 		ttl:       cfg.TurnTTL,
-		limiter:   ratelimit.New(),
 		engineIDs: map[string]string{},
 		partials:  map[string]string{},
 		versions:  map[string]int{},
@@ -276,9 +273,6 @@ func (a *API) handleCreate(w http.ResponseWriter, r *http.Request) {
 			"本轮不保存转写文本，文字仅用于当前回合")
 		return
 	}
-	if !a.allowTurnCreate(w, r, in.SessionID) {
-		return
-	}
 
 	// 本场术语表：由对阵两队与固定术语生成，版本记到回合上。
 	teams, _ := a.svc.MatchTeams(r.Context(), in.SessionID)
@@ -390,19 +384,7 @@ func (a *API) handleSeal(w http.ResponseWriter, r *http.Request) {
 
 	res := asr.Result{State: t.State, Stub: true}
 	if t.State == turn.StateSealing {
-		if t.LastSequence == 0 {
-			// 一个分段都没收到就封口：不调用任何识别，按"没听清"返回空文字。
-			// 否则桩或引擎会凭空产出一段可采用的文字（59 号 SC10 / 任务卡 TG9）。
-			a.mu.Lock()
-			_, hasSession := a.engineIDs[t.TurnID]
-			a.mu.Unlock()
-			if hasSession {
-				a.closeEngineSession(r.Context(), t.TurnID)
-			}
-			res = asr.Result{State: turn.StateUncertain, Reason: "no_speech", Stub: true}
-		} else {
-			res = a.finalize(r.Context(), t)
-		}
+		res = a.finalize(r.Context(), t)
 		finished, err := a.svc.Complete(r.Context(), t.TurnID, res.State, res.State)
 		if err != nil && !errors.Is(err, store.ErrTurnCancelled) {
 			a.writeStoreError(w, r, err)

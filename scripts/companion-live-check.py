@@ -158,7 +158,7 @@ def main():
     tid = turn.get("turn_id") if status // 100 == 2 else None
     if tid:
         call("POST", args.companion + f"/v1/companion-turns/{tid}/cancel", {"reason": "user_stop"})
-        call("POST", args.gateway + f"/v1/watch-sessions/{sid}/end", {}, headers={"X-Watch-Session": sid})
+        call("POST", args.gateway + f"/v1/watch-sessions/{sid}/end", {})
         time.sleep(3)
         late = state_of(args.companion, tid)
         runs.append({"name": "5 结束后安静", "text": "（生成中取消并结束本场）", "events": [], "state": late})
@@ -200,7 +200,7 @@ def main():
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print(f"已写入 {args.out}")
-    call("POST", args.gateway + f"/v1/watch-sessions/{sid}/end", {}, headers={"X-Watch-Session": sid})
+    call("POST", args.gateway + f"/v1/watch-sessions/{sid}/end", {})
     return 0
 
 

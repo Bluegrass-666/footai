@@ -16,14 +16,11 @@ import (
 	"example.com/football-companion/packages/gokit/buildinfo"
 	"example.com/football-companion/packages/gokit/config"
 	"example.com/football-companion/packages/gokit/health"
-	"example.com/football-companion/packages/gokit/httpmw"
 	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/logging"
 	"example.com/football-companion/services/director/internal/delivery"
 	"example.com/football-companion/services/director/internal/eligibility"
-	"example.com/football-companion/services/director/internal/playback"
 	"example.com/football-companion/services/director/internal/source"
-	"example.com/football-companion/services/director/internal/stage"
 	"example.com/football-companion/services/director/internal/store"
 )
 
@@ -68,33 +65,8 @@ func main() {
 	mux := http.NewServeMux()
 	handler.Register(mux)
 
-	// 播放状态只驻内存：重启回到 idle，属于失败关闭。
-	playback.Handler{Store: playback.New(playback.LogPublisher{Logger: logger})}.Register(mux)
-
-	// CP5a：舞台可见性。三档用户选择 + 会话边界派生的 closed。
-	stageStore, err := stage.Open(ctx, cfg.PostgresDSN)
-	if err != nil {
-		logger.Error("舞台存储连接池创建失败", "err", err.Error())
-		os.Exit(1)
-	}
-	defer stageStore.Close()
-	ledgerPath := envOr("STAGE_ASSET_LEDGER", "packages/assets/ledger.json")
-	ledger, err := stage.LoadLedger(ledgerPath)
-	if err != nil {
-		logger.Error("资产台账装载失败", "path", ledgerPath, "err", err.Error())
-		os.Exit(1)
-	}
-	stage.Handler{
-		Store:      stageStore,
-		Runtime:    stage.NewRuntime(),
-		Source:     src2(cfg),
-		Ledger:     ledger,
-		LedgerPath: ledgerPath,
-		Logger:     logger,
-	}.Register(mux)
-
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
-	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, src2(cfg), logger))
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/cancel", handleCancel(dst, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/deliver", handleDeliver(dst, src2(cfg), logger))
 
@@ -116,7 +88,7 @@ func main() {
 		}
 	}
 
-	srv := httpserver.New(cfg.Addr, logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger))
+	srv := httpserver.New(cfg.Addr, logging.Middleware(mux, logger))
 	if err := httpserver.Run(srv, logger); err != nil {
 		logger.Error("服务异常退出", "err", err.Error())
 		os.Exit(1)
@@ -150,9 +122,6 @@ func expireLoop(logger *slog.Logger, dst *delivery.Store) {
 }
 
 // baseURL 读取依赖服务地址；缺省值只适用于本机开发。
-// envOr 读环境变量，缺失时用默认值。
-func envOr(key, fallback string) string { return baseURL(key, fallback) }
-
 func baseURL(key, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v

@@ -2,14 +2,13 @@
 //
 // S3 切片实现「进入本场」「结束本场」与「本场控制」；
 // D2 增补会话到期、暂停/恢复与设备环境：
-//
-//	POST  /v1/watch-sessions              建立访客本场会话（含到期时间）
-//	GET   /v1/watch-sessions/{id}         读取会话；到期会话先结算为 ended/expired
-//	PATCH /v1/watch-sessions/{id}/controls 更新安静/仅文字/低动态
-//	POST  /v1/watch-sessions/{id}/pause   暂停本场（幂等）
-//	POST  /v1/watch-sessions/{id}/resume  恢复本场（幂等）
-//	PATCH /v1/watch-sessions/{id}/environment 设备环境（个人/共享显示）
-//	POST  /v1/watch-sessions/{id}/end     结束会话（幂等，不可逆）
+//   POST  /v1/watch-sessions              建立访客本场会话（含到期时间）
+//   GET   /v1/watch-sessions/{id}         读取会话；到期会话先结算为 ended/expired
+//   PATCH /v1/watch-sessions/{id}/controls 更新安静/仅文字/低动态
+//   POST  /v1/watch-sessions/{id}/pause   暂停本场（幂等）
+//   POST  /v1/watch-sessions/{id}/resume  恢复本场（幂等）
+//   PATCH /v1/watch-sessions/{id}/environment 设备环境（个人/共享显示）
+//   POST  /v1/watch-sessions/{id}/end     结束会话（幂等，不可逆）
 //
 // 仍不做：权限分级、稳定身份、跨设备同步、事实写入。
 package main
@@ -22,7 +21,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"example.com/football-companion/packages/gokit/buildinfo"
@@ -32,8 +30,6 @@ import (
 	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/httpx"
 	"example.com/football-companion/packages/gokit/logging"
-	"github.com/redis/go-redis/v9"
-
 	"example.com/football-companion/services/gateway/internal/factsclient"
 	"example.com/football-companion/services/gateway/internal/store"
 )
@@ -56,45 +52,15 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	voiceCap := strings.ToLower(strings.TrimSpace(os.Getenv("VOICE_CAPABILITY")))
-	if voiceCap == "" {
-		// 2026-11-30 负责人决定：默认开启声音（local）。
-		// 决定记录见 operations/content-governance/voice-default-on-20261130.md。
-		// 回退：显式设置 VOICE_CAPABILITY=off 即恢复仅文字，不需要改代码。
-		voiceCap = store.VoiceCapabilityLocal
-	}
-	switch voiceCap {
-	case store.VoiceCapabilityOff, store.VoiceCapabilityStub, store.VoiceCapabilityLocal:
-	default:
-		fmt.Fprintf(os.Stderr, "VOICE_CAPABILITY=%q 非法，允许: off / stub / local\n", voiceCap)
-		os.Exit(2)
-	}
-	storeCfg := store.DefaultConfig()
-	storeCfg.VoiceCapability = voiceCap
-
-	st, err := store.Open(ctx, cfg.PostgresDSN, storeCfg)
+	st, err := store.Open(ctx, cfg.PostgresDSN, store.DefaultConfig())
 	if err != nil {
 		logger.Error("数据库连接池创建失败", "err", err.Error())
 		os.Exit(1)
 	}
 	defer st.Close()
 
-	// RT：票据存 Redis；开关未开时不连接，行为与今天完全一致。
-	var rdb *redis.Client
-	if cfg.Features["feature_realtime"] {
-		if cfg.RedisAddr == "" {
-			fmt.Fprintln(os.Stderr, "配置错误: FEATURE_REALTIME 已开启但 REDIS_URL 未配置或无法解析")
-			os.Exit(2)
-		}
-		rdb = redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
-		defer rdb.Close()
-	}
-
 	reg := health.NewRegistry(cfg.Service)
 	reg.Add("postgres", func(ctx context.Context) error { return st.Ping(ctx) })
-	if rdb != nil {
-		reg.Add("redis", func(ctx context.Context) error { return rdb.Ping(ctx).Err() })
-	}
 
 	mux := http.NewServeMux()
 	health.NewHandler(reg, health.Info{
@@ -117,31 +83,14 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/observations", handleListObservations(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
-	// RT：实时票据；FEATURE_REALTIME 关闭时整组不注册，访问 404。
-	if rdb != nil {
-		registerRealtimeRoutes(mux, st, rdb, logger)
-	}
 
 	// D3：身份与资料入口默认关闭；关闭时整组路由不注册，访问结果为 404。
-	relationshipEnabled := cfg.Features["feature_relationship_memory"]
 	if cfg.Features["feature_stable_identity"] {
-		registerProfileRoutes(mux, st, logger, relationshipEnabled)
+		registerProfileRoutes(mux, st, logger)
 	}
 	// D6：恢复需要身份与恢复两个开关同时打开。
 	if cfg.Features["feature_stable_identity"] && cfg.Features["feature_identity_recovery"] {
 		registerRecoveryRoutes(mux, st, logger)
-	}
-	// CP4a：许可与关系状态；需要身份与关系能力两个开关同时打开。
-	if cfg.Features["feature_stable_identity"] && relationshipEnabled {
-		registerConsentRoutes(mux, st, logger)
-	}
-	// CP4b：召回上下文；同一条开关，关闭时整组不注册。
-	if cfg.Features["feature_stable_identity"] && relationshipEnabled {
-		registerRecallRoutes(mux, st, logger)
-	}
-	// CP4d：边界反馈；同一条开关，关闭时不注册。
-	if cfg.Features["feature_stable_identity"] && relationshipEnabled {
-		registerFeedbackRoutes(mux, st, logger)
 	}
 
 	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
@@ -159,9 +108,6 @@ type createSessionRequest struct {
 
 func handleCreateSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !allowAction(w, r, "session.create", "process", sessionCreateLimit, sessionCreateWindow) {
-			return
-		}
 		var req createSessionRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
@@ -191,16 +137,13 @@ func handleCreateSession(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 				"暂时无法进入本场，请稍后再试")
 			return
 		}
-		writeSession(w, http.StatusCreated, sess)
+		httpx.WriteJSON(w, http.StatusCreated, sess)
 	}
 }
 
 func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := sessionBound(w, r)
-		if !ok {
-			return
-		}
+		id := r.PathValue("id")
 		sess, err := st.EndSession(r.Context(), id)
 		if err != nil {
 			if writeSessionError(w, r, err) {
@@ -212,7 +155,7 @@ func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		// 重复调用返回同一 ended 结果，状态码保持 200
-		writeSession(w, http.StatusOK, sess)
+		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
 }
 
@@ -234,11 +177,7 @@ func writeSessionError(w http.ResponseWriter, r *http.Request, err error) bool {
 // handleSetPaused 暂停或恢复本场。重复调用幂等，不产生副作用。
 func handleSetPaused(st *store.Store, paused bool, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := sessionBound(w, r)
-		if !ok {
-			return
-		}
-		sess, err := st.SetPaused(r.Context(), id, paused)
+		sess, err := st.SetPaused(r.Context(), r.PathValue("id"), paused)
 		if err != nil {
 			switch {
 			case errors.Is(err, store.ErrSessionDeleted):
@@ -256,7 +195,7 @@ func handleSetPaused(st *store.Store, paused bool, logger *slog.Logger) http.Han
 			}
 			return
 		}
-		writeSession(w, http.StatusOK, sess)
+		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
 }
 
@@ -269,9 +208,6 @@ type environmentRequest struct {
 // 设备环境是会话属性，不改变身份，也不因此获得任何私人资料。
 func handleUpdateEnvironment(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := sessionBound(w, r); !ok {
-			return
-		}
 		var req environmentRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
@@ -314,7 +250,7 @@ func handleUpdateEnvironment(st *store.Store, logger *slog.Logger) http.HandlerF
 			}
 			return
 		}
-		writeSession(w, http.StatusOK, sess)
+		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
 }
 
@@ -340,9 +276,6 @@ func validSpoilerMode(m string) bool {
 // 语义（45 号 §8.1）：成功时新版本立即生效；失败时不改动其它设置，并说明能否重试。
 func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := sessionBound(w, r); !ok {
-			return
-		}
 		var req controlsRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
@@ -388,17 +321,13 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			}
 			return
 		}
-		writeSession(w, http.StatusOK, sess)
+		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
 }
 
 func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := sessionBound(w, r)
-		if !ok {
-			return
-		}
-		sess, err := st.GetSession(r.Context(), id)
+		sess, err := st.GetSession(r.Context(), r.PathValue("id"))
 		if err != nil {
 			if writeSessionError(w, r, err) {
 				return
@@ -409,13 +338,29 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		// D6：共享显示只返回公开与低敏感字段；私人字段不出现在响应里。
-		writeSession(w, http.StatusOK, sess)
+		if sess.DisplayMode == "shared" || sess.VisibilityProfile == "shared" {
+			httpx.WriteJSON(w, http.StatusOK, sharedSessionView{
+				SessionID:         sess.ID,
+				MatchID:           sess.MatchID,
+				State:             sess.State,
+				Mode:              sess.Mode,
+				Quiet:             sess.Quiet,
+				TextOnly:          sess.TextOnly,
+				LowMotion:         sess.LowMotion,
+				ControlVersion:    sess.ControlVersion,
+				ExpiresAt:         sess.ExpiresAt,
+				RetainedUntil:     sess.RetainedUntil,
+				DisplayMode:       sess.DisplayMode,
+				VisibilityProfile: sess.VisibilityProfile,
+			})
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, sess)
 	}
 }
 
 // sharedSessionView 是共享显示下的白名单投影。
 // 不包含 subject_kind、last_seen_at、开始/结束时间与任何主体信息。
-// voice_capability 是部署能力，不是私人资料；用户端需要它区分"能力关闭"与"共享显示静音"。
 type sharedSessionView struct {
 	SessionID         string    `json:"session_id"`
 	MatchID           string    `json:"match_id"`
@@ -424,42 +369,9 @@ type sharedSessionView struct {
 	Quiet             bool      `json:"quiet"`
 	TextOnly          bool      `json:"text_only"`
 	LowMotion         bool      `json:"low_motion"`
-	SpoilerMode       string    `json:"spoiler_mode"`
 	ControlVersion    int       `json:"control_version"`
 	ExpiresAt         time.Time `json:"expires_at"`
 	RetainedUntil     time.Time `json:"retained_until"`
 	DisplayMode       string    `json:"display_mode"`
 	VisibilityProfile string    `json:"visibility_profile"`
-	VoiceCapability   string    `json:"voice_capability"`
-}
-
-// writeSession 是会话响应的统一出口。
-//
-// 共享显示或共享可见时一律返回白名单投影：读取、控制、显示方式、暂停与
-// 结束都不能因为走的是写入接口就把主体信息带回给共享设备。
-func writeSession(w http.ResponseWriter, status int, sess *store.Session) {
-	if sess.DisplayMode == "shared" || sess.VisibilityProfile == "shared" {
-		httpx.WriteJSON(w, status, sharedViewOf(sess))
-		return
-	}
-	httpx.WriteJSON(w, status, sess)
-}
-
-func sharedViewOf(sess *store.Session) sharedSessionView {
-	return sharedSessionView{
-		SessionID:         sess.ID,
-		MatchID:           sess.MatchID,
-		State:             sess.State,
-		Mode:              sess.Mode,
-		Quiet:             sess.Quiet,
-		TextOnly:          sess.TextOnly,
-		LowMotion:         sess.LowMotion,
-		SpoilerMode:       sess.SpoilerMode,
-		ControlVersion:    sess.ControlVersion,
-		ExpiresAt:         sess.ExpiresAt,
-		RetainedUntil:     sess.RetainedUntil,
-		DisplayMode:       sess.DisplayMode,
-		VisibilityProfile: sess.VisibilityProfile,
-		VoiceCapability:   sess.VoiceCapability,
-	}
 }

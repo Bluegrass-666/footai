@@ -63,7 +63,7 @@ function Set-Mode {
     param([string]$Base, [string]$SID, [string]$Mode, [int]$Version, [bool]$Quiet = $false)
     $body = @{ spoiler_mode = $Mode; expected_version = $Version }
     if ($Quiet) { $body['quiet'] = $true } else { $body['quiet'] = $false }
-    return Invoke-Api $Base 'PATCH' ('/v1/watch-sessions/' + $SID + '/controls') $body @{ 'X-Watch-Session' = $SID }
+    return Invoke-Api $Base 'PATCH' ('/v1/watch-sessions/' + $SID + '/controls') $body
 }
 
 function Invoke-Evaluate {

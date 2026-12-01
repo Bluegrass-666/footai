@@ -14,16 +14,10 @@ prompts/
 ├─ 01-local-quiet-control.md        本场安静控制
 ├─ 02-pending-fact-state.md         待确认事实的用户可见状态
 ├─ 03-deletion-no-writeback.md      删除与防回写
-├─ 04-relationship-boundary.md      关系边界与修复
-├─ 05-safety-turn-adjudicator.md    安全回合裁决（58 号 §9.1）
-├─ 06-operator-config-review.md     运营配置审查（58 号 §9.2）
-├─ 07-incident-response-summary.md  事件响应摘要（58 号 §9.3）
 └─ review-checklist.md              发出前审阅清单
 ```
 
 （文件名与 `44-环境搭建与项目骨架.md` §9 的三份模板一一对应；文件内容在 S2 落地。）
-
-**05–07 是审议材料，未接入运行时**：陪伴回合仍使用 `services/companion/internal/llm` 的 SystemPrompt；把它们接进运行时需要新的决策记录。
 
 - **每份必须含六段**：任务目标 / 允许范围 / 禁止范围 / 输入证据 / 验收条件 / 停止条件。
 - **版本**：每次修改升版本号并写明变更理由，旧版本保留可追溯。

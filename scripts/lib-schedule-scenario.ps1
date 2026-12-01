@@ -117,14 +117,7 @@ function Reset-SourceHealth {
 }
 
 function Reset-FixtureData {
-    # 运营表引用 matches；先清运营派生数据，再删场次。
-    $m = "match_id in (select match_id from app.matches where source_id='demo-fixture')"
-    Invoke-Sql "delete from app.operator_drafts where $m" | Out-Null
-    Invoke-Sql "delete from app.operator_match_state where $m" | Out-Null
-    Invoke-Sql "delete from app.operator_safety_pause where $m or scope='global'" | Out-Null
-    Invoke-Sql "delete from app.operator_safety_version" | Out-Null
-    Invoke-Sql "delete from app.operator_audit where $m" | Out-Null
-    Invoke-Sql "delete from app.match_snapshots where $m" | Out-Null
+    Invoke-Sql "delete from app.match_snapshots where match_id in (select match_id from app.matches where source_id='demo-fixture')" | Out-Null
     Invoke-Sql "delete from app.matches where source_id='demo-fixture'" | Out-Null
     Reset-SourceHealth
 }
@@ -137,20 +130,6 @@ function Reset-LedgerForMatch {
     Invoke-Sql ("delete from app.conflict_clusters where match_id='$id'") | Out-Null
     Invoke-Sql ("delete from app.fact_ledger_entries where match_id='$id'") | Out-Null
     Invoke-Sql ("delete from app.match_snapshots where match_id='$id'") | Out-Null
-}
-
-# 只用于本机验收：把演示场次恢复成迁移 0002 的种子状态（账本、冲突与快照）。
-# 不依赖 fact_source_refs，全新库也能用；非 local 环境拒绝执行。
-function Reset-DemoMatchToWaiting {
-    if ($env:APP_ENV -and $env:APP_ENV -ne 'local') {
-        throw '拒绝在非本机环境重置演示场次'
-    }
-    $id = 'demo-001'
-    Invoke-Sql ("delete from app.conflict_members where cluster_id in (select cluster_id from app.conflict_clusters where match_id='$id')") | Out-Null
-    Invoke-Sql ("delete from app.conflict_clusters where match_id='$id'") | Out-Null
-    Invoke-Sql ("delete from app.fact_ledger_entries where match_id='$id'") | Out-Null
-    Invoke-Sql ("delete from app.match_snapshots where match_id='$id'") | Out-Null
-    Invoke-Sql ("insert into app.match_snapshots (match_id, version, state) values ('$id', 1, 'waiting')") | Out-Null
 }
 
 function Invoke-Candidate {

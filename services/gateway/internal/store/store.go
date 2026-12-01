@@ -30,21 +30,12 @@ const (
 type Config struct {
 	IdleTimeout time.Duration
 	MaxLifetime time.Duration
-	// VoiceCapability 是本进程允许的语音能力：off｜stub｜local。默认 off。
-	VoiceCapability string
 }
 
-// DefaultConfig 返回首轮默认期限。语音能力默认关闭。
+// DefaultConfig 返回首轮默认期限。
 func DefaultConfig() Config {
-	return Config{IdleTimeout: DefaultIdleTimeout, MaxLifetime: DefaultMaxLifetime, VoiceCapability: VoiceCapabilityOff}
+	return Config{IdleTimeout: DefaultIdleTimeout, MaxLifetime: DefaultMaxLifetime}
 }
-
-// 语音能力取值。
-const (
-	VoiceCapabilityOff   = "off"
-	VoiceCapabilityStub  = "stub"
-	VoiceCapabilityLocal = "local"
-)
 
 // 领域错误。
 var (
@@ -78,7 +69,6 @@ type Session struct {
 	DisplayMode       string     `json:"display_mode"`
 	VisibilityProfile string     `json:"visibility_profile"`
 	RetainedUntil     time.Time  `json:"retained_until"`
-	VoiceCapability   string     `json:"voice_capability"`
 }
 
 const sessionColumns = `session_id, match_id, subject_kind, state, mode, quiet, text_only,
@@ -428,7 +418,7 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 	if u.ExpectedVersion != nil && *u.ExpectedVersion != version {
 		return nil, ErrVersionConflict
 	}
-	if u.TextOnly != nil && !*u.TextOnly && s.cfg.VoiceCapability == VoiceCapabilityOff {
+	if u.TextOnly != nil && !*u.TextOnly {
 		return nil, ErrCapabilityUnavailable
 	}
 
@@ -474,14 +464,6 @@ func (s *Store) scanSession(row pgx.Row) (*Session, error) {
 		&sess.ExpiresAt, &sess.LastSeenAt, &sess.DisplayMode, &sess.VisibilityProfile,
 		&sess.SubjectID); err != nil {
 		return nil, err
-	}
-	sess.VoiceCapability = s.cfg.VoiceCapability
-	if sess.VoiceCapability == "" {
-		sess.VoiceCapability = VoiceCapabilityOff
-	}
-	// 失败关闭：能力关掉后，库里残留的 text_only=false 也按仅文字呈现。
-	if sess.VoiceCapability == VoiceCapabilityOff {
-		sess.TextOnly = true
 	}
 	// 用户可见的保留时刻取绝对期限与空闲期限的较早者
 	idleCut := sess.LastSeenAt.Add(s.cfg.IdleTimeout)

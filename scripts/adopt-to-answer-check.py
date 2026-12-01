@@ -164,7 +164,7 @@ def main():
         f.write("\n".join(lines) + "\n")
     print(f"已写入 {args.out}")
 
-    call("POST", args.gateway + f"/v1/watch-sessions/{sid}/end", {}, headers={"X-Watch-Session": sid})
+    call("POST", args.gateway + f"/v1/watch-sessions/{sid}/end", {})
     psql(f"delete from app.companion_turns where session_id = '{sid}'")
     return 0
 
