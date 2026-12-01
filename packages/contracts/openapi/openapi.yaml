@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.18.0
+  version: 1.19.0
   description: |
+    契约版本 1.19.0（RT 增量，向后兼容）：新增实时通道最短合同——短期一次性票据
+    `POST /v1/realtime/tickets`（`FEATURE_REALTIME` 关闭时 404）与握手头
+    `X-Realtime-Ticket`。WebSocket 信封与控制消息见 `packages/contracts/realtime/`，
+    不进入本文件。1.18.0 的暂停与快照语义不变。
+
     契约版本 1.18.0（SP 增量，向后兼容）：新增安全暂停——声音、动作、主动表达三项
     独立开关，可作用于单场或全局；紧急暂停先收缩后补理由，恢复需另一名复核人确认。
     场次快照与会话快照增加 safety 块；新增 safety.paused / safety.resumed 事件。
@@ -2418,6 +2423,43 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
 
+  /v1/realtime/tickets:
+    post:
+      tags: [realtime]
+      operationId: createRealtimeTicket
+      summary: 申请短期实时连接票据
+      description: |
+        仅 FEATURE_REALTIME 开启时注册；关闭时返回 404。票据一次性、60 秒过期，
+        只绑定本会话与允许主题，原文不进入日志。客户端用 `X-Realtime-Ticket`
+        握手头在 `REALTIME_BASE_URL/v1/connect` 建立 WebSocket。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RealtimeTicketRequest"
+      responses:
+        "201":
+          description: 票据
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RealtimeTicket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "429":
+          description: 申请过快，按会话限速
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   parameters:
     AdminToken:
@@ -2508,6 +2550,31 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    RealtimeTicketRequest:
+      type: object
+      required: [watch_session_id]
+      properties:
+        watch_session_id: { type: string, minLength: 1 }
+    RealtimeTicket:
+      type: object
+      required: [ticket, watch_session_id, connection_url, expires_at, allowed_topics, resume_policy]
+      properties:
+        ticket:
+          type: string
+          description: 一次性票据原文；只返回给申请者，不进入日志。
+        watch_session_id: { type: string }
+        connection_url: { type: string, examples: ["ws://127.0.0.1:8083/v1/connect"] }
+        expires_at: { type: string, format: date-time }
+        allowed_topics:
+          type: array
+          items:
+            type: string
+            enum:
+              - watch_session.snapshot_changed
+              - watch_session.control_changed
+              - watch_session.correction
+              - voice_turn.capture_changed
+        resume_policy: { type: string, enum: [snapshot_then_incremental] }
     Health:
       type: object
       required: [status, service]

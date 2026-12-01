@@ -140,6 +140,21 @@ void main() {
     });
   });
 
+  group('实时快照', () {
+    test('实时增量复用同一套版本规则', () {
+      final store = storeWith((_) async => http.Response('{}', 500));
+      addTearDown(store.dispose);
+      store.applySnapshot(snap(version: 5, home: 1));
+
+      store.applyRealtime(snap(version: 4, home: 0));
+      expect(store.snapshot!.scoreHome, 1, reason: '旧版本不闪回');
+
+      store.applyRealtime(snap(version: 6, home: 2));
+      expect(store.snapshot!.version, 6);
+      expect(store.snapshot!.scoreHome, 2);
+    });
+  });
+
   group('跳号与重取', () {
     test('跳号先回到正在同步，重取成功后采用', () async {
       var call = 0;

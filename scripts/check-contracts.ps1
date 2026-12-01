@@ -78,8 +78,21 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.18\.0\s*$'
-    Add-Check -Name '契约版本 1.18.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.18.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.19\.0\s*$'
+    Add-Check -Name '契约版本 1.19.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.19.0'
+
+    $hasRealtimePath = $openapi -match '(?m)^\s{2}/v1/realtime/tickets:\s*$'
+    Add-Check -Name '实时票据路径已登记' -Ok $hasRealtimePath -Detail '/v1/realtime/tickets'
+
+    $envelope = Read-ContractFile 'packages/contracts/realtime/envelope.schema.json'
+    $envelopeOk = ($null -ne $envelope) -and $envelope -match '"message_id"' -and
+        $envelope -match '"sequence"' -and $envelope -match 'watch_session\.snapshot_changed'
+    Add-Check -Name '实时信封 schema 齐全' -Ok $envelopeOk -Detail 'message_id / sequence / 主题枚举'
+
+    $control = Read-ContractFile 'packages/contracts/realtime/control.schema.json'
+    $controlOk = ($null -ne $control) -and $control -match 'connection_ready' -and
+        $control -match 'snapshot_ack' -and $control -match 'snapshot_required'
+    Add-Check -Name '实时控制消息 schema 齐全' -Ok $controlOk -Detail 'connection_ready / snapshot_ack / 续接三态'
 
     $hasSpoilerMode = $openapi -match 'spoiler_mode' -and $openapi -match 'enum:\s*\[strict,\s*balanced,\s*fast\]'
     Add-Check -Name '防剧透档位字段已登记' -Ok $hasSpoilerMode -Detail 'spoiler_mode: strict | balanced | fast'

@@ -32,6 +32,8 @@ import (
 	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/httpx"
 	"example.com/football-companion/packages/gokit/logging"
+	"github.com/redis/go-redis/v9"
+
 	"example.com/football-companion/services/gateway/internal/factsclient"
 	"example.com/football-companion/services/gateway/internal/store"
 )
@@ -77,8 +79,22 @@ func main() {
 	}
 	defer st.Close()
 
+	// RT：票据存 Redis；开关未开时不连接，行为与今天完全一致。
+	var rdb *redis.Client
+	if cfg.Features["feature_realtime"] {
+		if cfg.RedisAddr == "" {
+			fmt.Fprintln(os.Stderr, "配置错误: FEATURE_REALTIME 已开启但 REDIS_URL 未配置或无法解析")
+			os.Exit(2)
+		}
+		rdb = redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
+		defer rdb.Close()
+	}
+
 	reg := health.NewRegistry(cfg.Service)
 	reg.Add("postgres", func(ctx context.Context) error { return st.Ping(ctx) })
+	if rdb != nil {
+		reg.Add("redis", func(ctx context.Context) error { return rdb.Ping(ctx).Err() })
+	}
 
 	mux := http.NewServeMux()
 	health.NewHandler(reg, health.Info{
@@ -101,6 +117,10 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/observations", handleListObservations(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
+	// RT：实时票据；FEATURE_REALTIME 关闭时整组不注册，访问 404。
+	if rdb != nil {
+		registerRealtimeRoutes(mux, st, rdb, logger)
+	}
 
 	// D3：身份与资料入口默认关闭；关闭时整组路由不注册，访问结果为 404。
 	relationshipEnabled := cfg.Features["feature_relationship_memory"]

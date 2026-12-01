@@ -85,6 +85,26 @@ class SnapshotInfo {
   /// 运营安全开关；缺省表示三项都未暂停。
   final SafetyState safety;
 
+  /// gateway 会话快照与 facts 快照字段不同：前者用 `snapshot_version`、
+  /// `fact_status` 与 `score{home,away}`。实时基线走这一份。
+  factory SnapshotInfo.fromSessionSnapshot(Map<String, dynamic> json) {
+    final score = json['score'] is Map<String, dynamic>
+        ? json['score'] as Map<String, dynamic>
+        : null;
+    final factStatus = json['fact_status'] as String? ?? 'unavailable';
+    return SnapshotInfo(
+      state: factStatus,
+      version: (json['snapshot_version'] as num?)?.toInt() ?? 0,
+      completeness: factStatus,
+      scoreHome: (score?['home'] as num?)?.toInt(),
+      scoreAway: (score?['away'] as num?)?.toInt(),
+      note: json['notice'] as String?,
+      safety: json['safety'] is Map<String, dynamic>
+          ? SafetyState.fromJson(json['safety'] as Map<String, dynamic>)
+          : SafetyState.none,
+    );
+  }
+
   factory SnapshotInfo.fromJson(Map<String, dynamic> json) => SnapshotInfo(
         state: json['state'] as String? ?? 'unavailable',
         version: (json['version'] as num?)?.toInt() ?? 0,
@@ -214,6 +234,7 @@ class SnapshotStore extends ChangeNotifier {
   bool _inFlight = false;
   bool _resyncPending = false;
   bool _disposed = false;
+  bool _paused = false;
   int _failures = 0;
 
   /// 最后一份已采用的快照；从未读到过为 null。
@@ -275,6 +296,28 @@ class SnapshotStore extends ChangeNotifier {
   /// 处理一份读到的快照（测试入口，生产路径由 [_fetch] 调用）。
   @visibleForTesting
   void applySnapshot(SnapshotInfo incoming) => _apply(incoming);
+
+  /// 实时通道送达的快照：与轮询共用同一套版本规则。
+  void applyRealtime(SnapshotInfo incoming) {
+    if (_ended || _disposed) return;
+    _apply(incoming);
+  }
+
+  /// 实时订阅建立后暂停轮询；失败时由调用方恢复。
+  void pausePolling() {
+    if (_paused) return;
+    _paused = true;
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// 恢复轮询并立刻读一次；重复调用无副作用。
+  void resumePolling() {
+    if (!_paused || _ended || _disposed) return;
+    _paused = false;
+    _failures = 0;
+    unawaited(_fetch());
+  }
 
   /// 处理一次读取失败（测试入口）。
   @visibleForTesting
@@ -383,7 +426,7 @@ class SnapshotStore extends ChangeNotifier {
   }
 
   void _scheduleNext() {
-    if (_ended || _disposed) return;
+    if (_ended || _disposed || _paused) return;
     _timer?.cancel();
     _timer = Timer(nextInterval, () => unawaited(_fetch()));
   }

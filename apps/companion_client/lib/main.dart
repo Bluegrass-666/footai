@@ -29,6 +29,7 @@ import 'match_room/room_shell.dart';
 import 'match_room/snapshot_store.dart';
 import 'presentation/mode_switch.dart';
 import 'presentation/presentation_mode.dart';
+import 'realtime/realtime_client.dart';
 import 'stage/stage_controller.dart';
 import 'stage/stage_models.dart';
 import 'stage/stage_placeholder.dart';
@@ -779,6 +780,10 @@ class _RoomPageState extends State<RoomPage> {
   SnapshotInfo? get _snapshot => _snapshots.snapshot;
   SyncState get _syncState => _snapshots.state;
 
+  /// RT：实时通道只承担传输；事实仍以快照版本为准。
+  RealtimeClient? _realtime;
+  RealtimeStatus _realtimeStatus = RealtimeStatus.connecting;
+
   /// 快照里的运营安全开关：声音暂停时本场不再自动出声，文字照常。
   bool get _safetyVoicePaused => _snapshot?.safety.voice ?? false;
 
@@ -821,6 +826,17 @@ class _RoomPageState extends State<RoomPage> {
     _recomputeLevel();
     _announceCorrection();
     setState(() {});
+  }
+
+  /// 实时状态只影响传输：连上就暂停轮询，失败立即恢复轮询。
+  void _onRealtimeStatus(RealtimeStatus status) {
+    if (!mounted) return;
+    setState(() => _realtimeStatus = status);
+    if (status == RealtimeStatus.connected) {
+      _snapshots.pausePolling();
+    } else if (status == RealtimeStatus.unavailable) {
+      _snapshots.resumePolling();
+    }
   }
 
   /// 更正到达时播报一次；同一段说明不重复念。
@@ -897,6 +913,8 @@ class _RoomPageState extends State<RoomPage> {
     _stage.removeListener(_onStageChanged);
     if (_session.ended) _stage.disposeSession();
     _stage.dispose();
+    // RT：先断实时连接，再释放同步器。
+    _realtime?.dispose();
     // CP6b：离开房间就停轮询，不留下未取消的计时器。
     _snapshots.removeListener(_onSnapshotsChanged);
     _snapshots.dispose();
@@ -974,6 +992,14 @@ class _RoomPageState extends State<RoomPage> {
       _snapshots.markEnded();
     } else {
       _snapshots.start();
+      // RT：能力未开启时静默使用轮询；连接成功后暂停轮询。
+      _realtime = RealtimeClient(
+        sessionId: _session.id,
+        gatewayBase: kGatewayBase,
+        onSnapshot: (snapshot) => _snapshots.applyRealtime(snapshot),
+        onStatusChanged: _onRealtimeStatus,
+      );
+      unawaited(_realtime!.start());
     }
     // CP5a：舞台可见性首次读取；失败时保持默认 static。
     // CP6a：读完后按可见性校准模式，避免重进房间时界面与实际呈现不一致。
@@ -1559,6 +1585,20 @@ class _RoomPageState extends State<RoomPage> {
                               // CP6b：同步状态一行。五类状态各有自己的话，
                               // 断网、跳号与"一切都好"不会被说成同一件事。
                               _syncStatusLine(theme),
+                              if (_realtimeStatus == RealtimeStatus.connected) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  '实时更新已连接；断线会自动回到快照。',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ] else if (_realtimeStatus ==
+                                  RealtimeStatus.unavailable) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  '实时更新暂不可用，仍可查看最后确认状态。',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
                               const SizedBox(height: 4),
                               Text('控制版本：v${_session.controlVersion}'),
                               if (!_session.ended &&
