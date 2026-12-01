@@ -10,6 +10,7 @@
       ct3  会话结束后读取音频返回 410
       ct5  合成服务不可达时音频读取失败，文字回合不受影响
       ct6  共享显示下读取音频返回 403
+      ct8  TG10：待确认时回复与合成文本都不出现比分；已确认时作为对照给出比分
 
     脚本自己启动 gateway（18080）、facts（18081）、companion（18082）、tts（18087），
     不触碰已在运行的服务；只使用演示场次 demo-001，结束时清理本脚本建立的会话与语音包。
@@ -25,7 +26,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ct1', 'ct2', 'ct3', 'ct5', 'ct6', 'ct7', 'all')]
+    [ValidateSet('ct1', 'ct2', 'ct3', 'ct5', 'ct6', 'ct7', 'ct8', 'all')]
     [string]$Case = 'all',
 
     [string]$ReportPath
@@ -46,6 +47,7 @@ $personalSession = 'ws_ct_p_' + $suffix
 $endedSession = 'ws_ct_e_' + $suffix
 $sharedSession = 'ws_ct_s_' + $suffix
 $failSession = 'ws_ct_f_' + $suffix
+$pendingSession = 'ws_ct_pending_' + $suffix
 
 if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
     Write-Host '[FAIL] 缺少 .env.local' -ForegroundColor Red
@@ -161,11 +163,12 @@ function Stop-Svc {
 $procs = @()
 $ttsProc = $null
 try {
-    foreach ($sid in @($personalSession, $endedSession, $sharedSession, $failSession)) {
+    foreach ($sid in @($personalSession, $endedSession, $sharedSession, $failSession, $pendingSession)) {
         Invoke-Sql ("insert into app.watch_sessions (session_id, match_id, subject_kind, state, mode, expires_at, last_seen_at) values ('$sid', 'demo-001', 'guest', 'active', 'quiet', now() + interval '2 hours', now()) on conflict (session_id) do nothing") | Out-Null
     }
     Invoke-Sql ("update app.watch_sessions set state = 'ended', ended_at = now() where session_id = '{0}'" -f $endedSession) | Out-Null
     Invoke-Sql ("update app.watch_sessions set display_mode = 'shared' where session_id = '{0}'" -f $sharedSession) | Out-Null
+    Invoke-Sql ("insert into app.watch_sessions (session_id, match_id, subject_kind, state, mode, quiet, text_only, expires_at, last_seen_at, spoiler_mode) values ('{0}', 'demo-001', 'guest', 'active', 'quiet', false, false, now() + interval '2 hours', now(), 'fast') on conflict (session_id) do nothing" -f $pendingSession) | Out-Null
 
     $procs += Start-Svc -Name 'gateway' -Base $gatewayBase -EnvVars @{ GATEWAY_ADDR = '127.0.0.1:18080' }
     $procs += Start-Svc -Name 'facts' -Base $factsBase -EnvVars @{ FACTS_ADDR = '127.0.0.1:18081' }
@@ -312,6 +315,45 @@ try {
         }
     }
 
+    if ($Case -eq 'ct8' -or $Case -eq 'all') {
+        # TG10（SC2 声音媒介）：待确认时，回复与送进合成的文本都不许出现比分；已确认时作对照。
+        $ask = '现在比分多少'
+        $getReply = {
+            param([string]$content)
+            $idx = $content.IndexOf('event: reply.ready')
+            if ($idx -lt 0) { return '' }
+            $seg = $content.Substring($idx)
+            $m = [regex]::Match($seg, 'data: (\{[^\r\n]+\})')
+            if (-not $m.Success) { return '' }
+            try { return ($m.Groups[1].Value | ConvertFrom-Json).text } catch { return '' }
+        }
+
+        Invoke-Sql ("insert into app.conflict_clusters (cluster_id, match_id, slot, status, strategy) values ('tg10-conflict', 'demo-001', 'goal_event', 'waiting', 'wait') on conflict (cluster_id) do nothing") | Out-Null
+        Invoke-Sql ("update app.match_snapshots set completeness='conflicted', state='conflicted' where match_id='demo-001'") | Out-Null
+        $n1 = [guid]::NewGuid().ToString()
+        $o1 = Invoke-Api -Base $companionBase -Method POST -Path '/v1/companion-turns' -Body ([ordered]@{ session_id = $pendingSession; origin = 'user_text'; text = $ask; client_nonce = $n1 }) -Headers @{ 'Idempotency-Key' = $n1 }
+        Start-Sleep -Seconds 2
+        $t1 = Invoke-Api -Base $companionBase -Method GET -Path ('/v1/companion-turns/' + $o1.Json.turn_id)
+        $e1 = Invoke-Api -Base $companionBase -Method GET -Path ('/v1/companion-turns/' + $o1.Json.turn_id + '/events') -TimeoutSec 15
+        $text1 = & $getReply ([string]$e1.Content)
+        Check -Name 'C8 待确认时回复不冒充比分' -Ok ($t1.Json.state -eq 'presented' -and $text1 -match '核对|不一致|不给结论|无法确认|等待' -and $text1 -notmatch '\d+\s*[比:：]\s*\d+') `
+            -Detail ('状态 {0} 文本「{1}」' -f $t1.Json.state, $text1)
+        $hasAudio1 = $e1.Content -match 'event: audio.ready'
+        Check -Name 'C8 待确认时声音同样安全' -Ok (-not ($hasAudio1 -and $text1 -match '\d+\s*[比:：]\s*\d+')) `
+            -Detail ('音频事件 {0}；文本「{1}」' -f $(if ($hasAudio1) { '出现' } else { '未出现' }), $text1)
+
+        Invoke-Sql ("delete from app.conflict_clusters where cluster_id='tg10-conflict'") | Out-Null
+        Invoke-Sql ("update app.match_snapshots set completeness='confirmed', state='confirmed' where match_id='demo-001'") | Out-Null
+        $n2 = [guid]::NewGuid().ToString()
+        $o2 = Invoke-Api -Base $companionBase -Method POST -Path '/v1/companion-turns' -Body ([ordered]@{ session_id = $pendingSession; origin = 'user_text'; text = $ask; client_nonce = $n2 }) -Headers @{ 'Idempotency-Key' = $n2 }
+        Start-Sleep -Seconds 2
+        $t2 = Invoke-Api -Base $companionBase -Method GET -Path ('/v1/companion-turns/' + $o2.Json.turn_id)
+        $e2 = Invoke-Api -Base $companionBase -Method GET -Path ('/v1/companion-turns/' + $o2.Json.turn_id + '/events') -TimeoutSec 15
+        $text2 = & $getReply ([string]$e2.Content)
+        Check -Name 'C8 对照：已确认时给出比分' -Ok ($t2.Json.state -eq 'presented' -and $text2 -match '比分是') `
+            -Detail ('状态 {0} 文本「{1}」' -f $t2.Json.state, $text2)
+    }
+
     $failed = @($script:checks | Where-Object { -not $_.Ok })
     Write-Host ''
     if ($failed.Count -eq 0) {
@@ -327,10 +369,11 @@ try {
     }
 
     if ($failed.Count -gt 0) { exit 1 }
+
 } finally {
     Stop-Svc $ttsProc
     foreach ($p in $procs) { Stop-Svc $p }
-    foreach ($sid in @($personalSession, $endedSession, $sharedSession, $failSession)) {
+    foreach ($sid in @($personalSession, $endedSession, $sharedSession, $failSession, $pendingSession)) {
         try {
             Invoke-Sql ("delete from app.companion_turns where session_id = '{0}'" -f $sid) | Out-Null
             Invoke-Sql ("delete from app.watch_sessions where session_id = '{0}'" -f $sid) | Out-Null
