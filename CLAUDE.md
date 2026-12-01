@@ -4,26 +4,13 @@
 
 **核心命题：本项目不是"做一个会聊天的角色"，而是做一项可被证明的用户承诺——比赛事实可解释、用户控制优先、资料可删除、能力可回退。** 任何便利都不能越过这条线。
 
+**本文件的写法：只写长期成立的规则**（红线、模块边界、工作方式、验收分工）。阶段进度、服务数量、迁移编号、完整命令清单这类会随时间变化的事实，放在 `docs/handover/` 与 `README.md`，正文只保留一句指向。
+
 ## 1. 当前阶段
 
-**S0–S5 与各能力阶段（D / I / F / E / VP / CP / DA / OC / SP / RT / DB）已交付；58–61 号尚未开始。**
+**S0–S5 与各能力阶段（D / I / F / E / VP / CP / DA / OC / SP / RT / DB）已交付；58–61 号尚未开始。** 进度与阶段口径以 `docs/acceptance/`、`docs/handover/` 为准；未决问题（阶段命名、阶段 F 完成口径）见 `docs/handover/CLAUDE-阶段描述-问题卡.md`。
 
-已交付范围以 `docs/acceptance/` 与 `docs/handover/` 的记录为准，不以本文件的概述为准：
-
-- 环境与骨架：S0–S5（环境基线、本地依赖、契约起点、用户控制、隐私删除、评测基线）；
-- 服务与能力：D1–D7、I1–I5、F1–F5、E1、VP1–VP3、CP1–CP6d、DA1–DA3、OC1–OC5、SP1–SP3、RT1–RT4、DB1–DB4；
-- 仓库现状：八个服务（`gateway/facts/companion/realtime/privacy/director/voice/tts`）、契约 1.19.0、迁移 `0001–0025`、门禁 `acceptance.ps1`。
-
-**尚未开始**：58（安全、隐私、可观测与故障演练）、59（端到端验收与发布门禁）、60（灰度发布、回滚与生产运行）、61（版本复盘与下一阶段提案）。
-
-以下仍属**首轮非目标**，不要去补，除非有对应的任务契约与决策记录：
-
-- 真实赛事数据源与真实模型供应商接入
-- 身份提供方选型、计费
-- 生产网络拓扑与正式发布审批
-- 跨场记忆、赛后通知、主动发言的默认开启——相关 `FEATURE_*` 默认 `false`，开启属于产品决策
-
-阶段命名与完成口径仍在讨论中，见 `docs/handover/CLAUDE-阶段描述-问题卡.md`。
+**首轮非目标**（除非有任务契约与决策记录，不要去补）：真实赛事数据源与模型供应商接入、身份提供方选型、计费、生产网络拓扑与正式发布审批、任何 `FEATURE_*` 的默认开启。
 
 ## 2. 红线（任何任务都不可越过）
 
@@ -140,33 +127,15 @@
 
 ## 10. 命令
 
-以下命令已可用；任一门禁失败时停在该阶段，不要绕过或放宽检查。
-
-注意：`check-services.ps1` 目前只覆盖六个服务；voice（8086）与 tts（8087）需单独构建并手工验证健康端点。`acceptance.ps1` 不带 `-ProductDocsRoot`（或环境变量 `FOOTBALL_PRODUCT_DOCS`）时，词汇一致性检查判为"未配置"，阶段不放行。
+完整命令清单见 `README.md`「运行入口（完整命令）」，本文不再复述。最常用的三条：
 
 ```powershell
-# S0 环境验收
-pwsh scripts/verify-env.ps1
-pwsh scripts/check-defaults.ps1
-
-# S1 本地依赖
-docker compose --env-file .env.local -f infrastructure/compose/compose.yaml up -d
-docker compose -f infrastructure/compose/compose.yaml exec postgres pg_isready -U app
-
-# S2 服务与契约
-# 注意：工作区根不是 Go 模块，`go build ./...` 在根目录会失败，按模块逐个构建
+pwsh scripts/dev-up.ps1
 go build ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/... ./services/voice/... ./services/tts/...
-go vet ./packages/gokit/... ./services/gateway/... ./services/facts/... ./services/companion/... ./services/realtime/... ./services/privacy/... ./services/director/... ./services/voice/... ./services/tts/...
-pwsh scripts/check-services.ps1
-pwsh scripts/check-contracts.ps1
-
-# S2 用户端
-cd apps/companion_client; flutter analyze
-cd apps/companion_client; flutter build web
-
-# 汇总门禁：每个阶段一条，阶段代号见脚本 ValidateSet（如 D1–D7、OC1–OC5、RT1–RT4、DB1–DB4）
-pwsh scripts/acceptance.ps1 -Stage DB1 -ProductDocsRoot product/docs
+pwsh scripts/acceptance.ps1 -Stage <代号> -ProductDocsRoot product/docs
 ```
+
+门禁失败时停在该阶段，不要绕过或放宽检查。
 
 ## 11. 提交与审阅
 
