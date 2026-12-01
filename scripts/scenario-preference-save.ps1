@@ -175,13 +175,13 @@ try {
     Check '偏好可暂停' ($r.Status -eq 200 -and $r.Json.state -eq 'paused')
 
     # 共享显示：服务端拒绝私人资料
-    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'shared' }
+    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'shared' } $hdr
     Check '切到共享显示' ($r.Status -eq 200 -and $r.Json.display_mode -eq 'shared')
     $r = Invoke-Api 'GET' '/v1/preferences' $null $hdr
     Check '共享显示下读取偏好被拒' ($r.Status -eq 403 -and $r.Json.code -eq 'unauthorized_scope') ("status=" + $r.Status)
     $r = Invoke-Api 'GET' '/v1/subjects/me' $null $hdr
     Check '共享显示下读取主体被拒' ($r.Status -eq 403 -and $r.Json.code -eq 'unauthorized_scope')
-    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'personal' }
+    $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/environment" @{ display_mode = 'personal' } $hdr
     Check '切回个人显示' ($r.Status -eq 200 -and $r.Json.visibility_profile -eq 'private')
 
     $r = Invoke-Api 'DELETE' "/v1/preferences/$prefID" $null $hdr

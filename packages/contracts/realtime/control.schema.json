@@ -1,0 +1,130 @@
+{
+  "title": "RealtimeControlMessage",
+  "description": "握手与订阅控制消息。任一消息都不得携带用户资料、原始音频或候选内容。",
+  "oneOf": [
+    { "$ref": "#/$defs/connection_ready" },
+    { "$ref": "#/$defs/subscribe" },
+    { "$ref": "#/$defs/snapshot" },
+    { "$ref": "#/$defs/snapshot_ack" },
+    { "$ref": "#/$defs/resume" },
+    { "$ref": "#/$defs/resume_ok" },
+    { "$ref": "#/$defs/ack" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "connection_ready": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "connection_id", "watch_session_id", "allowed_topics", "server_time"],
+      "properties": {
+        "type": { "const": "connection_ready" },
+        "connection_id": { "type": "string", "minLength": 1 },
+        "watch_session_id": { "type": "string", "minLength": 1 },
+        "allowed_topics": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/topic" }
+        },
+        "server_time": { "type": "string", "format": "date-time" }
+      }
+    },
+    "subscribe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "request_id", "watch_session_id", "topic"],
+      "properties": {
+        "type": { "const": "subscribe" },
+        "request_id": { "type": "string", "minLength": 1 },
+        "watch_session_id": { "type": "string", "minLength": 1 },
+        "topic": { "$ref": "#/$defs/topic" },
+        "last_snapshot_version": { "type": "integer", "minimum": 0 },
+        "resume_cursor": { "type": "string" }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "subscription_id", "snapshot", "sequence"],
+      "properties": {
+        "type": { "const": "snapshot" },
+        "subscription_id": { "type": "string", "minLength": 1 },
+        "sequence": { "type": "integer", "minimum": 0 },
+        "snapshot": { "type": "object" }
+      }
+    },
+    "snapshot_ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "subscription_id", "snapshot_version"],
+      "properties": {
+        "type": { "const": "snapshot_ack" },
+        "subscription_id": { "type": "string", "minLength": 1 },
+        "snapshot_version": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "resume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "subscription_id", "last_sequence", "last_snapshot_version", "control_version"],
+      "properties": {
+        "type": { "const": "resume" },
+        "subscription_id": { "type": "string", "minLength": 1 },
+        "last_sequence": { "type": "integer", "minimum": 0 },
+        "last_snapshot_version": { "type": "integer", "minimum": 0 },
+        "control_version": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "resume_ok": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "subscription_id", "sequence"],
+      "properties": {
+        "type": { "const": "resume_ok" },
+        "subscription_id": { "type": "string", "minLength": 1 },
+        "sequence": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "subscription_id", "highest_contiguous_sequence", "snapshot_version", "control_version"],
+      "properties": {
+        "type": { "const": "ack" },
+        "subscription_id": { "type": "string", "minLength": 1 },
+        "highest_contiguous_sequence": { "type": "integer", "minimum": 0 },
+        "snapshot_version": { "type": "integer", "minimum": 0 },
+        "control_version": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "code": {
+          "type": "string",
+          "enum": [
+            "TICKET_EXPIRED",
+            "TOPIC_NOT_ALLOWED",
+            "RESUME_SNAPSHOT_REQUIRED",
+            "SESSION_ENDED",
+            "CONTROL_VERSION_STALE",
+            "DELIVERY_CANCELLED",
+            "RATE_LIMITED",
+            "PROTOCOL_INVALID"
+          ]
+        },
+        "message": { "type": "string" }
+      }
+    },
+    "topic": {
+      "type": "string",
+      "enum": [
+        "watch_session.snapshot_changed",
+        "watch_session.control_changed",
+        "watch_session.correction",
+        "voice_turn.capture_changed"
+      ]
+    }
+  }
+}

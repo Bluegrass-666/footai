@@ -124,6 +124,16 @@ func (s *Store) CreateIdentityChallenge(ctx context.Context, sessionID string, d
 		return nil, ErrIdentityRequired
 	}
 
+	// 挑战作废后的会话冷却：锁定期内不允许再发起，也不删除旧挑战。
+	now := time.Now()
+	until, err := attemptLock(ctx, tx, sessionID, authAttemptIdentity)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureNotLocked(until, now, authAttemptIdentity); err != nil {
+		return nil, err
+	}
+
 	// 同一会话只保留一个未使用挑战，避免旧码与新码同时有效
 	if _, err := tx.Exec(ctx,
 		`delete from app.identity_challenges where session_id = $1 and used_at is null`,
@@ -158,6 +168,7 @@ func (s *Store) CreateIdentityChallenge(ctx context.Context, sessionID string, d
 }
 
 // ConfirmIdentity 校验一次性挑战，并把访客主体原地升级为 verified。
+// 同一挑战最多允许 MaxAuthAttempts 次失败；第 5 次失败作废挑战并给会话 15 分钟冷却。
 func (s *Store) ConfirmIdentity(ctx context.Context, challengeID, code string) (*Subject, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -165,18 +176,38 @@ func (s *Store) ConfirmIdentity(ctx context.Context, challengeID, code string) (
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var codeHash, sessionID, subjectID, sessionState string
+	var sessionID string
+	err = tx.QueryRow(ctx,
+		`select session_id from app.identity_challenges where challenge_id = $1`, challengeID).
+		Scan(&sessionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrChallengeInvalid
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// 先锁会话、再锁挑战；与 CreateIdentityChallenge 的锁顺序一致。
+	if err := lockSessionForAttempts(ctx, tx, sessionID); err != nil {
+		if errors.Is(err, ErrSessionNotFound) {
+			return nil, ErrChallengeInvalid
+		}
+		return nil, err
+	}
+
+	var codeHash, subjectID, sessionState string
 	var displayName *string
 	var usedAt *time.Time
 	var expiresAt time.Time
+	var attempts int
 	err = tx.QueryRow(ctx, `
-		select c.code_hash, c.session_id, c.display_name, c.used_at, c.expires_at,
+		select c.code_hash, c.display_name, c.used_at, c.expires_at, c.attempts,
 		       coalesce(s.subject_id, ''), s.state
 		from app.identity_challenges c
 		join app.watch_sessions s on s.session_id = c.session_id
 		where c.challenge_id = $1
 		for update of c`, challengeID).
-		Scan(&codeHash, &sessionID, &displayName, &usedAt, &expiresAt, &subjectID, &sessionState)
+		Scan(&codeHash, &displayName, &usedAt, &expiresAt, &attempts, &subjectID, &sessionState)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrChallengeInvalid
 	}
@@ -189,16 +220,49 @@ func (s *Store) ConfirmIdentity(ctx context.Context, challengeID, code string) (
 	case "deleted":
 		return nil, ErrSessionDeleted
 	}
-	if usedAt != nil || time.Now().After(expiresAt) {
+
+	now := time.Now()
+	until, err := attemptLock(ctx, tx, sessionID, authAttemptIdentity)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureNotLocked(until, now, authAttemptIdentity); err != nil {
+		return nil, err
+	}
+	if usedAt != nil || now.After(expiresAt) {
 		return nil, ErrChallengeInvalid
 	}
 	sum := sha256.Sum256([]byte(code))
 	if hex.EncodeToString(sum[:]) != codeHash {
+		attempts++
+		if _, err := tx.Exec(ctx,
+			`update app.identity_challenges set attempts = $2 where challenge_id = $1`,
+			challengeID, attempts); err != nil {
+			return nil, err
+		}
+		if attempts >= MaxAuthAttempts {
+			if _, err := tx.Exec(ctx,
+				`update app.identity_challenges set used_at = now() where challenge_id = $1`,
+				challengeID); err != nil {
+				return nil, err
+			}
+			if err := setAttemptLock(ctx, tx, sessionID, authAttemptIdentity,
+				now.Add(AuthAttemptCooldown)); err != nil {
+				return nil, err
+			}
+		}
+		// 失败计数必须先落库：直接返回错误会让 defer Rollback 把计数一起回滚。
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
 		return nil, ErrChallengeInvalid
 	}
 	if _, err := tx.Exec(ctx,
 		`update app.identity_challenges set used_at = now() where challenge_id = $1`,
 		challengeID); err != nil {
+		return nil, err
+	}
+	if err := clearAttempts(ctx, tx, sessionID, authAttemptIdentity); err != nil {
 		return nil, err
 	}
 

@@ -20,6 +20,25 @@ const String kCompanionBaseUrl = String.fromEnvironment(
   defaultValue: 'http://127.0.0.1:8082',
 );
 
+/// 合成服务地址。音频只在合成服务上取，问答服务不转发字节。
+const String kTtsBaseUrl = String.fromEnvironment(
+  'TTS_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8087',
+);
+
+/// gateway 地址。许可与召回都在这里，界面只读。
+const String kGatewayBaseUrl = String.fromEnvironment(
+  'GATEWAY_BASE_URL',
+  defaultValue: 'http://127.0.0.1:8080',
+);
+
+/// 一段音频的读取地址。会话参数用于服务端再核对一次资格。
+String speechAudioUrl(String speechId, String sessionId) {
+  final id = Uri.encodeComponent(speechId);
+  final sid = Uri.encodeQueryComponent(sessionId);
+  return '$kTtsBaseUrl/v1/speech/$id/audio?session_id=$sid';
+}
+
 /// 服务端返回的错误。
 class AskApiException implements Exception {
   AskApiException(this.code, this.message, {this.statusCode, this.requestId});
@@ -260,5 +279,148 @@ class AskApi {
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
         '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
         '${hex.substring(20)}';
+  }
+}
+
+/// CP4b：一条可以被提起的已保存内容。界面只用来显示"这是什么、为什么"。
+class RecallItem {
+  const RecallItem({
+    required this.kind,
+    required this.purpose,
+    required this.recalledBecause,
+    required this.needsReview,
+    this.expiresAt,
+  });
+
+  final String kind;
+  final String purpose;
+  final String recalledBecause;
+  final bool needsReview;
+  final String? expiresAt;
+
+  /// 到期展示：未设置说"需复核"，不声称永久有效。
+  String get expiryLabel {
+    final raw = expiresAt;
+    if (raw == null) return '还没有设置到期';
+    final at = DateTime.tryParse(raw);
+    if (at == null) return '到期：$raw';
+    return '到期：${at.toLocal().toString().split('.').first}';
+  }
+
+  /// 观赛类偏好用 match_preference，其余用 expression_preference。
+  String get consentType =>
+      (kind == 'team_preference' || kind == 'explains_terms')
+      ? 'match_preference'
+      : 'expression_preference';
+
+  /// 共同记录没有许可卡，只能删除；这类不在本轮给"关掉"入口。
+  bool get canClose => kind != 'shared_record';
+
+  String get label {
+    switch (kind) {
+      case 'info_density':
+        return '信息密度';
+      case 'sound_mode':
+        return '声音方式';
+      case 'low_motion_default':
+        return '低动态';
+      case 'quiet_default':
+        return '默认安静';
+      case 'team_preference':
+        return '主队偏好';
+      case 'explains_terms':
+        return '解释术语';
+      case 'shared_record':
+        return '本场记录';
+      default:
+        return kind;
+    }
+  }
+}
+
+/// 一次召回查询的结果：条目，或一句需要让用户知道的说明。
+class RecallResult {
+  const RecallResult({this.items = const [], this.note = ''});
+  final List<RecallItem> items;
+  final String note;
+}
+
+/// 召回上下文客户端（gateway）。查询失败不影响本场问答。
+class RecallApi {
+  RecallApi({String? baseUrl, http.Client? client})
+    : _baseUrl = baseUrl ?? kGatewayBaseUrl,
+      _client = client ?? http.Client();
+
+  final String _baseUrl;
+  final http.Client _client;
+
+  /// 读取本回合可被提起的已保存内容。
+  ///
+  /// 404（开关关闭）、403（共享显示）、409（删除处理中）都翻译成一句说明，
+  /// 不当作错误弹窗——用户不需要为一次可放弃能力看到报错。
+  Future<RecallResult> fetchRecall({
+    required String sessionId,
+    String task = 'general',
+  }) async {
+    try {
+      final response = await _client
+          .get(
+            Uri.parse('$_baseUrl/v1/recall-context?task=$task'),
+            headers: {'X-Watch-Session': sessionId},
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
+        final raw = (json['items'] as List<dynamic>? ?? const []);
+        final items = raw.map((entry) {
+          final m = entry as Map<String, dynamic>;
+          return RecallItem(
+            kind: (m['kind'] as String?) ?? '',
+            purpose: (m['purpose'] as String?) ?? '',
+            recalledBecause: (m['recalled_because'] as String?) ?? '',
+            needsReview: (m['needs_review'] as bool?) ?? false,
+            expiresAt: m['expires_at'] as String?,
+          );
+        }).toList();
+        return RecallResult(items: items);
+      }
+      if (response.statusCode == 409) {
+        return const RecallResult(note: '正在删除，期间不引用任何已保存内容。');
+      }
+      if (response.statusCode == 403) {
+        return const RecallResult(note: '此设备暂不能查看私人资料。');
+      }
+      return const RecallResult();
+    } catch (_) {
+      return const RecallResult();
+    }
+  }
+
+  /// 关掉一项：撤回对应的许可卡。撤回立即生效，不做二次挽留。
+  Future<bool> revokeConsent({
+    required String sessionId,
+    required String consentType,
+    required String scope,
+  }) async {
+    try {
+      final response = await _client
+          .post(
+            Uri.parse('$_baseUrl/v1/consents'),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Watch-Session': sessionId,
+              'Idempotency-Key': AskApi._uuidV4(),
+            },
+            body: jsonEncode({
+              'consent_type': consentType,
+              'scope': scope,
+              'state': 'revoked',
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+      return response.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
   }
 }

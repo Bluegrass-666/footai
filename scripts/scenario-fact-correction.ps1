@@ -19,6 +19,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib-schedule-scenario.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envFile = Join-Path $repoRoot '.env.local'
 $binRoot = Join-Path $env:TEMP 'football-companion-bin'
@@ -72,6 +73,9 @@ function Invoke-Api {
 $oldFacts = $env:FACTS_ADDR
 $facts = $null
 try {
+    # 夹具自重置：demo-001 可能被上一次运行推到 confirmed，先恢复到等待态。
+    Initialize-ScheduleScenario
+    Reset-DemoMatchToWaiting
     $env:FACTS_ADDR = "127.0.0.1:$factsPort"
     $facts = Start-Process -FilePath (Join-Path $binRoot 'facts.exe') -PassThru -WindowStyle Hidden
     $ready = $false

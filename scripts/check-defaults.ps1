@@ -119,7 +119,9 @@ $requiredFeatures = @(
     'FEATURE_LIVE2D_HIGH_INTENSITY',
     'FEATURE_RESEARCH_RECRUITMENT',
     'FEATURE_STABLE_IDENTITY',
-    'FEATURE_IDENTITY_RECOVERY'
+    'FEATURE_IDENTITY_RECOVERY',
+    'FEATURE_RELATIONSHIP_MEMORY',
+    'FEATURE_REALTIME'
 )
 
 $configFiles = @($textFiles | Where-Object {
@@ -293,7 +295,7 @@ Write-Host ('扫描文件: {0} 个（其中配置文件 {1} 个）' -f $textFile
 Write-Host ''
 
 $checks = @(
-    'FEATURE_* 默认关闭且八项齐全',
+    'FEATURE_* 默认关闭且十项齐全',
     '无真实密钥前缀',
     '无外部服务地址',
     '.env.local 未入库',

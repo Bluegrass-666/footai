@@ -1,0 +1,21 @@
+{
+  "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "brands": [
+    {
+      "brand": "Chromium",
+      "version": "158"
+    },
+    {
+      "brand": "Not.A/Brand",
+      "version": "24"
+    },
+    {
+      "brand": "Google Chrome",
+      "version": "158"
+    }
+  ],
+  "room_has_spoiler": true,
+  "says_ended": true,
+  "says_no_more": true,
+  "screenshot": "C:\\Users\\PC\\AppData\\Local\\Temp\\cp6-win-shots\\chrome-verify-ended.png"
+}

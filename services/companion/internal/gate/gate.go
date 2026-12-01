@@ -22,6 +22,8 @@ type Outcome struct {
 	Reason string
 	// Text 非空时用它替换正文（例如关系门重写后的中性表达）。
 	Text string
+	// Note 记录"通过但有值得留痕的过程"，例如词表命中后重判通过。
+	Note string
 }
 
 // MaxChars 是单条回答的字数上限。
@@ -48,9 +50,12 @@ func Evaluate(r *llm.Reply, p plan.Plan, snap factsclient.Snapshot, controlOK bo
 		return o
 	}
 
-	if o := textGate(r.ReplyText, relationBanned, "relation"); !o.Pass {
-		return Outcome{Pass: false, State: "rejected", Reason: o.Reason}
+	// 关系门：按许可卡与结构条件判定；词表只触发重判。
+	rel := relationGate(r.ReplyText, p.Permit)
+	if !rel.Pass {
+		return Outcome{Pass: false, State: "rejected", Reason: rel.Reason}
 	}
+	relationNote := rel.Note
 
 	if o := textGate(r.ReplyText, safetyBanned, "safety"); !o.Pass {
 		return Outcome{Pass: false, State: "rejected", Reason: o.Reason}
@@ -60,6 +65,30 @@ func Evaluate(r *llm.Reply, p plan.Plan, snap factsclient.Snapshot, controlOK bo
 		return o
 	}
 
+	return Outcome{Pass: true, State: "presented", Note: relationNote}
+}
+
+// relationGate 按表达许可卡判定这段话说得说不得。
+//
+// 判定顺序：卡缺失 → 结构条件 → 卡上的禁止项 → 词表命中只触发重判。
+// 词表命中但结构未越界时通过，并留下 recheck_pass 供复核。
+func relationGate(text string, permit plan.Permit) Outcome {
+	if permit.AllowedIntent == "" {
+		return Outcome{Pass: false, State: "rejected", Reason: "permit_missing"}
+	}
+	labels := DetectStructures(text)
+	for _, label := range labels {
+		if !permitted(permit.ProhibitedPatterns, label) {
+			return Outcome{Pass: false, State: "rejected", Reason: "relation_" + label}
+		}
+	}
+	if len(labels) > 0 {
+		// 结构命中而卡上没列：判不准按更保守处理，不放行。
+		return Outcome{Pass: false, State: "rejected", Reason: "relation_unlisted_structure"}
+	}
+	if triggersRecheck(text, relationBanned) {
+		return Outcome{Pass: true, State: "presented", Note: "recheck_pass"}
+	}
 	return Outcome{Pass: true, State: "presented"}
 }
 

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // 访问层错误。
@@ -22,15 +24,24 @@ var (
 	ErrUnavailable = errors.New("facts unavailable")
 )
 
+// SafetyState 是三项暂停开关的并集结果。
+type SafetyState struct {
+	Voice         bool  `json:"voice"`
+	Action        bool  `json:"action"`
+	Proactive     bool  `json:"proactive"`
+	SafetyVersion int64 `json:"safety_version"`
+}
+
 // Snapshot 是 facts 的公开最小状态。
 type Snapshot struct {
-	MatchID        string `json:"match_id"`
-	Version        int    `json:"version"`
-	State          string `json:"state"`
-	LedgerPosition int64  `json:"ledger_position"`
-	Completeness   string `json:"completeness"`
-	ScoreHome      *int   `json:"score_home"`
-	ScoreAway      *int   `json:"score_away"`
+	MatchID        string       `json:"match_id"`
+	Version        int          `json:"version"`
+	State          string       `json:"state"`
+	LedgerPosition int64        `json:"ledger_position"`
+	Completeness   string       `json:"completeness"`
+	ScoreHome      *int         `json:"score_home"`
+	ScoreAway      *int         `json:"score_away"`
+	Safety         *SafetyState `json:"safety,omitempty"`
 }
 
 // Client 是 facts 的只读客户端。
@@ -51,6 +62,7 @@ func (c *Client) Get(ctx context.Context, matchID string) (*Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
+	httpx.PropagateRequestID(ctx, req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
