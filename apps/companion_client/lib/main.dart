@@ -327,7 +327,11 @@ class _ResumePageState extends State<ResumePage> {
 
     try {
       final response = await http
-          .get(Uri.parse('$kGatewayBase/v1/watch-sessions/${widget.sessionId}'))
+          .get(
+            Uri.parse('$kGatewayBase/v1/watch-sessions/${widget.sessionId}'),
+            // 续接/直链也必须带会话头：网关对会话端点做绑定校验，缺头直接 400。
+            headers: {'X-Watch-Session': widget.sessionId},
+          )
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 404) {
