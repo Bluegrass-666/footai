@@ -3,6 +3,7 @@
 // 不联网：票据请求用 MockClient，链路用假实现。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:companion_client/match_room/snapshot_store.dart';
 import 'package:companion_client/realtime/realtime_client.dart';
@@ -36,6 +37,8 @@ RealtimeClient _client({
   void Function(Uri uri)? onUri,
   void Function(SnapshotInfo snapshot)? onSnapshot,
   void Function()? onGap,
+  RealtimeLink Function(Uri uri)? connector,
+  Duration Function(int attempt)? backoff,
 }) {
   final client = MockClient((request) async {
     if (ticketStatus != 201) return http.Response('{}', ticketStatus);
@@ -56,12 +59,14 @@ RealtimeClient _client({
     sessionId: 's1',
     gatewayBase: 'http://127.0.0.1:8080',
     client: client,
-    connector: (uri) {
-      onUri?.call(uri);
-      return link ?? _FakeLink();
-    },
+    connector: connector ??
+        (uri) {
+          onUri?.call(uri);
+          return link ?? _FakeLink();
+        },
     onSnapshot: onSnapshot,
     onGap: onGap,
+    backoff: backoff,
   );
 }
 
@@ -197,7 +202,7 @@ void main() {
     final link = _FakeLink();
     final realtime = _client(ticketStatus: 201, link: link);
     await realtime.start();
-    link.push({'type': 'error', 'code': 'SESSION_ENDED', 'message': '本场已结束。'});
+    link.push({'type': 'error', 'code': 'PROTOCOL_INVALID', 'message': '实时更新暂不可用。'});
     await Future<void>.delayed(Duration.zero);
 
     expect(realtime.status, RealtimeStatus.unavailable);
@@ -263,6 +268,83 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(applied, [5, 6]);
+    realtime.dispose();
+  });
+
+  test('退避基数为 1/2/4/8/16 秒且带抖动', () {
+    for (var attempt = 1; attempt <= 5; attempt++) {
+      final base = 1 << (attempt - 1);
+      final delay = backoffFor(attempt, random: Random(7));
+      expect(
+        delay.inMilliseconds,
+        inInclusiveRange(base * 800, base * 1200),
+        reason: '第 $attempt 次退避应在 ${base}s 的 ±20% 内',
+      );
+    }
+  });
+
+  test('连续失败达到上限后停止重试', () async {
+    var ticketCalls = 0;
+    final client = MockClient((_) async {
+      ticketCalls += 1;
+      return http.Response('{}', 500);
+    });
+    final realtime = RealtimeClient(
+      sessionId: 's1',
+      gatewayBase: 'http://127.0.0.1:8080',
+      client: client,
+      connector: (_) => _FakeLink(),
+      backoff: (_) => Duration.zero,
+      maxAttempts: 1,
+    );
+    await realtime.start();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    expect(ticketCalls, 2, reason: '首次申请加一次重试后停止');
+    expect(realtime.status, RealtimeStatus.unavailable);
+    realtime.dispose();
+  });
+
+  test('重连时用游标续接', () async {
+    final link1 = _FakeLink();
+    final link2 = _FakeLink();
+    var calls = 0;
+    final realtime = _client(
+      ticketStatus: 201,
+      connector: (_) => calls++ == 0 ? link1 : link2,
+      backoff: (_) => const Duration(hours: 1),
+    );
+    await realtime.start();
+    _pushReady(link1);
+    _pushBaseline(link1);
+    await Future<void>.delayed(Duration.zero);
+    expect(realtime.status, RealtimeStatus.connected);
+
+    // 模拟断线，再由用户手动重试（避免自动退避的计时器干扰）。
+    link1.close();
+    await Future<void>.delayed(Duration.zero);
+    await realtime.retry();
+    _pushReady(link2);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(link2.sent.any((m) => m.contains('"type":"resume"')), isTrue);
+    expect(link2.sent.any((m) => m.contains('"last_sequence":0')), isTrue);
+    realtime.dispose();
+  });
+
+  test('会话结束后进入关闭且不再重连', () async {
+    final link = _FakeLink();
+    final realtime = _client(
+      ticketStatus: 201,
+      link: link,
+      backoff: (_) => Duration.zero,
+    );
+    await realtime.start();
+    _pushReady(link);
+    link.push({'type': 'error', 'code': 'SESSION_ENDED', 'message': '本场已结束。'});
+    await Future<void>.delayed(Duration.zero);
+
+    expect(realtime.status, RealtimeStatus.closed);
     realtime.dispose();
   });
 

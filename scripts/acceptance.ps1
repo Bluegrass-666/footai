@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -469,6 +469,12 @@ $scenarioMap = @{
     )
     'RT2' = @(
         'scripts/scenario-rt2.ps1'
+    )
+    'RT3' = @(
+        'scripts/scenario-rt3.ps1'
+    )
+    'RT4' = @(
+        'scripts/scenario-rt4.ps1'
     )
     'OC5' = @(
         'scripts/scenario-ops-unauthorized.ps1',

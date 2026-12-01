@@ -756,7 +756,7 @@ class RoomPage extends StatefulWidget {
   State<RoomPage> createState() => _RoomPageState();
 }
 
-class _RoomPageState extends State<RoomPage> {
+class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   late SessionInfo _session = widget.session;
 
   /// CP6a：界面上唯一的模式词。由会话初始状态推断，之后由用户选择。
@@ -834,7 +834,8 @@ class _RoomPageState extends State<RoomPage> {
     setState(() => _realtimeStatus = status);
     if (status == RealtimeStatus.connected) {
       _snapshots.pausePolling();
-    } else if (status == RealtimeStatus.unavailable) {
+    } else if (status == RealtimeStatus.unavailable ||
+        status == RealtimeStatus.closed) {
       _snapshots.resumePolling();
     }
   }
@@ -913,6 +914,7 @@ class _RoomPageState extends State<RoomPage> {
     _stage.removeListener(_onStageChanged);
     if (_session.ended) _stage.disposeSession();
     _stage.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     // RT：先断实时连接，再释放同步器。
     _realtime?.dispose();
     // CP6b：离开房间就停轮询，不留下未取消的计时器。
@@ -1006,6 +1008,16 @@ class _RoomPageState extends State<RoomPage> {
     // CP6a：读完后按可见性校准模式，避免重进房间时界面与实际呈现不一致。
     unawaited(_syncModeFromStage());
     _stage.addListener(_onStageChanged);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// 后台恢复：先核对本场与快照，再尝试续接；不自动重开声音。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (!mounted || _session.ended || _deleted) return;
+    unawaited(_snapshots.refresh());
+    unawaited(_realtime?.retry());
   }
 
   /// 读取舞台配置，并在用户没有手动选过模式时与之对齐。

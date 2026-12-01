@@ -35,6 +35,8 @@ func (f *fakeWriter) write(_ context.Context, v any) error {
 	return nil
 }
 
+func (f *fakeWriter) shutdown(_ string) {}
+
 func (f *fakeWriter) messages() []map[string]any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -78,7 +80,7 @@ func newTestHub(t *testing.T) (*Hub, *fakeSource, *sessionWatch) {
 	server := httptest.NewServer(src.handler())
 	t.Cleanup(server.Close)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	hub := NewHub(gateway.New(server.URL), logger)
+	hub := NewHub(gateway.New(server.URL), logger, NewStats())
 	sub := &Subscription{ID: "sub_1", SessionID: "s1", Topic: "watch_session.snapshot_changed", ws: &fakeWriter{}}
 	hub.Add(sub, Seed{Valid: true, SnapshotVersion: 5, FactStatus: "confirmed", ControlVersion: 1, State: "active"})
 	t.Cleanup(func() { hub.Remove(sub) })
@@ -131,7 +133,7 @@ func TestWatcherControlTopicIsIndependent(t *testing.T) {
 	server := httptest.NewServer(src.handler())
 	t.Cleanup(server.Close)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	hub := NewHub(gateway.New(server.URL), logger)
+	hub := NewHub(gateway.New(server.URL), logger, NewStats())
 	sub := &Subscription{ID: "sub_c", SessionID: "s1", Topic: "watch_session.control_changed", ws: &fakeWriter{}}
 	hub.Add(sub, Seed{Valid: true, SnapshotVersion: 5, FactStatus: "confirmed", ControlVersion: 1, State: "active"})
 	t.Cleanup(func() { hub.Remove(sub) })

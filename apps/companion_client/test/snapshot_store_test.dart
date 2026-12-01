@@ -153,6 +153,30 @@ void main() {
       expect(store.snapshot!.version, 6);
       expect(store.snapshot!.scoreHome, 2);
     });
+
+    test('暂停后恢复会立刻再读一次', () async {
+      var calls = 0;
+      final store = SnapshotStore(
+        matchId: 'demo-001',
+        baseUrl: 'http://127.0.0.1:1',
+        client: MockClient((_) async {
+          calls += 1;
+          return http.Response(body(5), 200);
+        }),
+        pollInterval: const Duration(hours: 1),
+        clock: () => DateTime(2026, 12, 1, 12),
+      );
+      addTearDown(store.dispose);
+
+      store.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 1);
+
+      store.pausePolling();
+      store.resumePolling();
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 2, reason: '实时失败后恢复轮询要立刻补一次');
+    });
   });
 
   group('跳号与重取', () {

@@ -24,13 +24,23 @@ type Server struct {
 	Tickets        *TicketStore
 	Gateway        *gateway.Client
 	Hub            *Hub
+	Stats          *Stats
 	Logger         *slog.Logger
 	OriginPatterns []string
 }
 
-// Register 挂载握手路由；只在 FEATURE_REALTIME 开启时调用。
+// Register 挂载握手与健康摘要；只在 FEATURE_REALTIME 开启时调用。
 func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/connect", s.handleConnect)
+	mux.HandleFunc("GET /v1/realtime/health", s.handleHealth)
+}
+
+// handleHealth 只返回元数据；不含会话、主题名单或消息内容。
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	stats := s.Stats.Snapshot()
+	stats["service"] = "realtime"
+	stats["level"] = "ok"
+	httpx.WriteJSON(w, http.StatusOK, stats)
 }
 
 type clientMessage struct {
@@ -39,12 +49,27 @@ type clientMessage struct {
 	WatchSessionID string `json:"watch_session_id"`
 	Topic          string `json:"topic"`
 	SubscriptionID string `json:"subscription_id"`
+	LastSequence   int64  `json:"last_sequence"`
 }
 
 type wsConn struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
 	subs map[string]*Subscription
+
+	windowStart time.Time
+	windowCount int
+}
+
+// allowMessage 限制单连接每秒的客户端消息数，避免订阅风暴。
+func (c *wsConn) allowMessage() bool {
+	now := time.Now()
+	if now.Sub(c.windowStart) > time.Second {
+		c.windowStart = now
+		c.windowCount = 0
+	}
+	c.windowCount++
+	return c.windowCount <= 20
 }
 
 func (c *wsConn) write(ctx context.Context, v any) error {
@@ -77,6 +102,10 @@ func (c *wsConn) errorCode(ctx context.Context, code, message string) {
 	_ = c.write(ctx, map[string]any{"type": "error", "code": code, "message": message})
 }
 
+func (c *wsConn) shutdown(reason string) {
+	_ = c.conn.Close(websocket.StatusPolicyViolation, reason)
+}
+
 func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	// 首选握手头；浏览器无法附加自定义头时退到查询参数（票据 60 秒、单次使用）。
 	ticket := strings.TrimSpace(r.Header.Get("X-Realtime-Ticket"))
@@ -84,11 +113,13 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		ticket = strings.TrimSpace(r.URL.Query().Get("ticket"))
 	}
 	if ticket == "" {
+		s.Stats.Rejected.Add(1)
 		httpx.WriteError(w, r, http.StatusUnauthorized, "TICKET_EXPIRED", "实时连接需要重新建立。")
 		return
 	}
 	rec, err := s.Tickets.Consume(r.Context(), ticket)
 	if errors.Is(err, ErrTicketInvalid) {
+		s.Stats.Rejected.Add(1)
 		httpx.WriteError(w, r, http.StatusUnauthorized, "TICKET_EXPIRED", "实时连接需要重新建立。")
 		return
 	}
@@ -103,6 +134,9 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(4096)
+	s.Stats.Connections.Add(1)
+	s.Stats.Active.Add(1)
+	defer s.Stats.Active.Add(-1)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -110,8 +144,9 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 
 	ws := &wsConn{conn: conn, subs: map[string]*Subscription{}}
 	defer func() {
+		// 断线不立刻销毁：保留 60 秒供 resume，超窗后由 Hub 清理。
 		for _, sub := range ws.takeSubs() {
-			s.Hub.Remove(sub)
+			s.Hub.Detach(sub)
 		}
 	}()
 
@@ -126,11 +161,15 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.watchSession(ctx, cancel, ws, rec.WatchSessionID)
-
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
+			return
+		}
+		if !ws.allowMessage() {
+			s.Stats.RateLimited.Add(1)
+			ws.errorCode(ctx, "RATE_LIMITED", "操作过于频繁，请稍后再试。")
+			ws.shutdown("RATE_LIMITED")
 			return
 		}
 		var req clientMessage
@@ -145,6 +184,8 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 			if sub := ws.findSub(req.SubscriptionID); sub != nil {
 				sub.Ack()
 			}
+		case "resume":
+			s.handleResume(ctx, ws, rec, req)
 		case "ack":
 			// 服务端不重发，确认只用于校验；未知订阅不升级为错误。
 		default:
@@ -157,11 +198,18 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSubscribe(ctx context.Context, ws *wsConn,
 	rec *TicketRecord, req clientMessage) {
 	if req.WatchSessionID != "" && req.WatchSessionID != rec.WatchSessionID {
+		s.Stats.TopicsDenied.Add(1)
 		ws.errorCode(ctx, "TOPIC_NOT_ALLOWED", "当前会话无法使用这项实时内容。")
 		return
 	}
 	if !contains(rec.Topics, req.Topic) {
+		s.Stats.TopicsDenied.Add(1)
 		ws.errorCode(ctx, "TOPIC_NOT_ALLOWED", "当前会话无法使用这项实时内容。")
+		return
+	}
+	if len(ws.subs) >= 4 {
+		s.Stats.RateLimited.Add(1)
+		ws.errorCode(ctx, "RATE_LIMITED", "操作过于频繁，请稍后再试。")
 		return
 	}
 
@@ -178,6 +226,7 @@ func (s *Server) handleSubscribe(ctx context.Context, ws *wsConn,
 		ws:        ws,
 	}
 	ws.addSub(sub)
+	s.Stats.TopicsAllowed.Add(1)
 
 	// 用订阅时的快照与会话作为基线，避免启动 watcher 前的变化被吞掉。
 	var view snapshotView
@@ -210,30 +259,43 @@ func (s *Server) handleSubscribe(ctx context.Context, ws *wsConn,
 	}
 }
 
-// watchSession 每 30 秒复核一次；会话结束或删除即关闭连接。
-func (s *Server) watchSession(ctx context.Context, cancel context.CancelFunc,
-	ws *wsConn, sessionID string) {
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				sess, err := s.Gateway.Session(ctx, sessionID)
-				if err != nil {
-					continue
-				}
-				if sess.State != "active" && sess.State != "paused" {
-					ws.errorCode(ctx, "SESSION_ENDED", "本场已结束。")
-					_ = ws.conn.Close(websocket.StatusPolicyViolation, "SESSION_ENDED")
-					cancel()
-					return
-				}
-			}
+// handleResume 在新连接上恢复仍保留的订阅。
+func (s *Server) handleResume(ctx context.Context, ws *wsConn, rec *TicketRecord, req clientMessage) {
+	sub, ok := s.Hub.Resume(req.SubscriptionID)
+	if !ok {
+		s.Stats.ResumeGap.Add(1)
+		if sess, err := s.Gateway.Session(ctx, rec.WatchSessionID); err == nil &&
+			sess.State != "active" && sess.State != "paused" {
+			ws.errorCode(ctx, "SESSION_ENDED", "本场已结束。")
+			return
 		}
-	}()
+		ws.errorCode(ctx, "RESUME_SNAPSHOT_REQUIRED", "正在同步当前状态。")
+		return
+	}
+	if sub.SessionID != rec.WatchSessionID || !contains(rec.Topics, sub.Topic) {
+		s.Stats.TopicsDenied.Add(1)
+		ws.errorCode(ctx, "TOPIC_NOT_ALLOWED", "当前会话无法使用这项实时内容。")
+		return
+	}
+	frames, ok := sub.ReplaySince(req.LastSequence)
+	if !ok {
+		s.Stats.ResumeGap.Add(1)
+		ws.errorCode(ctx, "RESUME_SNAPSHOT_REQUIRED", "正在同步当前状态。")
+		return
+	}
+	s.Stats.ResumeOK.Add(1)
+	sub.attach(ws)
+	ws.addSub(sub)
+	for _, frame := range frames {
+		if err := ws.write(ctx, json.RawMessage(frame)); err != nil {
+			return
+		}
+	}
+	_ = ws.write(ctx, map[string]any{
+		"type":            "resume_ok",
+		"subscription_id": sub.ID,
+		"sequence":        sub.CurrentSeq(),
+	})
 }
 
 func contains(values []string, want string) bool {

@@ -59,7 +59,7 @@
 
 ### Requirement: 续接 MUST 返回三种结果之一
 
-续接请求 MUST 携带会话、订阅、最后序号、最后快照版本与控制版本；服务 MUST 返回 `resume_ok`、`snapshot_required` 或 `session_closed` 之一。`snapshot_required` 时 MUST NOT 补播缺口内的可丢弃呈现。
+续接请求 MUST 携带会话、订阅、最后序号、最后快照版本与控制版本；服务 MUST 返回 `resume_ok`、`snapshot_required` 或 `session_closed` 之一（会话已结束时以 `SESSION_ENDED` 错误表达）。`snapshot_required` 时 MUST NOT 补播缺口内的可丢弃呈现。
 
 #### Scenario: 游标过期
 

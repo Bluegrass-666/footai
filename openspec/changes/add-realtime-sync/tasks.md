@@ -22,22 +22,22 @@
 
 ## 3. P3 续接与取消（RT3）
 
-- [ ] 3.1 续接三态：`resume` 与 `resume_ok` / `snapshot_required` / `session_closed`；游标纯内存，重启即失效，验证：V8 通过；重启后返回 `snapshot_required`
-- [ ] 3.2 客户端恢复：退避 1/2/4/8/16 秒带 ±20% 抖动，6 次后停止并显示手动重试；后台恢复先读会话与快照，语音与自动声音保持关闭，验证：`flutter test` 覆盖退避序列、上限与恢复文案
-- [ ] 3.3 交付门：每次交付前比对控制版本，不一致返回 `DELIVERY_CANCELLED`；静音、严格保护、结束、删除、撤回、风险变化按取消矩阵取消未送达动作，验证：V7、V10、V12 通过
-- [ ] 3.4 关闭语义：结束或删除时关闭订阅与连接，客户端不自动重连，验证：V11 通过
-- [ ] 3.5 场景与门禁：`scenario-rt3.ps1`（V7–V12），`acceptance.ps1` 增加 `RT3`，验证：`acceptance -Stage RT3` 通过
+- [x] 3.1 续接三态：`resume` 与 `resume_ok` / `snapshot_required` / `session_closed`；游标纯内存，重启即失效，验证：V8 通过；重启后返回 `snapshot_required`
+- [x] 3.2 客户端恢复：退避 1/2/4/8/16 秒带 ±20% 抖动，6 次后停止并显示手动重试；后台恢复先读会话与快照，语音与自动声音保持关闭，验证：`flutter test` 覆盖退避序列、上限与恢复文案
+- [x] 3.3 交付门：每次交付前比对控制版本，不一致返回 `DELIVERY_CANCELLED`；静音、严格保护、结束、删除、撤回、风险变化按取消矩阵取消未送达动作，验证：V7、V10、V12 通过
+- [x] 3.4 关闭语义：结束或删除时关闭订阅与连接，客户端不自动重连，验证：V11 通过
+- [x] 3.5 场景与门禁：`scenario-rt3.ps1`（V7–V12），`acceptance.ps1` 增加 `RT3`，验证：`acceptance -Stage RT3` 通过
 
 ## 4. P4 观测与降级（RT4）
 
-- [ ] 4.1 健康摘要：`/v1/realtime/health` 返回连接结果、票据类别、重连结果、快照恢复次数、跳号收敛率、取消生效率与版本不匹配计数；`slog` 只记元数据，验证：场景断言字段存在且不含正文/转写/音频
-- [ ] 4.2 限流：票据与订阅按会话限速，超限返回 `RATE_LIMITED`，验证：V14 通过，客户端退避且保留文字与结束
-- [ ] 4.3 降级对齐：实时不可用映射到现有 `ClientLevel` D1/D2/D3，与 `client-degradation` 增量一致，验证：V15 与后台恢复场景，`flutter test` 覆盖级别转换
-- [ ] 4.4 场景与门禁：`scenario-rt4.ps1`（V13、V14、V15、开关关闭回落），`acceptance.ps1` 增加 `RT4`，验证：`acceptance -Stage RT4` 通过
-- [ ] 4.5 运行手册：新增 `operations/runbooks/realtime.md`（启停、开关、票据排障、Redis 键与 TTL、回退），验证：按手册可完成一次开启与关闭
-- [ ] 4.6 交接：写 `docs/acceptance/RT*-20261201.md` 与 `docs/handover/RT.md`，区分已运行、未运行与未证明项，验证：报告与门禁输出一致
+- [x] 4.1 健康摘要：`/v1/realtime/health` 返回连接结果、票据类别、重连结果、快照恢复次数、跳号收敛率、取消生效率与版本不匹配计数；`slog` 只记元数据，验证：场景断言字段存在且不含正文/转写/音频
+- [x] 4.2 限流：票据与订阅按会话限速，超限返回 `RATE_LIMITED`，验证：V14 通过，客户端退避且保留文字与结束
+- [x] 4.3 降级对齐：实时不可用映射到现有 `ClientLevel` D1/D2/D3，与 `client-degradation` 增量一致，验证：V15 与后台恢复场景，`flutter test` 覆盖级别转换
+- [x] 4.4 场景与门禁：`scenario-rt4.ps1`（V13、V14、V15、开关关闭回落），`acceptance.ps1` 增加 `RT4`，验证：`acceptance -Stage RT4` 通过
+- [x] 4.5 运行手册：新增 `operations/runbooks/realtime.md`（启停、开关、票据排障、Redis 键与 TTL、回退），验证：按手册可完成一次开启与关闭
+- [x] 4.6 交接：写 `docs/acceptance/RT*-20261201.md` 与 `docs/handover/RT.md`，区分已运行、未运行与未证明项，验证：报告与门禁输出一致
 
 ## 5. 收口
 
-- [ ] 5.1 回归：`acceptance -Stage RT4` 与既有 `CP1`、`SP3` 各跑一次，确认回调与暂停路径未被实时改动破坏
+- [x] 5.1 回归：`acceptance -Stage RT4` 与既有 `CP1`、`SP3` 各跑一次，确认回调与暂停路径未被实时改动破坏
 - [ ] 5.2 归档：同步 4 份主规格并归档变更

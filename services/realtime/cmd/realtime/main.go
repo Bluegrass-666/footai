@@ -59,11 +59,13 @@ func main() {
 	handler.Register(mux)
 
 	if rdb != nil {
+		stats := conn.NewStats()
 		gw := gateway.New(gatewayBaseURL())
 		server := conn.Server{
 			Tickets:        conn.NewTicketStore(rdb),
 			Gateway:        gw,
-			Hub:            conn.NewHub(gw, logger),
+			Hub:            conn.NewHub(gw, logger, stats),
+			Stats:          stats,
 			Logger:         logger,
 			OriginPatterns: originPatterns(cfg.CORSOrigins),
 		}

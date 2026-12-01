@@ -1,10 +1,10 @@
-// 实时通道客户端：申请票据、建立连接、接收快照基线。
+// 实时通道客户端：票据、连接、快照基线、增量、续接与退避。
 //
-// RT1 只做到「连上并拿到一次快照」；增量、序号与续接在后续阶段。
-// 任何失败都回落到既有轮询路径，不在后台无限重试。
+// 任何失败都回落到既有轮询路径；会话结束或删除后不再自动重连。
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -18,8 +18,8 @@ const String kRealtimeBase = String.fromEnvironment(
 );
 
 /// 实时连接状态。只表达传输，不改变事实与控制。
-/// disabled 表示服务端没有开启实时能力，界面不提示失败。
-enum RealtimeStatus { connecting, connected, unavailable, disabled }
+/// disabled 表示服务端没有开启实时能力；closed 表示本场已结束或删除。
+enum RealtimeStatus { connecting, connected, unavailable, disabled, closed }
 
 /// 一条实时链路的最小接口；生产用 WebSocket，测试可注入假实现。
 abstract class RealtimeLink {
@@ -46,7 +46,14 @@ class _WebSocketLink implements RealtimeLink {
 RealtimeLink _connectWebSocket(Uri uri) =>
     _WebSocketLink(WebSocketChannel.connect(uri));
 
-/// 最小实时客户端。
+/// 有上限、带抖动的重连间隔：1/2/4/8/16 秒，±20%。
+Duration backoffFor(int attempt, {Random? random}) {
+  final seconds = min(16, 1 << (attempt.clamp(1, 5) - 1));
+  final rng = random ?? Random();
+  final factor = 0.8 + rng.nextDouble() * 0.4; // 0.8–1.2
+  return Duration(milliseconds: (seconds * 1000 * factor).round());
+}
+
 class RealtimeClient extends ChangeNotifier {
   RealtimeClient({
     required this.sessionId,
@@ -57,8 +64,11 @@ class RealtimeClient extends ChangeNotifier {
     this.onSnapshot,
     this.onStatusChanged,
     this.onGap,
+    this.maxAttempts = 6,
+    Duration Function(int attempt)? backoff,
   })  : _client = client ?? http.Client(),
-        _connector = connector ?? _connectWebSocket;
+        _connector = connector ?? _connectWebSocket,
+        _backoff = backoff ?? backoffFor;
 
   final String sessionId;
   final String gatewayBase;
@@ -69,9 +79,8 @@ class RealtimeClient extends ChangeNotifier {
   /// 序号缺口：调用方应重取快照，而不是猜测缺失内容。
   final void Function()? onGap;
 
-  String? _subscriptionId;
-  int _lastSequence = 0;
-  final LinkedHashSet<String> _seen = LinkedHashSet<String>();
+  final int maxAttempts;
+  final Duration Function(int attempt) _backoff;
 
   final http.Client _client;
   final RealtimeLink Function(Uri uri) _connector;
@@ -81,12 +90,36 @@ class RealtimeClient extends ChangeNotifier {
 
   RealtimeLink? _link;
   StreamSubscription<dynamic>? _sub;
+  Timer? _retryTimer;
   bool _stopped = false;
+  bool _closed = false;
+  int _attempt = 0;
 
-  /// 申请票据并连接。重复调用无副作用。
+  String? _subscriptionId;
+  int _lastSequence = 0;
+  int _lastSnapshotVersion = 0;
+  int _lastControlVersion = 0;
+  final LinkedHashSet<String> _seen = LinkedHashSet<String>();
+
+  /// 申请票据并连接。重复调用无副作用；恢复用 [retry]。
   Future<void> start() async {
     if (_stopped || _link != null) return;
+    _attempt = 0;
+    await _connect();
+  }
+
+  /// 用户手动重试：清掉退避并立刻再试一次。
+  Future<void> retry() async {
+    if (_stopped || _closed || _link != null) return;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _attempt = 0;
     _set(RealtimeStatus.connecting);
+    await _connect();
+  }
+
+  Future<void> _connect() async {
+    if (_stopped) return;
     try {
       final response = await _client
           .post(
@@ -97,19 +130,19 @@ class RealtimeClient extends ChangeNotifier {
           .timeout(const Duration(seconds: 5));
       if (_stopped) return;
       if (response.statusCode == 404) {
-        // 能力未开启：静默使用轮询，不把“没有实时”说成故障。
+        _closed = true;
         _set(RealtimeStatus.disabled);
         return;
       }
       if (response.statusCode != 201) {
-        _set(RealtimeStatus.unavailable);
+        _fail();
         return;
       }
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       final ticket = body['ticket'] as String?;
       final url = body['connection_url'] as String?;
       if (ticket == null || ticket.isEmpty || url == null || url.isEmpty) {
-        _set(RealtimeStatus.unavailable);
+        _fail();
         return;
       }
       // 票据放在查询参数里：Web 端无法给 WebSocket 握手附加自定义头。
@@ -141,20 +174,45 @@ class RealtimeClient extends ChangeNotifier {
     }
     switch (message['type']) {
       case 'connection_ready':
+        _attempt = 0;
         _set(RealtimeStatus.connected);
-        _subscribe();
+        if (_subscriptionId == null) {
+          _subscribe();
+        } else {
+          _sendResume();
+        }
       case 'snapshot':
         _subscriptionId = message['subscription_id'] as String?;
         _lastSequence = 0;
         final snapshot = message['snapshot'];
         if (snapshot is Map<String, dynamic>) {
           onSnapshot?.call(SnapshotInfo.fromSessionSnapshot(snapshot));
-          _ack(
-            (snapshot['snapshot_version'] as num?)?.toInt() ?? 0,
-            (snapshot['control_version'] as num?)?.toInt() ?? 0,
-          );
+          _lastSnapshotVersion =
+              (snapshot['snapshot_version'] as num?)?.toInt() ?? 0;
+          _ack(_lastSnapshotVersion, _lastControlVersion);
         }
+      case 'resume_ok':
+        _set(RealtimeStatus.connected);
       case 'error':
+        _onError(message['code'] as String? ?? '');
+    }
+  }
+
+  void _onError(String code) {
+    switch (code) {
+      case 'SESSION_ENDED':
+        _closed = true;
+        _fail(status: RealtimeStatus.closed);
+      case 'RESUME_SNAPSHOT_REQUIRED':
+        // 续接不可用：丢掉旧订阅，回到订阅重取基线。
+        _subscriptionId = null;
+        _lastSequence = 0;
+        _subscribe();
+        onGap?.call();
+      case 'TOPIC_NOT_ALLOWED':
+      case 'PROTOCOL_INVALID':
+        _fail();
+      default:
         _fail();
     }
   }
@@ -163,6 +221,8 @@ class RealtimeClient extends ChangeNotifier {
     final id = message['message_id'] as String? ?? '';
     final snapshotVersion = (message['snapshot_version'] as num?)?.toInt() ?? 0;
     final controlVersion = (message['control_version'] as num?)?.toInt() ?? 0;
+    _lastSnapshotVersion = snapshotVersion;
+    _lastControlVersion = controlVersion;
     if (id.isNotEmpty && _seen.contains(id)) {
       _ack(snapshotVersion, controlVersion); // 重复：确认但不重复呈现
       return;
@@ -190,6 +250,27 @@ class RealtimeClient extends ChangeNotifier {
     _ack(snapshotVersion, controlVersion);
   }
 
+  void _subscribe() {
+    _link?.send(jsonEncode({
+      'type': 'subscribe',
+      'request_id': 'sub-${DateTime.now().microsecondsSinceEpoch}',
+      'watch_session_id': sessionId,
+      'topic': 'watch_session.snapshot_changed',
+    }));
+  }
+
+  void _sendResume() {
+    final sub = _subscriptionId;
+    if (sub == null) return;
+    _link?.send(jsonEncode({
+      'type': 'resume',
+      'subscription_id': sub,
+      'last_sequence': _lastSequence,
+      'last_snapshot_version': _lastSnapshotVersion,
+      'control_version': _lastControlVersion,
+    }));
+  }
+
   void _ack(int snapshotVersion, int controlVersion) {
     final sub = _subscriptionId;
     if (sub == null) return;
@@ -202,22 +283,28 @@ class RealtimeClient extends ChangeNotifier {
     }));
   }
 
-  void _subscribe() {
-    _link?.send(jsonEncode({
-      'type': 'subscribe',
-      'request_id': 'sub-${DateTime.now().microsecondsSinceEpoch}',
-      'watch_session_id': sessionId,
-      'topic': 'watch_session.snapshot_changed',
-    }));
-  }
-
-  void _fail() {
+  void _fail({RealtimeStatus status = RealtimeStatus.unavailable}) {
     if (_stopped) return;
     _link?.close();
     _link = null;
     _sub?.cancel();
     _sub = null;
+    if (_closed || status == RealtimeStatus.closed) {
+      _set(RealtimeStatus.closed);
+      return;
+    }
     _set(RealtimeStatus.unavailable);
+    _scheduleRetry();
+  }
+
+  void _scheduleRetry() {
+    if (_stopped || _closed) return;
+    _attempt += 1;
+    if (_attempt > maxAttempts) return;
+    _retryTimer?.cancel();
+    _retryTimer = Timer(_backoff(_attempt), () {
+      if (!_stopped && _link == null) unawaited(_connect());
+    });
   }
 
   void _set(RealtimeStatus next) {
@@ -231,6 +318,8 @@ class RealtimeClient extends ChangeNotifier {
   @override
   void dispose() {
     _stopped = true;
+    _retryTimer?.cancel();
+    _retryTimer = null;
     _sub?.cancel();
     _sub = null;
     _link?.close();

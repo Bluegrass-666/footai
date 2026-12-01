@@ -7,6 +7,7 @@
     { "$ref": "#/$defs/snapshot" },
     { "$ref": "#/$defs/snapshot_ack" },
     { "$ref": "#/$defs/resume" },
+    { "$ref": "#/$defs/resume_ok" },
     { "$ref": "#/$defs/ack" },
     { "$ref": "#/$defs/error" }
   ],
@@ -70,6 +71,16 @@
         "last_sequence": { "type": "integer", "minimum": 0 },
         "last_snapshot_version": { "type": "integer", "minimum": 0 },
         "control_version": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "resume_ok": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "subscription_id", "sequence"],
+      "properties": {
+        "type": { "const": "resume_ok" },
+        "subscription_id": { "type": "string", "minLength": 1 },
+        "sequence": { "type": "integer", "minimum": 0 }
       }
     },
     "ack": {
