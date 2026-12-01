@@ -43,4 +43,4 @@ pwsh scripts/acceptance.ps1 -Stage SEC1   # 身份与授权
 pwsh scripts/acceptance.ps1 -Stage DR1    # 故障演练登记
 ```
 
-模板：`_template/` 已提供 `scope.md`、`versions.md`、`gates.md`（TG1）、`manifest.json`（TG7）、`release-notes.md`（TG8）与 `decision.md`（2026-12-01 补）；`diff.md`、`unknowns.md`、`rollback.md` 在首个真实候选装配时落。流程与判定口径见 `product/docs/5.AI Coding工程实践/59-端到端验收与发布门禁-施工设计.md` §6–§8。
+模板：`_template/` 提供 `scope.md`、`versions.md`、`gates.md`（TG1）、`manifest.json`（TG7）、`release-notes.md`（TG8）、`decision.md`、`diff.md`、`unknowns.md`、`rollback.md`（2026-12-01 补齐）。模板里的占位符故意不合法，通不过 `RG1`；真实候选装配时按字段填写。流程与判定口径见 `product/docs/5.AI Coding工程实践/59-端到端验收与发布门禁-施工设计.md` §6–§8。
