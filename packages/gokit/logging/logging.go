@@ -5,14 +5,37 @@
 package logging
 
 import (
+	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 )
+
+type requestIDKey struct{}
+
+// WithRequestID 把请求标识放进 context，供日志、错误体与站内调用复用。
+func WithRequestID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, requestIDKey{}, id)
+}
+
+// RequestID 读取 context 中的请求标识；不存在时返回空字符串。
+func RequestID(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(requestIDKey{}).(string)
+	return id
+}
 
 // New 创建带 service 属性的 JSON 日志器，时间字段输出为 ts。
 func New(service, level string) *slog.Logger {
@@ -68,6 +91,15 @@ func (w *statusWriter) Flush() {
 	}
 }
 
+// Hijack 透传给底层：WebSocket 升级需要接管连接，否则只能返回 501。
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, errors.New("底层 ResponseWriter 不支持 Hijack")
+	}
+	return h.Hijack()
+}
+
 // Middleware 注入 X-Request-Id 并记录一条请求日志。
 // 只记录路径，不记录查询字符串。
 func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
@@ -76,6 +108,9 @@ func Middleware(next http.Handler, logger *slog.Logger) http.Handler {
 		if id == "" {
 			id = newID()
 		}
+		// 写回请求头并放进 context：错误体、日志与站内调用共用同一个值。
+		r.Header.Set("X-Request-Id", id)
+		r = r.WithContext(WithRequestID(r.Context(), id))
 		w.Header().Set("X-Request-Id", id)
 
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}

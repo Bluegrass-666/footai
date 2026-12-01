@@ -28,15 +28,16 @@ type Match struct {
 
 // Snapshot 是当前公开最小状态。
 type Snapshot struct {
-	MatchID        string    `json:"match_id"`
-	Version        int       `json:"version"`
-	State          string    `json:"state"`
-	LedgerPosition int64     `json:"ledger_position"`
-	Completeness   string    `json:"completeness"`
-	Note           *string   `json:"note"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	ScoreHome      *int      `json:"score_home"`
-	ScoreAway      *int      `json:"score_away"`
+	MatchID        string       `json:"match_id"`
+	Version        int          `json:"version"`
+	State          string       `json:"state"`
+	LedgerPosition int64        `json:"ledger_position"`
+	Completeness   string       `json:"completeness"`
+	Note           *string      `json:"note"`
+	UpdatedAt      time.Time    `json:"updated_at"`
+	ScoreHome      *int         `json:"score_home"`
+	ScoreAway      *int         `json:"score_away"`
+	Safety         *SafetyState `json:"safety,omitempty"`
 }
 
 // Store 持有连接池。

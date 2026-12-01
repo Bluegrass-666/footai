@@ -9,22 +9,28 @@
            取消后没有任何分段留下
       vp2  有序分段被接收；重复段幂等；跳号被拒；封口返回桩文字；
            本场结束后迟到帧被拒；超量分段被限流；不确定模式不产生可发送文字
+      vp3  静默窗口（59 号 SC10）：语音入口已准备但用户未发言时，
+           不创建语音回合、不留下分段或转写痕迹、不写入对话记录
+      vp4  零帧封口（任务卡 TG9）：一个分段都没有就封口时，按"没听清"返回空文字，
+           不调用识别、不产出可采用文字
 
     只使用合成演示场次 demo-001，自己建一个临时会话并在结束时删除。
     脚本会启动/停止自己的 voice 进程（端口 18086），不触碰已在运行的服务。
 
 .PARAMETER Case
-    vp1 / vp2 / all（默认 all）。
+    vp1 / vp2 / vp3 / all（默认 all）。
 
 .PARAMETER ReportPath
     可选。把结果写成 JSON 报告。
 
 .NOTES
     退出码：0 = 全部通过；1 = 存在失败；2 = 前置条件不满足。
+    限制：全程使用合成/桩条件，不含真机噪声与真实语音；vp3 只证明"没人主动开回合时
+    系统不会自己开"，不代表电视背景声下的误触发已验证（见 docs/acceptance/VP2-VAD-20261127.md）。
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('vp1', 'vp2', 'all')]
+    [ValidateSet('vp1', 'vp2', 'vp3', 'vp4', 'all')]
     [string]$Case = 'all',
 
     [string]$ReportPath
@@ -288,10 +294,61 @@ try {
         Check -Name 'V7 未终稿的回合不能采用' -Ok ($adopt.Status -eq 409 -and $adopt.Json.code -eq 'TRANSCRIPT_NOT_FINAL') `
             -Detail ('状态 {0} {1}' -f $adopt.Status, $adopt.Json.code)
     }
+
+    if ($Case -eq 'vp3' -or $Case -eq 'all') {
+        # SC10（59 号）：语音入口已准备、用户未发言。只证明"没人主动开回合时系统不会自己开"；
+        # 真机电视噪声下的误触发仍未验证（见 docs/acceptance/VP2-VAD-20261127.md）。
+        $silentSessionId = ('ws_voice_silent_' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+        Invoke-Sql ("insert into app.watch_sessions (session_id, match_id, subject_kind, state, mode, expires_at, last_seen_at) values ('{0}', 'demo-001', 'guest', 'active', 'quiet', now() + interval '2 hours', now()) on conflict (session_id) do nothing" -f $silentSessionId) | Out-Null
+        $countTurns = {
+            param([string]$Sid)
+            Invoke-Sql ("select count(*) from app.voice_turns where session_id = '{0}'" -f $Sid)
+        }
+
+        # 静默窗口：不调用任何接口，等 5 秒。
+        Start-Sleep -Seconds 5
+        $turns = & $countTurns $silentSessionId
+        $segs = Invoke-Sql ("select count(*) from app.voice_segments s join app.voice_turns t on t.turn_id = s.turn_id where t.session_id = '{0}'" -f $silentSessionId)
+        $cmds = Invoke-Sql ("select count(*) from app.companion_turns where session_id = '{0}'" -f $silentSessionId)
+        Check -Name 'SC10 静默窗口内没有创建语音回合' -Ok ($turns -eq '0') -Detail ('回合数 {0}' -f $turns)
+        Check -Name 'SC10 静默窗口内没有分段或转写痕迹' -Ok ($segs -eq '0') -Detail ('分段数 {0}' -f $segs)
+        Check -Name 'SC10 静默窗口内没有对话或命令记录' -Ok ($cmds -eq '0') -Detail ('陪看回合数 {0}' -f $cmds)
+
+        # 正控：用户主动开一个回合后，同一查询必须看到 1 行，证明上面的 0 不是因为查错表。
+        $ctrl = Invoke-Api -Method POST -Path '/v1/voice-turns' -Body ([ordered]@{
+                operation_id = (& $newOp); session_id = $silentSessionId; mode = 'push_to_talk'; retain_transcript = $false
+            })
+        $ctrlCount = & $countTurns $silentSessionId
+        Check -Name 'SC10 正控：用户主动开回合后计数变为 1' -Ok ($ctrl.Status -eq 201 -and $ctrlCount -eq '1') `
+            -Detail ('状态 {0} 回合数 {1}' -f $ctrl.Status, $ctrlCount)
+    }
+
+    if ($Case -eq 'vp4' -or $Case -eq 'all') {
+        # TG9：一个分段都没有就封口，不得凭空产出可采用文字。
+        $empty = Invoke-Api -Method POST -Path '/v1/voice-turns' -Body ([ordered]@{
+                operation_id = (& $newOp); session_id = $sessionId; mode = 'push_to_talk'; retain_transcript = $false
+            })
+        $emptyId = $empty.Json.turn_id
+        Invoke-Api -Method POST -Path ('/v1/voice-turns/{0}/start' -f $emptyId) -Body ([ordered]@{ operation_id = (& $newOp) }) | Out-Null
+        $emptySeal = Invoke-Api -Method POST -Path ('/v1/voice-turns/{0}/seal' -f $emptyId) -Body ([ordered]@{
+                operation_id = (& $newOp); last_sequence = 0
+            })
+        Check -Name 'TG9 零帧封口按不确定返回' -Ok ($emptySeal.Status -eq 200 -and $emptySeal.Json.state -eq 'uncertain' -and $emptySeal.Json.transcript.state -eq 'uncertain') `
+            -Detail ('状态 {0} {1}' -f $emptySeal.Status, $emptySeal.Json.state)
+        Check -Name 'TG9 零帧封口不带任何文字' -Ok ([string]::IsNullOrEmpty($emptySeal.Json.transcript.text) -and $emptySeal.Json.transcript.reason -eq 'no_speech') `
+            -Detail ('text={0} reason={1}' -f $emptySeal.Json.transcript.text, $emptySeal.Json.transcript.reason)
+        $emptyAdopt = Invoke-Api -Method POST -Path ('/v1/voice-turns/{0}/adopt' -f $emptyId) -Body ([ordered]@{ operation_id = (& $newOp) })
+        Check -Name 'TG9 零帧结果不能被采用' -Ok ($emptyAdopt.Status -eq 409 -and $emptyAdopt.Json.code -eq 'TRANSCRIPT_NOT_FINAL') `
+            -Detail ('状态 {0} {1}' -f $emptyAdopt.Status, $emptyAdopt.Json.code)
+    }
 } finally {
     Stop-Voice -Proc $proc
     try { Invoke-Sql ("delete from app.voice_turns where session_id = '{0}'" -f $sessionId) | Out-Null } catch { }
     try { Invoke-Sql ("delete from app.watch_sessions where session_id = '{0}'" -f $sessionId) | Out-Null } catch { }
+    if (-not [string]::IsNullOrWhiteSpace($silentSessionId)) {
+        try { Invoke-Sql ("delete from app.voice_turns where session_id = '{0}'" -f $silentSessionId) | Out-Null } catch { }
+        try { Invoke-Sql ("delete from app.watch_sessions where session_id = '{0}'" -f $silentSessionId) | Out-Null } catch { }
+    }
     $env:VOICE_ADDR = $oldAddr
     $env:VOICE_ASR_MODE = $oldMode
 }
@@ -308,6 +365,7 @@ if (-not [string]::IsNullOrWhiteSpace($ReportPath)) {
         Passed   = ($script:checks.Count - $failed.Count)
         Failed   = $failed.Count
         At       = (Get-Date).ToString('o')
+        Limitations = '合成/桩条件：不含真机噪声与真实语音；vp3 只证明无人主动开回合时系统不自行创建，不代表背景电视声下的误触发已验证。'
     }
     $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $ReportPath -Encoding UTF8
     Write-Host ('报告：{0}' -f $ReportPath) -ForegroundColor DarkGray

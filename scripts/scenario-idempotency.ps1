@@ -110,7 +110,7 @@ try {
 
     $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/controls" @{ quiet = $false; expected_version = 999 } $hdr
     Check '陈旧版本被拒' ($r.Status -eq 409 -and $r.Json.code -eq 'version_conflict') ("status=" + $r.Status)
-    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null
+    $r = Invoke-Api 'GET' "/v1/watch-sessions/$sid" $null $hdr
     Check '拒绝后版本未被覆盖' ($r.Json.control_version -eq $startVersion -and $r.Json.quiet -eq $true)
 
     $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/controls" @{ quiet = $false; expected_version = $startVersion } $hdr
@@ -146,7 +146,7 @@ try {
     Check '幂等键只记录两次写意图' ($idemRows -eq '2') ("rows=" + $idemRows)
 
     # 结束后：状态优先于版本
-    $r = Invoke-Api 'POST' "/v1/watch-sessions/$sid/end" $null
+    $r = Invoke-Api 'POST' "/v1/watch-sessions/$sid/end" $null $hdr
     $r = Invoke-Api 'PATCH' "/v1/watch-sessions/$sid/controls" @{ quiet = $true; expected_version = $currentVersion } $hdr
     Check '结束后写入返回 session_ended' ($r.Status -eq 409 -and $r.Json.code -eq 'session_ended') ("code=" + $r.Json.code)
 } finally {

@@ -12,7 +12,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
 )
 
 // Client 是本机服务的最小读客户端。
@@ -47,6 +51,37 @@ type Snapshot struct {
 	Version      int    `json:"version"`
 	State        string `json:"state"`
 	Completeness string `json:"completeness"`
+}
+
+// SafetyState 是运营暂停开关。
+type SafetyState struct {
+	Voice         bool  `json:"voice"`
+	Action        bool  `json:"action"`
+	Proactive     bool  `json:"proactive"`
+	SafetyVersion int64 `json:"safety_version"`
+}
+
+// Safety 读取某场次的暂停开关。
+func (c *Client) Safety(ctx context.Context, matchID string) (*SafetyState, error) {
+	u := fmt.Sprintf("%s/v1/matches/%s/safety", strings.TrimRight(c.FactsBase, "/"), url.PathEscape(matchID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	httpx.PropagateRequestID(ctx, req)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("facts safety status %d", resp.StatusCode)
+	}
+	var s SafetyState
+	if err := json.NewDecoder(resp.Body).Decode(&s); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 type observation struct {
@@ -98,6 +133,7 @@ func (c *Client) get(ctx context.Context, url, watchSession string, out any) err
 	if err != nil {
 		return err
 	}
+	httpx.PropagateRequestID(ctx, req)
 	if watchSession != "" {
 		req.Header.Set("X-Watch-Session", watchSession)
 	}

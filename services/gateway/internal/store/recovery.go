@@ -82,16 +82,37 @@ func (s *Store) StartRecovery(ctx context.Context, sessionID, subjectID, code st
 		return nil, ErrSharedEnvironment
 	}
 
+	// 恢复开始的会话冷却：锁定期内不校验码值，直接拒绝。
+	now := time.Now()
+	until, err := attemptLock(ctx, tx, sessionID, authAttemptRecovery)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureNotLocked(until, now, authAttemptRecovery); err != nil {
+		return nil, err
+	}
+	// 所有"码无效"的分支都计数，且返回同一个错误，不泄露主体是否存在。
+	// 计数必须先提交：直接返回错误会让 defer Rollback 把计数一起回滚。
+	failInvalid := func() error {
+		if _, err := recordAuthFailure(ctx, tx, sessionID, authAttemptRecovery, time.Now()); err != nil {
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		return ErrRecoveryCodeInvalid
+	}
+
 	var subjectKind string
 	if err := tx.QueryRow(ctx,
 		`select kind from app.subjects where subject_id = $1`, subjectID).Scan(&subjectKind); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrRecoveryCodeInvalid
+			return nil, failInvalid()
 		}
 		return nil, err
 	}
 	if subjectKind != "verified" {
-		return nil, ErrRecoveryCodeInvalid
+		return nil, failInvalid()
 	}
 
 	sum := sha256.Sum256([]byte(code))
@@ -101,7 +122,7 @@ func (s *Store) StartRecovery(ctx context.Context, sessionID, subjectID, code st
 		where subject_id = $1 and code_hash = $2 and used_at is null and expires_at > now()
 		for update`, subjectID, hex.EncodeToString(sum[:])).Scan(&codeID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrRecoveryCodeInvalid
+		return nil, failInvalid()
 	}
 	if err != nil {
 		return nil, err
@@ -121,6 +142,9 @@ func (s *Store) StartRecovery(ctx context.Context, sessionID, subjectID, code st
 		values ($1, $2, $3, now() + interval '5 minutes')
 		returning expires_at`, challengeID, sessionID, subjectID).Scan(&expiresAt)
 	if err != nil {
+		return nil, err
+	}
+	if err := clearAttempts(ctx, tx, sessionID, authAttemptRecovery); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

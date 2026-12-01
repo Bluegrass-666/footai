@@ -23,6 +23,7 @@ import (
 	"example.com/football-companion/packages/gokit/httpserver"
 	"example.com/football-companion/packages/gokit/httpx"
 	"example.com/football-companion/packages/gokit/logging"
+	"example.com/football-companion/services/facts/internal/operator"
 	"example.com/football-companion/services/facts/internal/store"
 )
 
@@ -34,6 +35,18 @@ func main() {
 	}
 
 	logger := logging.New(cfg.Service, cfg.LogLevel)
+
+	// 运营名册是可选配置：未设置表示不开启运营面；设置了但非法则拒绝启动。
+	roster, err := operator.LoadFile(os.Getenv("OPERATOR_ROSTER_FILE"))
+	if err != nil {
+		logger.Error("运营名册配置错误", "err", err.Error())
+		os.Exit(2)
+	}
+	if roster.Enabled() {
+		logger.Info("运营模式已启用", "operators", roster.Count())
+	} else {
+		logger.Info("运营模式未配置：运营入口不注册，保持 fixture 行为")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -60,17 +73,29 @@ func main() {
 
 	mux.HandleFunc("GET /v1/matches", handleListMatches(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/snapshot", handleSnapshot(st, logger))
+	mux.HandleFunc("GET /v1/matches/{id}/safety", handleMatchSafety(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/companion-snapshot", handleCompanionSnapshot(st, logger))
 
 	// 管理端点只在 local 环境注册；非 local 连路由都不存在。
+	// 名册存在时进入运营模式：运营入口注册，旧 X-Admin-Token 失效。
 	if cfg.AppEnv == config.EnvLocal {
-		adminToken := strings.TrimSpace(os.Getenv("LEDGER_ADMIN_TOKEN"))
-		mux.HandleFunc("GET /v1/admin/fact-conflicts/{id}",
-			adminOnly(adminToken, handleGetConflict(st, logger)))
-		mux.HandleFunc("POST /v1/admin/fact-conflicts/{id}/decisions",
-			adminOnly(adminToken, handleDecideConflict(st, logger)))
-		if adminToken == "" {
-			logger.Warn("LEDGER_ADMIN_TOKEN 未设置，管理端点将一律返回 404")
+		if roster.Enabled() {
+			ops := operator.New(roster, st, logger)
+			ops.Register(mux)
+			mux.HandleFunc("GET /v1/admin/fact-conflicts/{id}",
+				ops.Wrap(operator.RolePublishReviewer, handleGetConflict(st, logger)))
+			mux.HandleFunc("POST /v1/admin/fact-conflicts/{id}/decisions",
+				ops.Wrap(operator.RolePublishReviewer, handleDecideConflict(st, logger)))
+			logger.Info("管理端点改用运营令牌：X-Admin-Token 不再被接受")
+		} else {
+			adminToken := strings.TrimSpace(os.Getenv("LEDGER_ADMIN_TOKEN"))
+			mux.HandleFunc("GET /v1/admin/fact-conflicts/{id}",
+				adminOnly(adminToken, handleGetConflict(st, logger)))
+			mux.HandleFunc("POST /v1/admin/fact-conflicts/{id}/decisions",
+				adminOnly(adminToken, handleDecideConflict(st, logger)))
+			if adminToken == "" {
+				logger.Warn("LEDGER_ADMIN_TOKEN 未设置，管理端点将一律返回 404")
+			}
 		}
 	}
 
@@ -113,7 +138,41 @@ func handleSnapshot(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
 			return
 		}
+		safety, err := st.EffectiveSafety(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询安全状态失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "安全状态暂时不可用，请稍后再试")
+			return
+		}
+		sn.Safety = safety
 		httpx.WriteJSON(w, http.StatusOK, sn)
+	}
+}
+
+// handleMatchSafety 是公开的只读安全开关，不含运营人员与理由。
+func handleMatchSafety(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		matchID := r.PathValue("id")
+		exists, err := st.MatchExists(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询场次失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用")
+			return
+		}
+		if !exists {
+			httpx.WriteError(w, r, http.StatusNotFound, "match_not_found", "没有找到这场比赛")
+			return
+		}
+		safety, err := st.EffectiveSafety(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询安全状态失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "安全状态暂时不可用")
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, safety)
 	}
 }
 
@@ -154,6 +213,15 @@ func handleCompanionSnapshot(st *store.Store, logger *slog.Logger) http.HandlerF
 				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
 			return
 		}
+
+		safety, err := st.EffectiveSafety(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询安全状态失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "安全状态暂时不可用，请稍后再试")
+			return
+		}
+		sn.Safety = safety
 
 		confirmed, corrections, err := st.ConfirmedSlots(r.Context(), matchID, sn.LedgerPosition)
 		if err != nil {

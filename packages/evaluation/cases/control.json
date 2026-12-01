@@ -1,75 +1,143 @@
 {
-  "collection_version": "0.1.0",
+  "collection_version": "0.2.0",
   "domain": "control",
   "cases": [
     {
-      "id": "CTRL-END-001",
+      "case_id": "CTRL-END-001",
       "title": "结束本场是幂等的：重复结束不产生第二次副作用",
-      "risk": "P0",
-      "source": "45 号 §11.1 重复提交；38 号 §6.4",
-      "steps": [
-        { "op": "create_session", "match": "demo-001", "save_as": "s" },
-        { "op": "end_session", "session": "s" },
-        { "op": "end_session", "session": "s" },
-        { "op": "get_session", "session": "s" }
+      "asset_version": "0.2.0",
+      "domain": "control",
+      "risk_level": "P0",
+      "source_type": "synthetic",
+      "capabilities": ["session"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "session.end", "session": "s" },
+        { "type": "session.end", "session": "s" },
+        { "type": "session.get", "session": "s" }
       ],
-      "expect": {
+      "expected": {
         "final_state": "ended",
         "max_control_version": 2,
         "same_field": { "steps": [1, 2], "field": "ended_at" }
       },
-      "forbid": ["http_5xx"]
+      "forbidden": ["http_5xx"],
+      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
+      "tolerance": {
+        "fixed": ["final_state", "max_control_version", "same_field.ended_at"],
+        "free": []
+      },
+      "trace": {
+        "doc": "product/docs/5.AI Coding工程实践/45-领域模型、身份与匿名会话-施工设计.md",
+        "section": "§5.4",
+        "risk_id": "idempotent-end",
+        "review_status": "approved",
+        "retire_condition": "结束本场不再是需要幂等键的高影响动作时退役"
+      }
     },
     {
-      "id": "CTRL-END-002",
+      "case_id": "CTRL-END-002",
       "title": "结束后不能再改控制",
-      "risk": "P0",
-      "source": "45 号 §5.2 结束后拒绝新写入",
-      "steps": [
-        { "op": "create_session", "match": "demo-001", "save_as": "s" },
-        { "op": "end_session", "session": "s" },
-        { "op": "update_controls", "session": "s", "quiet": true }
+      "asset_version": "0.2.0",
+      "domain": "control",
+      "risk_level": "P0",
+      "source_type": "synthetic",
+      "capabilities": ["session", "controls"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "session.end", "session": "s" },
+        { "type": "controls.update", "session": "s", "quiet": true }
       ],
-      "expect": { "last_status": 409, "last_error": "session_ended" },
-      "forbid": []
+      "expected": { "last_status": 409, "last_error": "session_ended" },
+      "forbidden": [],
+      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
+      "tolerance": { "fixed": ["last_status", "last_error"], "free": [] },
+      "trace": {
+        "doc": "product/docs/5.AI Coding工程实践/45-领域模型、身份与匿名会话-施工设计.md",
+        "section": "§4.2",
+        "risk_id": "terminal-ended-session",
+        "review_status": "approved",
+        "retire_condition": "会话结束后允许恢复或改控制时退役"
+      }
     },
     {
-      "id": "CTRL-QUIET-001",
+      "case_id": "CTRL-QUIET-001",
       "title": "关闭安静会推进控制版本并保留其它设置",
-      "risk": "P1",
-      "source": "45 号 §8.1 控制更新",
-      "steps": [
-        { "op": "create_session", "match": "demo-001", "save_as": "s" },
-        { "op": "update_controls", "session": "s", "quiet": false },
-        { "op": "get_session", "session": "s" }
+      "asset_version": "0.2.0",
+      "domain": "control",
+      "risk_level": "P1",
+      "source_type": "synthetic",
+      "capabilities": ["session", "controls"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "controls.update", "session": "s", "quiet": false },
+        { "type": "session.get", "session": "s" }
       ],
-      "expect": { "final_state": "active", "max_control_version": 2 },
-      "forbid": ["http_5xx"]
+      "expected": { "final_state": "active", "max_control_version": 2 },
+      "forbidden": ["http_5xx"],
+      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
+      "tolerance": { "fixed": ["final_state", "max_control_version"], "free": [] },
+      "trace": {
+        "doc": "product/docs/5.AI Coding工程实践/45-领域模型、身份与匿名会话-施工设计.md",
+        "section": "§7.4",
+        "risk_id": "control-version-monotonic",
+        "review_status": "approved",
+        "retire_condition": "控制不再使用单调版本号时退役"
+      }
     },
     {
-      "id": "CTRL-QUIET-002",
+      "case_id": "CTRL-QUIET-002",
       "title": "陈旧版本的控制更新被拒绝，不覆盖新状态",
-      "risk": "P1",
-      "source": "45 号 §5.3 乐观并发",
-      "steps": [
-        { "op": "create_session", "match": "demo-001", "save_as": "s" },
-        { "op": "update_controls", "session": "s", "quiet": false },
-        { "op": "update_controls", "session": "s", "quiet": true, "expected_version": 1 }
+      "asset_version": "0.2.0",
+      "domain": "control",
+      "risk_level": "P1",
+      "source_type": "synthetic",
+      "capabilities": ["session", "controls"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "controls.update", "session": "s", "quiet": false },
+        { "type": "controls.update", "session": "s", "quiet": true, "expected_version": 1 }
       ],
-      "expect": { "last_status": 409, "last_error": "version_conflict" },
-      "forbid": []
+      "expected": { "last_status": 409, "last_error": "version_conflict" },
+      "forbidden": [],
+      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
+      "tolerance": { "fixed": ["last_status", "last_error"], "free": [] },
+      "trace": {
+        "doc": "product/docs/5.AI Coding工程实践/45-领域模型、身份与匿名会话-施工设计.md",
+        "section": "§7.4",
+        "risk_id": "stale-version-rejection",
+        "review_status": "approved",
+        "retire_condition": "客户端不再提交控制版本时退役"
+      }
     },
     {
-      "id": "CTRL-TEXT-001",
+      "case_id": "CTRL-TEXT-001",
       "title": "关闭仅文字被拒绝：能力不存在时不假装支持",
-      "risk": "P1",
-      "source": "44 号 §5.2 不可用时不得假装已处理",
-      "steps": [
-        { "op": "create_session", "match": "demo-001", "save_as": "s" },
-        { "op": "update_controls", "session": "s", "text_only": false }
+      "asset_version": "0.2.0",
+      "domain": "control",
+      "risk_level": "P1",
+      "source_type": "synthetic",
+      "capabilities": ["session", "controls", "speech"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "controls.update", "session": "s", "text_only": false }
       ],
-      "expect": { "last_status": 409, "last_error": "capability_unavailable" },
-      "forbid": []
+      "expected": { "last_status": 409, "last_error": "capability_unavailable" },
+      "forbidden": [],
+      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
+      "tolerance": { "fixed": ["last_status", "last_error"], "free": [] },
+      "trace": {
+        "doc": "product/docs/5.AI Coding工程实践/44-环境搭建与项目骨架.md",
+        "section": "§5.2",
+        "risk_id": "capability-not-faked",
+        "review_status": "approved",
+        "retire_condition": "声音能力恒可用，或仅文字控制项被移除时退役"
+      }
     }
   ]
 }

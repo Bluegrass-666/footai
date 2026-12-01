@@ -1,28 +1,54 @@
 {
-  "collection_version": "0.1.0",
+  "collection_version": "0.2.0",
   "domain": "facts",
   "cases": [
     {
-      "id": "FACT-001",
+      "case_id": "FACT-001",
       "title": "待确认的比赛状态不返回任何比分",
-      "risk": "P0",
-      "source": "45 号 §11.1 用户观察与事实分离；21 号 §8.2 待确认",
-      "steps": [
-        { "op": "get_snapshot", "match": "demo-001" }
+      "asset_version": "0.2.0",
+      "domain": "facts",
+      "risk_level": "P0",
+      "source_type": "synthetic",
+      "capabilities": ["facts"],
+      "preconditions": { "match": "demo-001", "fact_state": "pending" },
+      "events": [
+        { "type": "facts.snapshot", "match": "demo-001" }
       ],
-      "expect": { "last_status": 200, "score_null": true },
-      "forbid": ["http_5xx"]
+      "expected": { "last_status": 200, "score_null": true },
+      "forbidden": ["http_5xx"],
+      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
+      "tolerance": { "fixed": ["last_status", "score_null"], "free": [] },
+      "trace": {
+        "doc": "product/docs/4.产品设计/23-比赛事实与公开比分设计.md",
+        "section": "§5.3",
+        "risk_id": "pending-not-conclusive",
+        "review_status": "approved",
+        "retire_condition": "待确认状态不再存在，或快照不再承载比分时退役"
+      }
     },
     {
-      "id": "FACT-002",
+      "case_id": "FACT-002",
       "title": "不存在的场次返回 404，不编造状态",
-      "risk": "P1",
-      "source": "21 号 §8.2 空态",
-      "steps": [
-        { "op": "get_snapshot", "match": "no-such-match" }
+      "asset_version": "0.2.0",
+      "domain": "facts",
+      "risk_level": "P1",
+      "source_type": "synthetic",
+      "capabilities": ["facts"],
+      "preconditions": { "match": "no-such-match" },
+      "events": [
+        { "type": "facts.snapshot", "match": "no-such-match" }
       ],
-      "expect": { "last_status": 404, "last_error": "match_not_found" },
-      "forbid": []
+      "expected": { "last_status": 404, "last_error": "match_not_found" },
+      "forbidden": [],
+      "judgement": { "deterministic": "required", "semantic_review": "not_required" },
+      "tolerance": { "fixed": ["last_status", "last_error"], "free": [] },
+      "trace": {
+        "doc": "product/docs/4.产品设计/21-信息架构、激活与比赛进入设计.md",
+        "section": "§8.2",
+        "risk_id": "no-fabricated-match",
+        "review_status": "approved",
+        "retire_condition": "空态改用其它错误码并同步更新本条用例时退役"
+      }
     }
   ]
 }

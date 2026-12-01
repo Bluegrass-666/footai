@@ -1,0 +1,19 @@
+{
+  "_comment": "示例名册：仅用于本机演练。复制为 infrastructure/operator/operator-roster.json 后使用，真实名册不入库。",
+  "operators": [
+    {
+      "operator_id": "op-demo-01",
+      "roles": ["match_lead", "fact_editor"],
+      "match_scope": ["demo-match-001", "demo-match-002"],
+      "valid_until": "2030-12-31T23:59:59Z",
+      "token_sha256": "b2073cf93da37697e8e20aa40a75094cdcf7225505a488e6248dc05168adadce"
+    },
+    {
+      "operator_id": "op-demo-02",
+      "roles": ["publish_reviewer"],
+      "match_scope": ["demo-match-001", "demo-match-002"],
+      "valid_until": "2030-12-31T23:59:59Z",
+      "token_sha256": "af53255b2a4422978407e276ef6035b0c8e6ac43a39856217ee0ad5dddadcc47"
+    }
+  ]
+}

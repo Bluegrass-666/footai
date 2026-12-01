@@ -25,7 +25,9 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 				h.Set("Access-Control-Allow-Origin", origin)
 				h.Set("Vary", "Origin")
 				h.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id, Idempotency-Key")
+				// X-Watch-Session 是会话绑定头（控制、资料、问答端点都要求）；漏了它，
+				// 浏览器会在预检阶段拦掉所有带该头的跨端口请求。加头时同步改这里与测试。
+				h.Set("Access-Control-Allow-Headers", "Content-Type, X-Request-Id, Idempotency-Key, X-Watch-Session")
 				h.Set("Access-Control-Max-Age", "600")
 			}
 			if r.Method == http.MethodOptions {

@@ -1,10 +1,10 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    六服务健康巡检：构建 → 启动 → 轮询 → 输出表格 → 停止。
+    八服务健康巡检：构建 → 启动 → 轮询 → 输出表格 → 停止。
 
 .DESCRIPTION
-    对 gateway / facts / companion / realtime / privacy / director 逐个：
+    对 gateway / facts / companion / realtime / privacy / director / voice / tts 逐个：
       1. go build 到临时目录（不污染工作区）
       2. 以本机地址启动进程，日志写入临时文件
       3. 轮询 /healthz，再取 /readyz 与 /version
@@ -18,7 +18,7 @@
     本脚本只针对本机回环地址，不访问任何外部服务。
 
 .PARAMETER Services
-    要巡检的服务名子集，默认全部六个。
+    要巡检的服务名子集，默认全部八个。
 
 .PARAMETER TimeoutSeconds
     单个服务等待 /healthz 的最长秒数，默认 25。
@@ -33,11 +33,11 @@
     pwsh scripts/check-services.ps1 -Services gateway,facts
 
 .NOTES
-    退出码：0 = 六个全部健康；1 = 有服务未通过；2 = 前置条件不满足（Go 不可用等）。
+    退出码：0 = 全部健康；1 = 有服务未通过；2 = 前置条件不满足（Go 不可用等）。
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Services = @('gateway', 'facts', 'companion', 'realtime', 'privacy', 'director'),
+    [string[]]$Services = @('gateway', 'facts', 'companion', 'realtime', 'privacy', 'director', 'voice', 'tts'),
     [int]$TimeoutSeconds = 25,
     [switch]$KeepRunning
 )
@@ -60,6 +60,8 @@ $portMap = @{
     realtime  = 8083
     privacy   = 8084
     director  = 8085
+    voice     = 8086
+    tts       = 8087
 }
 
 $envFile = Join-Path $repoRoot '.env.local'
@@ -187,7 +189,7 @@ foreach ($name in $Services) {
 # 输出
 # ---------------------------------------------------------------------------
 Write-Host ''
-Write-Host '六服务健康巡检' -ForegroundColor Cyan
+Write-Host '八服务健康巡检' -ForegroundColor Cyan
 Write-Host ('工作区：{0}' -f (Split-Path -Leaf $repoRoot)) -ForegroundColor DarkGray
 Write-Host ''
 

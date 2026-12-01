@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"example.com/football-companion/packages/gokit/httpx"
+	"example.com/football-companion/services/facts/internal/operator"
 	"example.com/football-companion/services/facts/internal/store"
 )
 
@@ -38,6 +39,10 @@ func handleGetConflict(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 				"dependency_unavailable", "冲突信息暂时不可用，请稍后再试")
 			return
 		}
+		if op := operator.FromRequest(r); op != nil && !op.InScope(c.MatchID) {
+			httpx.WriteError(w, r, http.StatusForbidden, "out_of_scope", "这个场次不在你的授权范围内")
+			return
+		}
 		httpx.WriteJSON(w, http.StatusOK, c)
 	}
 }
@@ -48,6 +53,22 @@ func handleDecideConflict(st *store.Store, logger *slog.Logger) http.HandlerFunc
 		if key == "" {
 			httpx.WriteError(w, r, http.StatusBadRequest,
 				"idempotency_key_required", "裁决必须带 Idempotency-Key")
+			return
+		}
+
+		cluster, err := st.GetCluster(r.Context(), r.PathValue("id"))
+		if err != nil {
+			if errors.Is(err, store.ErrClusterNotFound) {
+				httpx.WriteError(w, r, http.StatusNotFound, "cluster_not_found", "没有找到这个冲突簇")
+				return
+			}
+			logger.Error("读取冲突簇失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "冲突信息暂时不可用，请稍后再试")
+			return
+		}
+		if op := operator.FromRequest(r); op != nil && !op.InScope(cluster.MatchID) {
+			httpx.WriteError(w, r, http.StatusForbidden, "out_of_scope", "这个场次不在你的授权范围内")
 			return
 		}
 
