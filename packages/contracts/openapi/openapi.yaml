@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 1.19.0
+  version: 1.20.0
   description: |
+    契约版本 1.20.0（W2-A 增量，向后兼容）：身份确认与恢复增加失败尝试限制——
+    挑战 5 次失败即作废，会话 15 分钟冷却；新增 `429 too_many_attempts` 与
+    `Retry-After`。1.19.0 的实时票据语义不变。
+
     契约版本 1.19.0（RT 增量，向后兼容）：新增实时通道最短合同——短期一次性票据
     `POST /v1/realtime/tickets`（`FEATURE_REALTIME` 关闭时 404）与握手头
     `X-Realtime-Ticket`。WebSocket 信封与控制消息见 `packages/contracts/realtime/`，
@@ -591,6 +595,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /v1/identity-confirmations/{challengeId}:
     post:
       tags: [identity]
@@ -621,6 +627,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /v1/subjects/me:
     get:
       tags: [identity]
@@ -725,6 +733,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "410":
           $ref: "#/components/responses/Gone"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /v1/watch-sessions/{id}/recovery/confirm:
     post:
       tags: [identity]
@@ -2526,6 +2536,16 @@ components:
             $ref: "#/components/schemas/Error"
     Conflict:
       description: 状态冲突（session_ended / version_conflict / idempotency_conflict / identity_exists / capability_unavailable / CONSENT_EXPIRED / MEMORY_PAUSED / DELETE_IN_PROGRESS / RELATIONSHIP_GUARDRAIL / match_collected / transition_not_allowed / stale_revision / conflict_open / already_retracted）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: 尝试次数过多，已进入冷却（too_many_attempts）；响应带 Retry-After，本场仍可继续
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+          description: 建议的重试等待秒数
       content:
         application/json:
           schema:

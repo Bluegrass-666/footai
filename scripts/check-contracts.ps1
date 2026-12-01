@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.19\.0\s*$'
-    Add-Check -Name '契约版本 1.19.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.19.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*1\.20\.0\s*$'
+    Add-Check -Name '契约版本 1.20.0' -Ok $hasFrozenVersion -Detail 'info.version = 1.20.0'
 
     $hasRealtimePath = $openapi -match '(?m)^\s{2}/v1/realtime/tickets:\s*$'
     Add-Check -Name '实时票据路径已登记' -Ok $hasRealtimePath -Detail '/v1/realtime/tickets'

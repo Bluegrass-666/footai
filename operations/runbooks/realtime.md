@@ -1,6 +1,6 @@
 # 运行手册：实时通道
 
-适用版本：契约 1.19.0，`FEATURE_REALTIME` 默认 `false`。
+适用版本：契约 1.20.0，`FEATURE_REALTIME` 默认 `false`。
 
 ## 启动与关闭
 

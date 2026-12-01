@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -631,6 +632,19 @@ func writeProfileError(w http.ResponseWriter, r *http.Request, logger *slog.Logg
 		httpx.WriteError(w, r, http.StatusGone, "object_deleted", "这项内容已删除，不会再被引用")
 	case errors.Is(err, store.ErrMatchNotFound):
 		httpx.WriteError(w, r, http.StatusNotFound, "match_not_found", "没有找到这场比赛")
+	case errors.Is(err, store.ErrTooManyAttempts):
+		retry := int(store.AuthAttemptCooldown.Seconds())
+		var tooMany *store.TooManyAttemptsError
+		if errors.As(err, &tooMany) {
+			if d := time.Until(tooMany.Until); d > 0 {
+				retry = int(d.Seconds()) + 1
+			}
+			// 只记类别与结果，不记会话、挑战或提交的码值。
+			logger.Warn("尝试次数达到上限", "event", "auth_attempt_locked", "kind", tooMany.Kind)
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(retry))
+		httpx.WriteError(w, r, http.StatusTooManyRequests, "too_many_attempts",
+			"尝试次数过多，请稍后再试；本场仍可继续观看，也可以结束。")
 	case errors.Is(err, store.ErrChallengeInvalid):
 		httpx.WriteError(w, r, http.StatusBadRequest, "invalid_code", "确认码无效或已过期")
 	case errors.Is(err, store.ErrRecoveryCodeInvalid):
