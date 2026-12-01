@@ -129,7 +129,7 @@ try {
         $noToken = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body
         Check -Name 'A1 缺管理令牌被拒' -Ok ($noToken.Status -eq 404) -Detail ('状态 {0}' -f $noToken.Status)
 
-        $ok = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken }
+        $ok = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = $sessionId }
         Check -Name 'A1 deliver 判定入队' -Ok ($ok.Status -eq 201 -and $ok.Json.state -eq 'queued') -Detail ('状态 {0} 判定 {1} 原因 {2}' -f $ok.Status, $ok.Json.decision, $ok.Json.reason)
         $actionId = $ok.Json.action_id
         Check -Name 'A1 动作记录建立时版本' -Ok ($null -ne $ok.Json.control_version -and $null -ne $ok.Json.fact_version) `
@@ -141,12 +141,12 @@ try {
         Check -Name 'A1 列表不含候选与来源字段' -Ok (-not ($list.Json.actions[0].PSObject.Properties.Name -contains 'payload')) -Detail '字段白名单'
 
         $ghostBody = $body.Clone(); $ghostBody.session_id = 'ws_not_exists'
-        $ghost = Invoke-Api -Base $directorBase -Method POST -Path '/v1/watch-sessions/ws_not_exists/deliveries' -Body $ghostBody -Headers @{ 'X-Admin-Token' = $adminToken }
+        $ghost = Invoke-Api -Base $directorBase -Method POST -Path '/v1/watch-sessions/ws_not_exists/deliveries' -Body $ghostBody -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = 'ws_not_exists' }
         Check -Name 'A1 未知会话不入队' -Ok ($ghost.Status -ge 400) -Detail ('状态 {0}' -f $ghost.Status)
 
         # 非 deliver 不入队：把会话切安静，判定应为 cancel
         Invoke-Sql ("update app.watch_sessions set quiet = true where session_id='{0}'" -f $sessionId) | Out-Null
-        $held = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken }
+        $held = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = $sessionId }
         Check -Name 'A1 非 deliver 不建动作' -Ok ($held.Status -eq 409 -and $held.Json.code -eq 'not_deliverable') `
             -Detail ('状态 {0} 判定 {1}' -f $held.Status, $held.Json.decision)
         Invoke-Sql ("update app.watch_sessions set quiet = false where session_id='{0}'" -f $sessionId) | Out-Null
@@ -157,7 +157,7 @@ try {
         $list = Invoke-Api -Base $directorBase -Method GET -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId)
         $queued = @($list.Json.actions | Where-Object { $_.state -eq 'queued' })[0]
         if ($null -eq $queued) {
-            $created = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken }
+            $created = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = $sessionId }
             $queued = $created.Json
         }
         $aid = $queued.action_id
@@ -167,7 +167,7 @@ try {
         Check -Name 'A2 取消幂等' -Ok ($c1.Json.state -eq 'cancelled' -and $c2.Json.state -eq 'cancelled') -Detail ('{0}/{1}' -f $c1.Json.state, $c2.Json.state)
 
         # 结束会话后队列里不应再有 queued
-        $created2 = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken }
+        $created2 = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = $sessionId }
         Invoke-Sql ("update app.watch_sessions set state='ended', ended_at=now() where session_id='{0}'" -f $sessionId) | Out-Null
         Invoke-Sql ("update app.delivery_actions set state='cancelled', reason_code='session_end' where session_id='{0}' and state='queued'" -f $sessionId) | Out-Null
         $after = Invoke-Api -Base $directorBase -Method GET -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId)
@@ -178,14 +178,14 @@ try {
         $s2 = ('ws_da2_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         Invoke-Sql ("insert into app.watch_sessions (session_id, match_id, subject_kind, state, mode, quiet, expires_at, last_seen_at, spoiler_mode) values ('{0}','{1}','guest','active','quiet',false,now()+interval '2 hours',now(),'fast')" -f $s2, $matchId) | Out-Null
         $b2 = $body.Clone(); $b2.session_id = $s2
-        $a2 = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $s2) -Body $b2 -Headers @{ 'X-Admin-Token' = $adminToken }
+        $a2 = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $s2) -Body $b2 -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = $s2 }
         Invoke-Sql ("update app.watch_sessions set control_version = control_version + 1 where session_id='{0}'" -f $s2) | Out-Null
-        $d2 = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries/{1}/deliver' -f $s2, $a2.Json.action_id) -Body @{ reason = 'n/a' }
+        $d2 = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries/{1}/deliver' -f $s2, $a2.Json.action_id) -Body @{ reason = 'n/a' } -Headers @{ 'X-Watch-Session' = $s2 }
         Check -Name 'A2 控制版本变化使送达失效' -Ok ($d2.Json.state -eq 'cancelled' -and $d2.Json.reason_code -eq 'control_version_changed') `
             -Detail ('状态 {0} 原因 {1}' -f $d2.Json.state, $d2.Json.reason_code)
 
         # 过期收敛：先造一条新的排队动作，再把它aging 到过期
-        Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $s2) -Body $b2 -Headers @{ 'X-Admin-Token' = $adminToken } | Out-Null
+        Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $s2) -Body $b2 -Headers @{ 'X-Admin-Token' = $adminToken; 'X-Watch-Session' = $s2 } | Out-Null
         Invoke-Sql ("update app.delivery_actions set expires_at = now() - interval '1 minute' where session_id='{0}' and state='queued'" -f $s2) | Out-Null
         Start-Sleep -Seconds 31
         $exp = Invoke-Api -Base $directorBase -Method GET -Path ('/v1/watch-sessions/{0}/deliveries' -f $s2)

@@ -93,7 +93,7 @@ try {
     }
 
     # 未暂停：先造一条排队动作，作为"暂停前已签发"的证据。
-    $created = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers $admin
+    $created = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers ($admin + @{ 'X-Watch-Session' = $sessionId })
     Check '未暂停时动作可入队' ($created.Status -eq 201 -and $created.Json.state -eq 'queued') `
         ('状态 {0} 原因 {1}' -f $created.Status, $created.Json.reason)
     $actionId = $created.Json.action_id
@@ -111,7 +111,7 @@ try {
     Check '只停动作，声音仍可用' ($safety.Json.action -eq $true -and $safety.Json.voice -eq $false) `
         ('action={0} voice={1}' -f $safety.Json.action, $safety.Json.voice)
 
-    $blocked = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers $admin
+    $blocked = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers ($admin + @{ 'X-Watch-Session' = $sessionId })
     Check '动作暂停后拒绝入队' ($blocked.Status -eq 409 -and $blocked.Json.code -eq 'safety_paused') `
         ('状态 {0} 码 {1}' -f $blocked.Status, $blocked.Json.code)
 
@@ -146,7 +146,7 @@ try {
     $out = & pwsh -NoProfile -File (Join-Path $script:RepoRoot 'scripts/operator-pause.ps1') `
         -Scope match -Match $matchId -Targets voice -ReasonCategory safety -ReasonText '只停声音' `
         -Base $factsBase 2>&1 | Out-String
-    $allowed = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers $admin
+    $allowed = Invoke-Api -Base $directorBase -Method POST -Path ('/v1/watch-sessions/{0}/deliveries' -f $sessionId) -Body $body -Headers ($admin + @{ 'X-Watch-Session' = $sessionId })
     Check '只有声音暂停时动作仍可入队' ($allowed.Status -eq 201 -and $allowed.Json.state -eq 'queued') `
         ('状态 {0} 码 {1}' -f $allowed.Status, $allowed.Json.code)
 
