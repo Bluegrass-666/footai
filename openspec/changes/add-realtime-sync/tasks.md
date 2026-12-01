@@ -13,12 +13,12 @@
 
 ## 2. P2 快照与序号（RT2）
 
-- [ ] 2.1 信封与序号：生成 `message_id`、`subscription_id`、订阅内 `sequence`、三套版本与 `expires_at`，验证：单元测试覆盖递增、单订阅隔离与过期字段
-- [ ] 2.2 会话 watcher：每个有订阅的会话每秒读 gateway 会话与快照，版本变化才扇出；订阅清零即停止，验证：单元测试用假来源断言读次数与停止条件
-- [ ] 2.3 基线流程：`subscribe` → `snapshot` → `snapshot_ack` → 增量；未确认不发增量，验证：V3 场景通过
-- [ ] 2.4 客户端去重与版本：已处理 `message_id` 集合、版本比较、跳号进“正在同步”并 `refresh()`，验证：`flutter test` 覆盖重复、旧版本、跳号三条
-- [ ] 2.5 重发与幂等：服务端可重发，客户端确认但不重复呈现；可丢弃呈现不补发，验证：V4 场景与单元测试
-- [ ] 2.6 场景与门禁：`scenario-rt2.ps1`（V3、V4、V5、V6），`acceptance.ps1` 增加 `RT2`，验证：`acceptance -Stage RT2` 通过
+- [x] 2.1 信封与序号：生成 `message_id`、`subscription_id`、订阅内 `sequence`、三套版本与 `expires_at`，验证：单元测试覆盖递增、单订阅隔离与过期字段
+- [x] 2.2 会话 watcher：每个有订阅的会话每秒读 gateway 会话与快照，版本变化才扇出；订阅清零即停止，验证：单元测试用假来源断言读次数与停止条件
+- [x] 2.3 基线流程：`subscribe` → `snapshot` → `snapshot_ack` → 增量；未确认不发增量，验证：V3 场景通过
+- [x] 2.4 客户端去重与版本：已处理 `message_id` 集合、版本比较、跳号进“正在同步”并 `refresh()`，验证：`flutter test` 覆盖重复、旧版本、跳号三条
+- [x] 2.5 重发与幂等：服务端可重发，客户端确认但不重复呈现；可丢弃呈现不补发，验证：V4 场景与单元测试
+- [x] 2.6 场景与门禁：`scenario-rt2.ps1`（V3、V4、V5、V6），`acceptance.ps1` 增加 `RT2`，验证：`acceptance -Stage RT2` 通过
 
 ## 3. P3 续接与取消（RT3）
 

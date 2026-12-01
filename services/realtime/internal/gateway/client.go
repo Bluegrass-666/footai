@@ -26,28 +26,32 @@ func New(base string) *Client {
 	}
 }
 
-// SessionState 读取会话状态；不存在返回空串与错误。
-func (c *Client) SessionState(ctx context.Context, sessionID string) (string, error) {
+// Session 是 watcher 需要的会话字段。
+type Session struct {
+	State          string `json:"state"`
+	ControlVersion int    `json:"control_version"`
+}
+
+// Session 读取会话状态与控制版本；不存在返回错误。
+func (c *Client) Session(ctx context.Context, sessionID string) (*Session, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		fmt.Sprintf("%s/v1/watch-sessions/%s", c.base, url.PathEscape(sessionID)), nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("gateway session status %d", resp.StatusCode)
+		return nil, fmt.Errorf("gateway session status %d", resp.StatusCode)
 	}
-	var body struct {
-		State string `json:"state"`
-	}
+	var body Session
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
-		return "", err
+		return nil, err
 	}
-	return body.State, nil
+	return &body, nil
 }
 
 // Snapshot 读取会话快照原文；只接受 200。

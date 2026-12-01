@@ -35,6 +35,7 @@ RealtimeClient _client({
   _FakeLink? link,
   void Function(Uri uri)? onUri,
   void Function(SnapshotInfo snapshot)? onSnapshot,
+  void Function()? onGap,
 }) {
   final client = MockClient((request) async {
     if (ticketStatus != 201) return http.Response('{}', ticketStatus);
@@ -60,8 +61,58 @@ RealtimeClient _client({
       return link ?? _FakeLink();
     },
     onSnapshot: onSnapshot,
+    onGap: onGap,
   );
 }
+
+void _pushReady(_FakeLink link) {
+  link.push({
+    'type': 'connection_ready',
+    'connection_id': 'rc_1',
+    'watch_session_id': 's1',
+    'allowed_topics': ['watch_session.snapshot_changed'],
+    'server_time': '2026-12-01T00:00:00Z',
+  });
+}
+
+void _pushBaseline(_FakeLink link, {int version = 5}) {
+  link.push({
+    'type': 'snapshot',
+    'subscription_id': 'sub_1',
+    'sequence': 0,
+    'snapshot': {
+      'session_id': 's1',
+      'fact_status': 'confirmed',
+      'snapshot_version': version,
+      'score': {'home': 1, 'away': 0},
+      'delivery_policy': 'deliver_confirmed_only',
+    },
+  });
+}
+
+Map<String, dynamic> _event({
+  required String id,
+  required int sequence,
+  int version = 6,
+  int home = 2,
+  String topic = 'watch_session.snapshot_changed',
+}) =>
+    {
+      'message_id': id,
+      'topic': topic,
+      'watch_session_id': 's1',
+      'subscription_id': 'sub_1',
+      'sequence': sequence,
+      'snapshot_version': version,
+      'control_version': 1,
+      'issued_at': '2026-12-01T00:00:01Z',
+      'expires_at': '2026-12-01T00:00:11Z',
+      'payload': {
+        'snapshot_version': version,
+        'fact_status': 'confirmed',
+        'score': {'home': home, 'away': 0},
+      },
+    };
 
 void main() {
   test('能力未开启（404）时静默使用轮询', () async {
@@ -150,6 +201,97 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(realtime.status, RealtimeStatus.unavailable);
+    realtime.dispose();
+  });
+
+  test('重复 message_id 只应用一次但仍确认', () async {
+    final link = _FakeLink();
+    final applied = <int>[];
+    final realtime = _client(
+      ticketStatus: 201,
+      link: link,
+      onSnapshot: (snapshot) => applied.add(snapshot.version),
+    );
+    await realtime.start();
+    _pushReady(link);
+    _pushBaseline(link);
+    final event = _event(id: 'm1', sequence: 1);
+    link.push(event);
+    link.push(event);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(applied, [5, 6], reason: '同一条消息只呈现一次');
+    final acks = link.sent.where((m) => m.contains('"type":"ack"')).length;
+    expect(acks, greaterThanOrEqualTo(3), reason: '基线、首次与重复都要确认');
+    realtime.dispose();
+  });
+
+  test('序号缺口触发重取且不应用缺口内容', () async {
+    final link = _FakeLink();
+    var gaps = 0;
+    final applied = <int>[];
+    final realtime = _client(
+      ticketStatus: 201,
+      link: link,
+      onSnapshot: (snapshot) => applied.add(snapshot.version),
+      onGap: () => gaps += 1,
+    );
+    await realtime.start();
+    _pushReady(link);
+    _pushBaseline(link);
+    link.push(_event(id: 'm2', sequence: 3));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(gaps, 1);
+    expect(applied, [5], reason: '不猜缺失内容');
+    realtime.dispose();
+  });
+
+  test('旧序号不重复应用', () async {
+    final link = _FakeLink();
+    final applied = <int>[];
+    final realtime = _client(
+      ticketStatus: 201,
+      link: link,
+      onSnapshot: (snapshot) => applied.add(snapshot.version),
+    );
+    await realtime.start();
+    _pushReady(link);
+    _pushBaseline(link);
+    link.push(_event(id: 'm1', sequence: 1));
+    link.push(_event(id: 'm3', sequence: 1, version: 7));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(applied, [5, 6]);
+    realtime.dispose();
+  });
+
+  test('控制变化不当作快照应用', () async {
+    final link = _FakeLink();
+    final applied = <int>[];
+    final realtime = _client(
+      ticketStatus: 201,
+      link: link,
+      onSnapshot: (snapshot) => applied.add(snapshot.version),
+    );
+    await realtime.start();
+    _pushReady(link);
+    _pushBaseline(link);
+    link.push({
+      'message_id': 'm4',
+      'topic': 'watch_session.control_changed',
+      'watch_session_id': 's1',
+      'subscription_id': 'sub_1',
+      'sequence': 1,
+      'snapshot_version': 5,
+      'control_version': 2,
+      'issued_at': '2026-12-01T00:00:01Z',
+      'expires_at': '2026-12-01T00:00:11Z',
+      'payload': {'state': 'paused', 'control_version': 2},
+    });
+    await Future<void>.delayed(Duration.zero);
+
+    expect(applied, [5], reason: '控制消息不携带事实');
     realtime.dispose();
   });
 }

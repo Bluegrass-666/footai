@@ -3,6 +3,7 @@
 // RT1 只做到「连上并拿到一次快照」；增量、序号与续接在后续阶段。
 // 任何失败都回落到既有轮询路径，不在后台无限重试。
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -55,6 +56,7 @@ class RealtimeClient extends ChangeNotifier {
     RealtimeLink Function(Uri uri)? connector,
     this.onSnapshot,
     this.onStatusChanged,
+    this.onGap,
   })  : _client = client ?? http.Client(),
         _connector = connector ?? _connectWebSocket;
 
@@ -63,6 +65,13 @@ class RealtimeClient extends ChangeNotifier {
   final String connectionBase;
   final void Function(SnapshotInfo snapshot)? onSnapshot;
   final void Function(RealtimeStatus status)? onStatusChanged;
+
+  /// 序号缺口：调用方应重取快照，而不是猜测缺失内容。
+  final void Function()? onGap;
+
+  String? _subscriptionId;
+  int _lastSequence = 0;
+  final LinkedHashSet<String> _seen = LinkedHashSet<String>();
 
   final http.Client _client;
   final RealtimeLink Function(Uri uri) _connector;
@@ -126,18 +135,71 @@ class RealtimeClient extends ChangeNotifier {
       _fail();
       return;
     }
+    if (message['message_id'] != null) {
+      _onEnvelope(message);
+      return;
+    }
     switch (message['type']) {
       case 'connection_ready':
         _set(RealtimeStatus.connected);
         _subscribe();
       case 'snapshot':
+        _subscriptionId = message['subscription_id'] as String?;
+        _lastSequence = 0;
         final snapshot = message['snapshot'];
         if (snapshot is Map<String, dynamic>) {
           onSnapshot?.call(SnapshotInfo.fromSessionSnapshot(snapshot));
+          _ack(
+            (snapshot['snapshot_version'] as num?)?.toInt() ?? 0,
+            (snapshot['control_version'] as num?)?.toInt() ?? 0,
+          );
         }
       case 'error':
         _fail();
     }
+  }
+
+  void _onEnvelope(Map<String, dynamic> message) {
+    final id = message['message_id'] as String? ?? '';
+    final snapshotVersion = (message['snapshot_version'] as num?)?.toInt() ?? 0;
+    final controlVersion = (message['control_version'] as num?)?.toInt() ?? 0;
+    if (id.isNotEmpty && _seen.contains(id)) {
+      _ack(snapshotVersion, controlVersion); // 重复：确认但不重复呈现
+      return;
+    }
+    final seq = (message['sequence'] as num?)?.toInt() ?? 0;
+    if (seq <= _lastSequence) {
+      _ack(snapshotVersion, controlVersion);
+      return;
+    }
+    if (seq > _lastSequence + 1) {
+      // 缺口：不猜缺失内容，交给快照重取。
+      _lastSequence = seq;
+      onGap?.call();
+      return;
+    }
+    if (id.isNotEmpty) {
+      _seen.add(id);
+      if (_seen.length > 64) _seen.remove(_seen.first);
+    }
+    final payload = message['payload'];
+    if (payload is Map<String, dynamic> && payload['snapshot_version'] != null) {
+      onSnapshot?.call(SnapshotInfo.fromSessionSnapshot(payload));
+    }
+    _lastSequence = seq;
+    _ack(snapshotVersion, controlVersion);
+  }
+
+  void _ack(int snapshotVersion, int controlVersion) {
+    final sub = _subscriptionId;
+    if (sub == null) return;
+    _link?.send(jsonEncode({
+      'type': 'ack',
+      'subscription_id': sub,
+      'highest_contiguous_sequence': _lastSequence,
+      'snapshot_version': snapshotVersion,
+      'control_version': controlVersion,
+    }));
   }
 
   void _subscribe() {

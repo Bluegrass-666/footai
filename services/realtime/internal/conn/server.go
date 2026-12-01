@@ -1,6 +1,4 @@
-// 连接网关：票据握手、主题授权与快照基线。
-//
-// P1 只交付到这里：订阅被接受后返回一次当前快照；增量、序号与确认在 P2。
+// 连接网关：票据握手、主题授权、快照基线与确认。
 package conn
 
 import (
@@ -25,6 +23,7 @@ import (
 type Server struct {
 	Tickets        *TicketStore
 	Gateway        *gateway.Client
+	Hub            *Hub
 	Logger         *slog.Logger
 	OriginPatterns []string
 }
@@ -34,16 +33,18 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/connect", s.handleConnect)
 }
 
-type subscribeRequest struct {
+type clientMessage struct {
 	Type           string `json:"type"`
 	RequestID      string `json:"request_id"`
 	WatchSessionID string `json:"watch_session_id"`
 	Topic          string `json:"topic"`
+	SubscriptionID string `json:"subscription_id"`
 }
 
 type wsConn struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
+	subs map[string]*Subscription
 }
 
 func (c *wsConn) write(ctx context.Context, v any) error {
@@ -54,6 +55,22 @@ func (c *wsConn) write(ctx context.Context, v any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.conn.Write(ctx, websocket.MessageText, data)
+}
+
+// addSub 与 removeAll 只在读循环里调用，不需要额外锁。
+func (c *wsConn) addSub(sub *Subscription) {
+	c.subs[sub.ID] = sub
+}
+
+func (c *wsConn) findSub(id string) *Subscription { return c.subs[id] }
+
+func (c *wsConn) takeSubs() []*Subscription {
+	out := make([]*Subscription, 0, len(c.subs))
+	for _, s := range c.subs {
+		out = append(out, s)
+	}
+	c.subs = map[string]*Subscription{}
+	return out
 }
 
 func (c *wsConn) errorCode(ctx context.Context, code, message string) {
@@ -91,7 +108,13 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	defer conn.CloseNow()
 
-	ws := &wsConn{conn: conn}
+	ws := &wsConn{conn: conn, subs: map[string]*Subscription{}}
+	defer func() {
+		for _, sub := range ws.takeSubs() {
+			s.Hub.Remove(sub)
+		}
+	}()
+
 	connectionID := "rc_" + randomHex(8)
 	if err := ws.write(ctx, map[string]any{
 		"type":             "connection_ready",
@@ -110,14 +133,20 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		var req subscribeRequest
+		var req clientMessage
 		if err := json.Unmarshal(data, &req); err != nil {
 			ws.errorCode(ctx, "PROTOCOL_INVALID", "实时更新暂不可用。")
 			return
 		}
 		switch req.Type {
 		case "subscribe":
-			s.handleSubscribe(ctx, cancel, ws, rec, req)
+			s.handleSubscribe(ctx, ws, rec, req)
+		case "snapshot_ack":
+			if sub := ws.findSub(req.SubscriptionID); sub != nil {
+				sub.Ack()
+			}
+		case "ack":
+			// 服务端不重发，确认只用于校验；未知订阅不升级为错误。
 		default:
 			ws.errorCode(ctx, "PROTOCOL_INVALID", "实时更新暂不可用。")
 			return
@@ -125,8 +154,8 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handleSubscribe(ctx context.Context, cancel context.CancelFunc,
-	ws *wsConn, rec *TicketRecord, req subscribeRequest) {
+func (s *Server) handleSubscribe(ctx context.Context, ws *wsConn,
+	rec *TicketRecord, req clientMessage) {
 	if req.WatchSessionID != "" && req.WatchSessionID != rec.WatchSessionID {
 		ws.errorCode(ctx, "TOPIC_NOT_ALLOWED", "当前会话无法使用这项实时内容。")
 		return
@@ -139,17 +168,45 @@ func (s *Server) handleSubscribe(ctx context.Context, cancel context.CancelFunc,
 	snapshot, err := s.Gateway.Snapshot(ctx, rec.WatchSessionID)
 	if err != nil {
 		s.Logger.Warn("读取快照基线失败", "err", err.Error())
-		cancel()
 		_ = ws.conn.Close(websocket.StatusInternalError, "snapshot_unavailable")
 		return
 	}
+	sub := &Subscription{
+		ID:        "sub_" + randomHex(8),
+		SessionID: rec.WatchSessionID,
+		Topic:     req.Topic,
+		ws:        ws,
+	}
+	ws.addSub(sub)
+
+	// 用订阅时的快照与会话作为基线，避免启动 watcher 前的变化被吞掉。
+	var view snapshotView
+	seed := Seed{}
+	if err := json.Unmarshal(snapshot, &view); err == nil {
+		seed = Seed{
+			Valid:           true,
+			SnapshotVersion: view.SnapshotVersion,
+			FactStatus:      view.FactStatus,
+		}
+		if view.Safety != nil {
+			seed.SafetyVersion = view.Safety.SafetyVersion
+		}
+		if sess, err := s.Gateway.Session(ctx, rec.WatchSessionID); err == nil {
+			seed.ControlVersion = sess.ControlVersion
+			seed.State = sess.State
+		} else {
+			seed.Valid = false
+		}
+	}
+	s.Hub.Add(sub, seed)
+
 	if err := ws.write(ctx, map[string]any{
 		"type":            "snapshot",
-		"subscription_id": "sub_" + randomHex(8),
+		"subscription_id": sub.ID,
 		"sequence":        0,
 		"snapshot":        snapshot,
 	}); err != nil {
-		cancel()
+		s.Hub.Remove(sub)
 	}
 }
 
@@ -164,11 +221,11 @@ func (s *Server) watchSession(ctx context.Context, cancel context.CancelFunc,
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				state, err := s.Gateway.SessionState(ctx, sessionID)
+				sess, err := s.Gateway.Session(ctx, sessionID)
 				if err != nil {
 					continue
 				}
-				if state != "active" && state != "paused" {
+				if sess.State != "active" && sess.State != "paused" {
 					ws.errorCode(ctx, "SESSION_ENDED", "本场已结束。")
 					_ = ws.conn.Close(websocket.StatusPolicyViolation, "SESSION_ENDED")
 					cancel()

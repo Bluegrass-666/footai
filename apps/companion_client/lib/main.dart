@@ -998,6 +998,7 @@ class _RoomPageState extends State<RoomPage> {
         gatewayBase: kGatewayBase,
         onSnapshot: (snapshot) => _snapshots.applyRealtime(snapshot),
         onStatusChanged: _onRealtimeStatus,
+        onGap: () => _snapshots.refresh(),
       );
       unawaited(_realtime!.start());
     }
