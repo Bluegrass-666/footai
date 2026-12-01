@@ -25,7 +25,7 @@
 - [x] 3.2 director 签发计划前读取安全状态：对应开关暂停时拒绝签发，已签发未执行计划被取消；场景覆盖，验证：`scenario-pause-stage.ps1` 通过
 - [x] 3.3 投递路径取消未送达自动动作且不补发，验证：暂停后排队动作在列表中为已取消
 - [x] 3.4 客户端读取快照 `safety`，暂停时停止对应播放并显示最小说明；验证：`flutter test` 覆盖声音停止与文字保留
-- [ ] 3.5 gateway 会话快照加入 `safety` 并透传版本，验证：`scenario-pause-session.ps1` 或既有 web 场景断言通过
+- [x] 3.5 gateway 会话快照加入 `safety` 并透传版本，验证：`scenario-pause-session.ps1` 或既有 web 场景断言通过
 - [ ] 3.6 更新 `docs/acceptance/SP*` 与 `docs/handover/SP.md`，验证：报告区分已运行、未运行与未证明项
 
 ## 4. 集成与放行

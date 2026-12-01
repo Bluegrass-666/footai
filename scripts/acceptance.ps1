@@ -344,6 +344,7 @@ function Test-SafetyScripts {
         'scripts\scenario-pause-release.ps1',
         'scripts\scenario-pause-companion.ps1',
         'scripts\scenario-pause-stage.ps1',
+        'scripts\scenario-pause-session.ps1',
         'scripts\scenario-pause-facts-still-work.ps1'
     )
     $missing = @()
@@ -460,6 +461,7 @@ $scenarioMap = @{
         'scripts/scenario-pause-release.ps1',
         'scripts/scenario-pause-companion.ps1',
         'scripts/scenario-pause-stage.ps1',
+        'scripts/scenario-pause-session.ps1',
         'scripts/scenario-pause-facts-still-work.ps1'
     )
     'OC5' = @(
