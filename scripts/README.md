@@ -19,6 +19,7 @@
 | `check-contracts.ps1` | 契约存在性与完整性 | 缺事件 / 缺词汇即失败 |
 | `check-release-evidence.ps1 -Candidate <id>` | 发布证据包结构自检（`RG1`） | 六条断言只查结构；缺候选/缺清单退出码 3；**通过不是发布许可** |
 | `scenario-*.ps1` / `drill-*.ps1` / `*-scenario.ps1` | 场景与演练脚本族 | 各自头部注释声明覆盖的情境；由 `acceptance.ps1` 的阶段映射调用 |
+| `macos-runner/` | macOS 两格的执行包（Chrome 自动 / Safari 人工） | 只含驱动脚本与检查单，不含报告；结果回填到 `docs/acceptance/` |
 | `web-matrix.ps1` | Web 四格矩阵：构建、确定性测试、静态服务、四格清单 | 含语义树护栏（无头浏览器抓 `flt-semantics`）；没浏览器时记跳过、不算通过 |
 | `cleanup-drill.ps1` | 本机数据清理演练 | **默认 `-DryRun`**，二次确认才删除 |
 | `acceptance.ps1 -Stage <代号>` | 阶段门禁汇总 | 代号见脚本 `ValidateSet`；`RG1` 需 `-Candidate`；生成 `docs/acceptance/<stage>-<date>.md`，失败即非零退出 |
