@@ -390,7 +390,19 @@ func (a *API) handleSeal(w http.ResponseWriter, r *http.Request) {
 
 	res := asr.Result{State: t.State, Stub: true}
 	if t.State == turn.StateSealing {
-		res = a.finalize(r.Context(), t)
+		if t.LastSequence == 0 {
+			// 一个分段都没收到就封口：不调用任何识别，按"没听清"返回空文字。
+			// 否则桩或引擎会凭空产出一段可采用的文字（59 号 SC10 / 任务卡 TG9）。
+			a.mu.Lock()
+			_, hasSession := a.engineIDs[t.TurnID]
+			a.mu.Unlock()
+			if hasSession {
+				a.closeEngineSession(r.Context(), t.TurnID)
+			}
+			res = asr.Result{State: turn.StateUncertain, Reason: "no_speech", Stub: true}
+		} else {
+			res = a.finalize(r.Context(), t)
+		}
 		finished, err := a.svc.Complete(r.Context(), t.TurnID, res.State, res.State)
 		if err != nil && !errors.Is(err, store.ErrTurnCancelled) {
 			a.writeStoreError(w, r, err)
