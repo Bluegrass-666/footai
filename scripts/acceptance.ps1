@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4', 'DB1', 'DB2', 'DB3', 'DB4')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4', 'DB1', 'DB2', 'DB3', 'DB4', 'SEC1', 'SEC2', 'DR1')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -357,6 +357,32 @@ function Test-SafetyScripts {
         return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺安全暂停脚本：' + ($missing -join ', ')) }
     }
     return [pscustomobject]@{ Status = 'PASS'; Detail = '暂停/恢复与四个场景脚本存在' }
+}
+
+function Test-DrillRegistry {
+    $dir = Join-Path $repoRoot 'operations\drills'
+    $readme = Join-Path $dir 'README.md'
+    if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = '缺少 operations/drills/README.md' }
+    }
+    $text = [System.IO.File]::ReadAllText($readme, [System.Text.Encoding]::UTF8)
+    $missing = @()
+    for ($i = 1; $i -le 12; $i++) {
+        $id = ('DR-{0:D2}' -f $i)
+        if ($text -notmatch [regex]::Escape($id)) { $missing += $id }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('登记缺：' + ($missing -join ', ')) }
+    }
+    $withRecords = @('DR-04', 'DR-08', 'DR-09', 'DR-10')
+    $missingFiles = @()
+    foreach ($id in $withRecords) {
+        if (-not (Test-Path -LiteralPath (Join-Path $dir ($id + '.md')) -PathType Leaf)) { $missingFiles += $id }
+    }
+    if ($missingFiles.Count -gt 0) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = ('缺人工/不适用记录：' + ($missingFiles -join ', ')) }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = '十二项登记齐全；人工与不适用记录存在' }
 }
 
 function Test-ClientSnapshot {
@@ -769,6 +795,31 @@ if ($Stage -eq 'DB1' -or $Stage -eq 'DB2' -or $Stage -eq 'DB3' -or $Stage -eq 'D
     }
 }
 
+if ($Stage -eq 'SEC1' -or $Stage -eq 'SEC2' -or $Stage -eq 'DR1') {
+    # 58 号 §6 的三道安全门；与既有阶段同构，未验证不冒充通过。
+    if ($Stage -eq 'SEC1') {
+        foreach ($pkg in @(
+                'example.com/football-companion/services/gateway/internal/store',
+                'example.com/football-companion/services/facts/internal/operator',
+                'example.com/football-companion/services/gateway/cmd/gateway')) {
+            [void]$checks.Add([pscustomobject]@{ Kind = 'gotest'; Name = ('SEC1 单测：' + (Split-Path -Leaf ($pkg -replace '/', '\'))); Path = $pkg })
+        }
+        foreach ($s in @('scripts/scenario-ops-unauthorized.ps1', 'scripts/scenario-observation-isolation.ps1', 'scripts/scenario-session-binding.ps1')) {
+            [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = ('SEC1 场景：' + (Split-Path -Leaf $s)); Path = $s })
+        }
+    } elseif ($Stage -eq 'SEC2') {
+        foreach ($pkg in @(
+                'example.com/football-companion/packages/gokit/logging',
+                'example.com/football-companion/packages/gokit/httpx')) {
+            [void]$checks.Add([pscustomobject]@{ Kind = 'gotest'; Name = ('SEC2 单测：' + (Split-Path -Leaf ($pkg -replace '/', '\'))); Path = $pkg })
+        }
+        [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = 'SEC2 日志字段检查'; Path = 'scripts/check-log-fields.ps1' })
+    } else {
+        [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = 'DR1 演练：safety-reverse'; Path = 'scripts/drill-safety-reverse.ps1' })
+        [void]$checks.Add([pscustomobject]@{ Kind = 'drill-registry'; Name = 'DR1 演练登记完整性'; Path = '' })
+    }
+}
+
 if ($scenarioMap.ContainsKey($Stage)) {    foreach ($s in $scenarioMap[$Stage]) {
         [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = ('场景：' + (Split-Path -Leaf $s)); Path = $s })
     }
@@ -849,6 +900,10 @@ foreach ($c in $checks) {
         }
         'safety-scripts' {
             $r = Test-SafetyScripts
+            Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
+        }
+        'drill-registry' {
+            $r = Test-DrillRegistry
             Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
         }
         'gotest' {
