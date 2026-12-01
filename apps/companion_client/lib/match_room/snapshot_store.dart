@@ -2,7 +2,8 @@
 //
 // 约束（53 §4.2，本文 design D1–D5）：
 //   · 版本低：丢弃（迟到回执不能让页面闪回旧比分）；
-//   · 版本相同：不改内容，只维持"已同步"；
+//   · 版本相同：事实内容不变，只维持"已同步"；但安全开关变化例外，
+//     因为暂停/解除只推进 safety_version，不推进事实版本；
 //   · 版本跳号：先回到"正在同步"，立即重取一次，不猜缺失的中间值；
 //   · 读失败：保留最后一份快照并记下本地时间，说"最后确认 · 时间"；
 //   · 更正：只在版本推进且完整性转入已更正/已撤回时提示一次；
@@ -42,6 +43,17 @@ class SafetyState {
         proactive: json['proactive'] as bool? ?? false,
         safetyVersion: (json['safety_version'] as num?)?.toInt() ?? 0,
       );
+
+  @override
+  bool operator ==(Object other) =>
+      other is SafetyState &&
+      other.voice == voice &&
+      other.action == action &&
+      other.proactive == proactive &&
+      other.safetyVersion == safetyVersion;
+
+  @override
+  int get hashCode => Object.hash(voice, action, proactive, safetyVersion);
 }
 
 class SnapshotInfo {
@@ -318,8 +330,16 @@ class SnapshotStore extends ChangeNotifier {
       _setState(SyncState.live);
       return;
     }
-    // 同一版本：内容不变，连接仍算同步。
+    // 同一版本：事实内容不变，连接仍算同步。
+    //
+    // 但安全暂停/解除不推进事实版本，只推进 `safety_version`。若在这里
+    // 一律丢弃，声音暂停要等到下一次事实变更才会被界面看到，等于没停。
+    // 所以同一版本下安全开关有变化时按内容变化采用并通知。
     if (current != null && incoming.version == current.version) {
+      if (incoming.safety != current.safety) {
+        _adopt(incoming);
+        return;
+      }
       _failures = 0;
       _setState(SyncState.live);
       return;

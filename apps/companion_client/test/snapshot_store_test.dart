@@ -16,6 +16,7 @@ SnapshotInfo snap({
   String completeness = 'confirmed',
   int? home = 1,
   int? away = 0,
+  SafetyState safety = SafetyState.none,
 }) =>
     SnapshotInfo(
       state: state,
@@ -23,6 +24,7 @@ SnapshotInfo snap({
       completeness: completeness,
       scoreHome: home,
       scoreAway: away,
+      safety: safety,
     );
 
 String body(int version, {String completeness = 'confirmed', int home = 1, int away = 0}) =>
@@ -83,6 +85,58 @@ void main() {
 
       expect(identical(store.snapshot, before), isTrue);
       expect(store.state, SyncState.live);
+    });
+  });
+
+  group('安全暂停', () {
+    // 暂停与解除只推进 safety_version，不推进事实版本。若这里按"同一版本
+    // 不改内容"丢弃，界面要等到下一次进球才会停声音。
+    test('同一事实版本下声音暂停被采用并通知', () {
+      final store = storeWith((_) async => http.Response('{}', 500));
+      addTearDown(store.dispose);
+      store.applySnapshot(snap(version: 5));
+      var notified = 0;
+      store.addListener(() => notified += 1);
+
+      store.applySnapshot(snap(
+        version: 5,
+        safety: const SafetyState(voice: true, safetyVersion: 1),
+      ));
+
+      expect(store.snapshot!.version, 5, reason: '事实版本没变');
+      expect(store.snapshot!.safety.voice, isTrue);
+      expect(notified, 1, reason: '停声音必须让界面收到通知');
+    });
+
+    test('同一版本且安全状态不变时不重复通知', () {
+      final store = storeWith((_) async => http.Response('{}', 500));
+      addTearDown(store.dispose);
+      const paused = SafetyState(voice: true, safetyVersion: 1);
+      store.applySnapshot(snap(version: 5, safety: paused));
+      var notified = 0;
+      store.addListener(() => notified += 1);
+
+      store.applySnapshot(snap(version: 5, safety: paused));
+
+      expect(notified, 0);
+      expect(store.state, SyncState.live);
+    });
+
+    test('同一事实版本下解除暂停同样被采用', () {
+      final store = storeWith((_) async => http.Response('{}', 500));
+      addTearDown(store.dispose);
+      store.applySnapshot(snap(
+        version: 5,
+        safety: const SafetyState(voice: true, safetyVersion: 1),
+      ));
+
+      store.applySnapshot(snap(
+        version: 5,
+        safety: const SafetyState(voice: false, safetyVersion: 2),
+      ));
+
+      expect(store.snapshot!.safety.voice, isFalse);
+      expect(store.snapshot!.safety.safetyVersion, 2);
     });
   });
 

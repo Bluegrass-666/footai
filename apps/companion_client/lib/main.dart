@@ -779,6 +779,9 @@ class _RoomPageState extends State<RoomPage> {
   SnapshotInfo? get _snapshot => _snapshots.snapshot;
   SyncState get _syncState => _snapshots.state;
 
+  /// 快照里的运营安全开关：声音暂停时本场不再自动出声，文字照常。
+  bool get _safetyVoicePaused => _snapshot?.safety.voice ?? false;
+
   /// CP6c：能力探测与降级级别。探测只在用户想用时发生（design D1）。
   late final CapabilityProbe _probe = CapabilityProbe(
     platform: widget.capabilityPlatform,
@@ -1333,6 +1336,13 @@ class _RoomPageState extends State<RoomPage> {
     final m = widget.match;
     final correction = _correctionNotice(theme);
 
+    // 声音被暂停，且本场本来会出声时才说明；用户自己选了仅文字或投屏
+    // 时不必再解释一件他本来就听不到的事。
+    final safetyVoiceNotice = _safetyVoicePaused &&
+        !_session.ended &&
+        !_session.textOnly &&
+        _session.displayMode == 'personal';
+
     // 已删除：不再展示任何会话派生信息（控制版本、开关），只保留结果与出口
     if (_deleted) {
       return Scaffold(
@@ -1581,6 +1591,16 @@ class _RoomPageState extends State<RoomPage> {
                                   ),
                                 ),
                               ],
+                              // 运营暂停只停自动声音：文字、控制与结束都不变。
+                              if (safetyVoiceNotice) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  '本场声音暂时停止；文字与你的控制仍可用。',
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: const Color(0xFF8A5A00),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -1599,7 +1619,8 @@ class _RoomPageState extends State<RoomPage> {
                             voiceAllowed:
                                 !_session.textOnly &&
                                 _session.displayMode == 'personal' &&
-                                _level.allowsAutoAudio,
+                                _level.allowsAutoAudio &&
+                                !_safetyVoicePaused,
                             voiceStopReason: _session.displayMode == 'shared'
                                 ? 'shared_display'
                                 : 'voice_off',
