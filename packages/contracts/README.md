@@ -11,8 +11,8 @@
 ```
 contracts/
 ├─ openapi/openapi.yaml     三个健康端点 + 本场会话、身份与资料、事实、语音、陪看、投递、合成、播放、许可与关系状态
-├─ events/events.md         二十九个高风险事件：含义 / 用户后果 / 附带状态 / 停止行为
-└─ domain/glossary.md       契约级术语登记（45 条），完整词汇见 ../../CONTEXT.md
+├─ events/events.md         三十四个事件：含义 / 用户后果 / 附带状态 / 停止行为
+└─ domain/glossary.md       契约级术语登记（59 条），完整词汇见 ../../CONTEXT.md
 ```
 
 - **版本**：`info.version` 与 `contract_version` 同步；破坏性变更升主版本并写兼容策略。
@@ -22,6 +22,13 @@ contracts/
 
 | 版本 | 增量 | 兼容性 |
 |---|---|---|
+| 1.19.0 | 实时票据：用户端用短期票据建立实时连接（RT） | 向后兼容：minor 变更 |
+| 1.18.0 | 安全暂停合同：迁移 `0024` 与暂停/恢复路径（SP） | 向后兼容：minor 变更 |
+| 1.17.0 | 导播台合同：迁移 `0023`，运营草稿、复核与发布（OC） | 向后兼容：minor 变更 |
+| 1.16.0 | 素材缺失时降级为一行文字（不再假装完整呈现） | 向后兼容：minor 变更 |
+| 1.15.0 | 晚到的投递动作不再补演；过期即取消 | 向后兼容：minor 变更 |
+| 1.14.0 | 事实待确认时角色只等待，不做结论性表达 | 向后兼容：minor 变更 |
+| 1.13.0 | 舞台可见性：角色是否出现在屏幕上由用户选择 | 向后兼容：minor 变更 |
 | 1.12.0 | CP4d：`POST /v1/feedback/boundary`（边界反馈）、`BoundaryFeedbackResult` / `RiskEventSummary`、`reply.planned` 补 `risk_level` | 向后兼容：只新增路径、schema 与附带字段 |
 | 1.11.0 | CP4c：`reply.planned` 补表达许可卡的 `allowed_intent` / `prohibited_patterns`；关系门按卡判定 | 向后兼容：只增附带字段，不新增路径与错误码 |
 | 1.10.0 | CP4b：`GET /v1/recall-context`（召回上下文）、`RecallItem` / `RecallContext`、`MEMORY_PAUSED` / `MEMORY_SCOPE_DENIED` / `DELETE_IN_PROGRESS` | 向后兼容：只新增路径、schema 与错误码 |

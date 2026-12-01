@@ -88,7 +88,7 @@ pwsh scripts/acceptance.ps1 -Stage DB1 -ProductDocsRoot product/docs
 
 说明：
 
-- `check-services.ps1` 只覆盖六个服务；voice（8086）与 tts（8087）需单独构建并手工验证健康端点。
+- `check-services.ps1` 巡检全部八个服务（含 voice 8086 / tts 8087），逐个读取 `/healthz`、`/readyz` 与 `/version`。
 - `acceptance.ps1` 不带 `-ProductDocsRoot`（或环境变量 `FOOTBALL_PRODUCT_DOCS`）时，词汇一致性检查判为"未配置"，阶段不放行。
 - 门禁失败时停在该阶段，不要绕过或放宽检查。
 
