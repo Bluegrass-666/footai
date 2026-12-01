@@ -42,6 +42,8 @@
 
 口径以 51 号 §10.5 为准，由 `scripts/relationship-metrics.ps1` 生成报告到 `docs/acceptance/relationship-metrics-<YYYYMMDD>.md`。
 
+告警级别与对应收缩动作见 [`alerts.md`](alerts.md)；阈值是候选假设，不是门禁。
+
 | 指标 | 来源 | 计算式 |
 |---|---|---|
 | 删除防回写率 | 运行数据 | `1 - 带屏障且仍活跃的对象数 / 带屏障对象数` |
