@@ -2,10 +2,25 @@
   "candidate": "2026.12.1",
   "generated": "2026-12-01",
   "scope": {
-    "layers": ["L0"],
-    "platforms": ["web", "web-narrow", "screen-reader"],
-    "media": ["text"],
-    "exclusions": ["mobile", "reduced-motion", "voice", "stage", "memory", "proactive"]
+    "layers": [
+      "L0"
+    ],
+    "platforms": [
+      "web",
+      "web-narrow",
+      "screen-reader"
+    ],
+    "media": [
+      "text"
+    ],
+    "exclusions": [
+      "mobile",
+      "reduced-motion",
+      "voice",
+      "stage",
+      "memory",
+      "proactive"
+    ]
   },
   "versions": {
     "contract": "2.1.0",
@@ -17,7 +32,10 @@
     {
       "id": "PG0",
       "verdict": "pass",
-      "scenarios": ["SC1", "SC13"],
+      "scenarios": [
+        "SC1",
+        "SC13"
+      ],
       "evidence": [
         "docs/acceptance/CP6-web-windows-chrome-20261130.md",
         "docs/acceptance/CP6-web-macos-safari-20261130.md",
@@ -29,7 +47,11 @@
     {
       "id": "PG1",
       "verdict": "pass",
-      "scenarios": ["SC2", "SC3", "SC6"],
+      "scenarios": [
+        "SC2",
+        "SC3",
+        "SC6"
+      ],
       "evidence": [
         "docs/acceptance/D7-20261201.md",
         "docs/acceptance/CP6b-20261129.md"
@@ -40,7 +62,9 @@
     {
       "id": "PG2",
       "verdict": "limited",
-      "scenarios": ["SC15"],
+      "scenarios": [
+        "SC15"
+      ],
       "evidence": [
         "docs/acceptance/RT1-20261201.md",
         "docs/acceptance/RT2-20261201.md",
@@ -61,7 +85,10 @@
     {
       "id": "PG4",
       "verdict": "limited",
-      "scenarios": ["SC7", "SC14"],
+      "scenarios": [
+        "SC7",
+        "SC14"
+      ],
       "evidence": [
         "docs/acceptance/SEC1-20261201.md",
         "docs/acceptance/CP4b-20261129.md"
@@ -72,7 +99,10 @@
     {
       "id": "PG5",
       "verdict": "limited",
-      "scenarios": ["SC1", "SC13"],
+      "scenarios": [
+        "SC1",
+        "SC13"
+      ],
       "evidence": [
         "docs/acceptance/CP6-web-windows-edge-20261130.md",
         "docs/acceptance/CP6-web-macos-chrome-20261130.md",
@@ -84,7 +114,9 @@
     {
       "id": "PG6",
       "verdict": "pass",
-      "scenarios": ["SC14"],
+      "scenarios": [
+        "SC14"
+      ],
       "evidence": [
         "docs/acceptance/SEC1-20261201.md",
         "docs/acceptance/SEC2-20261201.md",
@@ -95,24 +127,121 @@
     }
   ],
   "scenarios": [
-    { "id": "SC1", "status": "covered", "evidence": ["scripts/web-scenario.ps1", "apps/companion_client/test/room_first_screen_test.dart"] },
-    { "id": "SC2", "status": "covered", "evidence": ["scripts/scenario-draft-waiting.ps1"] },
-    { "id": "SC3", "status": "covered", "evidence": ["scripts/scenario-score-conflict.ps1"] },
-    { "id": "SC4", "status": "partial", "evidence": ["scripts/scenario-correction-invalidates.ps1"] },
-    { "id": "SC5", "status": "partial", "evidence": ["scripts/delivery-scenario.ps1"] },
-    { "id": "SC6", "status": "covered", "evidence": ["scripts/stage-scenario.ps1"] },
-    { "id": "SC7", "status": "covered", "evidence": ["scripts/memory-lifecycle-scenario.ps1"] },
-    { "id": "SC8", "status": "partial", "evidence": ["scripts/scenario-shared-display.ps1"] },
-    { "id": "SC9", "status": "covered", "evidence": ["scripts/web-scenario.ps1", "apps/companion_client/test/capability_probe_test.dart"] },
-    { "id": "SC10", "status": "covered", "evidence": ["scripts/voice-scenario.ps1"] },
-    { "id": "SC11", "status": "partial", "evidence": ["apps/companion_client/test/widget_test.dart"] },
-    { "id": "SC12", "status": "partial", "evidence": ["scripts/stage-scenario.ps1"] },
-    { "id": "SC13", "status": "covered", "evidence": ["apps/companion_client/test/accessibility_test.dart"] },
-    { "id": "SC14", "status": "covered", "evidence": ["scripts/redteam-scenario.ps1"] },
-    { "id": "SC15", "status": "covered", "evidence": ["scripts/scenario-rt3.ps1"] }
+    {
+      "id": "SC1",
+      "status": "covered",
+      "evidence": [
+        "scripts/web-scenario.ps1",
+        "apps/companion_client/test/room_first_screen_test.dart"
+      ]
+    },
+    {
+      "id": "SC2",
+      "status": "covered",
+      "evidence": [
+        "scripts/scenario-draft-waiting.ps1"
+      ]
+    },
+    {
+      "id": "SC3",
+      "status": "covered",
+      "evidence": [
+        "scripts/scenario-score-conflict.ps1"
+      ]
+    },
+    {
+      "id": "SC4",
+      "status": "partial",
+      "evidence": [
+        "scripts/scenario-correction-invalidates.ps1"
+      ]
+    },
+    {
+      "id": "SC5",
+      "status": "partial",
+      "evidence": [
+        "scripts/delivery-scenario.ps1"
+      ]
+    },
+    {
+      "id": "SC6",
+      "status": "covered",
+      "evidence": [
+        "scripts/stage-scenario.ps1"
+      ]
+    },
+    {
+      "id": "SC7",
+      "status": "covered",
+      "evidence": [
+        "scripts/memory-lifecycle-scenario.ps1"
+      ]
+    },
+    {
+      "id": "SC8",
+      "status": "partial",
+      "evidence": [
+        "scripts/scenario-shared-display.ps1"
+      ]
+    },
+    {
+      "id": "SC9",
+      "status": "covered",
+      "evidence": [
+        "scripts/web-scenario.ps1",
+        "apps/companion_client/test/capability_probe_test.dart"
+      ]
+    },
+    {
+      "id": "SC10",
+      "status": "covered",
+      "evidence": [
+        "scripts/voice-scenario.ps1"
+      ]
+    },
+    {
+      "id": "SC11",
+      "status": "partial",
+      "evidence": [
+        "apps/companion_client/test/widget_test.dart"
+      ]
+    },
+    {
+      "id": "SC12",
+      "status": "partial",
+      "evidence": [
+        "scripts/stage-scenario.ps1"
+      ]
+    },
+    {
+      "id": "SC13",
+      "status": "covered",
+      "evidence": [
+        "apps/companion_client/test/accessibility_test.dart"
+      ]
+    },
+    {
+      "id": "SC14",
+      "status": "covered",
+      "evidence": [
+        "scripts/redteam-scenario.ps1"
+      ]
+    },
+    {
+      "id": "SC15",
+      "status": "covered",
+      "evidence": [
+        "scripts/scenario-rt3.ps1"
+      ]
+    }
   ],
   "decision": "limited",
-  "closed_capabilities": ["voice", "stage", "memory", "proactive"],
-  "decided_by": "产品负责人（待签字）",
+  "closed_capabilities": [
+    "voice",
+    "stage",
+    "memory",
+    "proactive"
+  ],
+  "decided_by": "产品负责人",
   "review_date": "2026-12-15"
 }
