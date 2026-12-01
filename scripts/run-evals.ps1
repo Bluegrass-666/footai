@@ -72,8 +72,12 @@ try {
     # CP4b：关系用例需要身份与召回同时打开；只影响本次进程，不改任何文件里的默认值。
     $oldIdentity = $env:FEATURE_STABLE_IDENTITY
     $oldRelationship = $env:FEATURE_RELATIONSHIP_MEMORY
+    $oldVoice = $env:VOICE_CAPABILITY
     $env:FEATURE_STABLE_IDENTITY = 'true'
     $env:FEATURE_RELATIONSHIP_MEMORY = 'true'
+    # 评测前置：CTRL-TEXT-001 断言"能力不存在时不假装支持"。
+    # 声音默认值已改为 local（2026-11-30），这里固定为 off，避免用例随默认值漂移。
+    $env:VOICE_CAPABILITY = 'off'
     # companion 需要生成桩与两个依赖地址；必须在起进程之前设好。
     $oldCompanion = @{
         COMPANION_ADDR        = $env:COMPANION_ADDR
@@ -90,6 +94,7 @@ try {
     }
     if ($null -eq $oldIdentity) { Remove-Item Env:FEATURE_STABLE_IDENTITY -ErrorAction SilentlyContinue } else { $env:FEATURE_STABLE_IDENTITY = $oldIdentity }
     if ($null -eq $oldRelationship) { Remove-Item Env:FEATURE_RELATIONSHIP_MEMORY -ErrorAction SilentlyContinue } else { $env:FEATURE_RELATIONSHIP_MEMORY = $oldRelationship }
+    if ($null -eq $oldVoice) { Remove-Item Env:VOICE_CAPABILITY -ErrorAction SilentlyContinue } else { $env:VOICE_CAPABILITY = $oldVoice }
     foreach ($k in $oldCompanion.Keys) {
         if ($null -eq $oldCompanion[$k]) { Remove-Item -Path ('Env:' + $k) -ErrorAction SilentlyContinue } else { Set-Item -Path ('Env:' + $k) -Value $oldCompanion[$k] }
     }
