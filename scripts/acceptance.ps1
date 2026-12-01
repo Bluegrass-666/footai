@@ -30,7 +30,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4', 'DB1', 'DB2', 'DB3')]
     [string]$Stage,
 
     [string]$ProductDocsRoot,
@@ -742,6 +742,28 @@ if ($Stage -eq 'DA1' -or $Stage -eq 'DA2' -or $Stage -eq 'DA3') {
         })
 }
 
+if ($Stage -eq 'DB1' -or $Stage -eq 'DB2' -or $Stage -eq 'DB3') {
+    # 持久化门禁（56 号施工设计 §7、DEC-0008）：
+    #   DB1 只读文件；DB2 需要 Docker 与已启动的 postgres；DB3 需要 POSTGRES_DSN。
+    # 环境缺失时由脚本返回退出码 3，本入口记为"未验证"，不计入通过。
+    if ($Stage -eq 'DB1') {
+        [void]$checks.Add([pscustomobject]@{
+                Kind = 'script'; Name = '持久化：迁移元数据完整（DB1）'
+                Path = 'scripts/check-migrations.ps1'
+            })
+    } elseif ($Stage -eq 'DB2') {
+        [void]$checks.Add([pscustomobject]@{
+                Kind = 'script'; Name = '持久化：全量重放幂等（DB2）'
+                Path = 'scripts/check-migration-replay.ps1'
+            })
+    } else {
+        [void]$checks.Add([pscustomobject]@{
+                Kind = 'gotest'; Name = '持久化：屏障后迟到写入被拒（DB3）'
+                Path = './services/gateway/internal/store/'; Args = @('-run', 'Tombstone'); Verbose = $true
+            })
+    }
+}
+
 if ($scenarioMap.ContainsKey($Stage)) {    foreach ($s in $scenarioMap[$Stage]) {
         [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = ('场景：' + (Split-Path -Leaf $s)); Path = $s })
     }
@@ -764,6 +786,9 @@ foreach ($c in $checks) {
             $r = Invoke-ChildScript -RelativePath $c.Path -ScriptArgs $argList
             if ($r.Missing) {
                 Add-Result -Name $c.Name -Status 'NOT_IMPLEMENTED' -Detail ('脚本不存在：{0}' -f $c.Path) -Command $command
+            } elseif ($r.Code -eq 3) {
+                # 退出码 3 是"未验证"约定（DB2/DB3 等依赖本机环境的检查）。
+                Add-Result -Name $c.Name -Status 'UNVERIFIED' -Detail '环境缺失，检查未执行' -Command $command
             } elseif ($r.Ok) {
                 Add-Result -Name $c.Name -Status 'PASS' -Detail ('退出码 0') -Command $command
             } else {
@@ -822,17 +847,26 @@ foreach ($c in $checks) {
             Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
         }
         'gotest' {
+            $goArgs = @('test')
+            if ($null -ne $c.PSObject.Properties['Verbose'] -and $c.Verbose) { $goArgs += '-v' }
+            if ($null -ne $c.PSObject.Properties['Args'] -and $null -ne $c.Args) { $goArgs += @($c.Args) }
+            $goArgs += $c.Path
+            $command = ('go ' + ($goArgs -join ' '))
             Push-Location $repoRoot
             try {
-                $out = & go test $c.Path 2>&1
+                $out = & go @goArgs 2>&1
                 $code = $LASTEXITCODE
             } finally { Pop-Location }
-            if ($code -eq 0) {
-                Add-Result -Name $c.Name -Status 'PASS' -Detail '退出码 0' -Command ('go test ' + $c.Path)
+            $text = ($out | Out-String)
+            if ($code -eq 0 -and $text -match '(?m)^\s*--- SKIP:') {
+                # 数据库用例在无 DSN 时 Skip；Skip 不是通过。
+                Add-Result -Name $c.Name -Status 'UNVERIFIED' -Detail '数据库用例被跳过（未设置 DSN）' -Command $command
+            } elseif ($code -eq 0) {
+                Add-Result -Name $c.Name -Status 'PASS' -Detail '退出码 0' -Command $command
             } else {
-                Add-Result -Name $c.Name -Status 'FAIL' -Detail ('退出码 {0}' -f $code) -Command ('go test ' + $c.Path)
+                Add-Result -Name $c.Name -Status 'FAIL' -Detail ('退出码 {0}' -f $code) -Command $command
             }
-            [void]$outputs.Add([pscustomobject]@{ Name = $c.Name; Text = (($out | Out-String).Trim()) })
+            [void]$outputs.Add([pscustomobject]@{ Name = $c.Name; Text = $text.Trim() })
         }
     }
 }
@@ -840,6 +874,7 @@ foreach ($c in $checks) {
 $failed = @($results | Where-Object { $_.Status -eq 'FAIL' })
 $notImplemented = @($results | Where-Object { $_.Status -eq 'NOT_IMPLEMENTED' })
 $notConfigured = @($results | Where-Object { $_.Status -eq 'NOT_CONFIGURED' })
+$unverifiedResults = @($results | Where-Object { $_.Status -eq 'UNVERIFIED' })
 $passed = @($results | Where-Object { $_.Status -eq 'PASS' })
 
 $statusLabel = @{
@@ -847,20 +882,23 @@ $statusLabel = @{
     'FAIL'            = '失败'
     'NOT_IMPLEMENTED' = '未实现'
     'NOT_CONFIGURED'  = '未配置'
+    'UNVERIFIED'      = '未验证'
 }
 
 foreach ($r in $results) {
     $color = 'Green'
-    if ($r.Status -ne 'PASS') { $color = 'Red' }
+    if ($r.Status -eq 'UNVERIFIED') { $color = 'Yellow' }
+    elseif ($r.Status -ne 'PASS') { $color = 'Red' }
     Write-Host ('[{0}] {1}  {2}' -f $statusLabel[$r.Status], $r.Name, $r.Detail) -ForegroundColor $color
 }
 
-$blocked = ($failed.Count + $notImplemented.Count + $notConfigured.Count) -gt 0
+# 未验证 MUST 与通过分开计数，且不能放行（56 号 §9：硬门失败即阻断）。
+$blocked = ($failed.Count + $notImplemented.Count + $notConfigured.Count + $unverifiedResults.Count) -gt 0
 $conclusion = if ($blocked) { '阻断' } elseif ($passed.Count -eq $results.Count) { '通过' } else { '部分通过' }
 
 Write-Host ''
-Write-Host ('结果：通过 {0} / 失败 {1} / 未实现 {2} / 未配置 {3} → {4}' -f `
-    $passed.Count, $failed.Count, $notImplemented.Count, $notConfigured.Count, $conclusion) -ForegroundColor Cyan
+Write-Host ('结果：通过 {0} / 失败 {1} / 未实现 {2} / 未配置 {3} / 未验证 {4} → {5}' -f `
+    $passed.Count, $failed.Count, $notImplemented.Count, $notConfigured.Count, $unverifiedResults.Count, $conclusion) -ForegroundColor Cyan
 
 # ---------------------------------------------------------------------------
 # 报告
@@ -883,7 +921,7 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine(('- 生成时间：{0}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')))
 [void]$sb.AppendLine(('- 阶段：{0}' -f $Stage))
 [void]$sb.AppendLine(('- 工作区：{0}' -f (Split-Path -Leaf $repoRoot)))
-[void]$sb.AppendLine(('- 结果：通过 {0} / 失败 {1} / 未实现 {2} / 未配置 {3}' -f $passed.Count, $failed.Count, $notImplemented.Count, $notConfigured.Count))
+[void]$sb.AppendLine(('- 结果：通过 {0} / 失败 {1} / 未实现 {2} / 未配置 {3} / 未验证 {4}' -f $passed.Count, $failed.Count, $notImplemented.Count, $notConfigured.Count, $unverifiedResults.Count))
 [void]$sb.AppendLine(('- 结论：**{0}**' -f $conclusion))
 [void]$sb.AppendLine('')
 [void]$sb.AppendLine('## 检查结果')
