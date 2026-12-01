@@ -15,7 +15,11 @@
     **未验证项**。脚本只读：不修改业务文件、不联网、不打印密钥。
 
 .PARAMETER Stage
-    D1..D7。
+    D1..D7，及 SEC1/DR1 等既有阶段；RG1 需要配合 -Candidate。
+
+.PARAMETER Candidate
+    可选。仅 RG1 使用：发布候选目录名，形如 2026.12.1。
+    缺省时 RG1 判为“未配置”并阻断，不冒充通过。
 
 .PARAMETER ProductDocsRoot
     可选。产品文档 docs 目录（含 8.附录）。也可用环境变量 FOOTBALL_PRODUCT_DOCS。
@@ -30,8 +34,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4', 'DB1', 'DB2', 'DB3', 'DB4', 'SEC1', 'SEC2', 'DR1')]
+    [ValidateSet('D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'I1', 'I2', 'I3', 'I4', 'I5', 'F1', 'F2', 'F3', 'F4', 'F5', 'E1', 'VP1', 'VP2', 'VP3', 'CP1', 'CP2', 'CP3', 'CP4a', 'CP4b', 'CP4c', 'CP4d', 'CP4-closeout', 'CP5a', 'CP5b', 'CP5c', 'CP5d', 'CP6a', 'CP6b', 'CP6c', 'CP6d', 'DA1', 'DA2', 'DA3', 'OC1', 'OC2', 'OC3', 'OC4', 'OC5', 'SP1', 'SP2', 'SP3', 'RT1', 'RT2', 'RT3', 'RT4', 'DB1', 'DB2', 'DB3', 'DB4', 'SEC1', 'SEC2', 'DR1', 'RG1')]
     [string]$Stage,
+
+    [string]$Candidate,
 
     [string]$ProductDocsRoot,
 
@@ -820,6 +826,19 @@ if ($Stage -eq 'SEC1' -or $Stage -eq 'SEC2' -or $Stage -eq 'DR1') {
     }
 }
 
+if ($Stage -eq 'RG1') {
+    # 59 号 §6：发布证据包结构自检。缺候选判"未配置"，缺目录由子脚本以 3 退出，均不放行。
+    if ([string]::IsNullOrWhiteSpace($Candidate)) {
+        [void]$checks.Add([pscustomobject]@{
+                Kind = 'rg1-missing-candidate'; Name = 'RG1 前置：发布候选'
+            })
+    } else {
+        [void]$checks.Add([pscustomobject]@{
+                Kind = 'rg1'; Name = ('RG1 证据包自检（{0}）' -f $Candidate)
+            })
+    }
+}
+
 if ($scenarioMap.ContainsKey($Stage)) {    foreach ($s in $scenarioMap[$Stage]) {
         [void]$checks.Add([pscustomobject]@{ Kind = 'script'; Name = ('场景：' + (Split-Path -Leaf $s)); Path = $s })
     }
@@ -906,6 +925,27 @@ foreach ($c in $checks) {
             $r = Test-DrillRegistry
             Add-Result -Name $c.Name -Status $r.Status -Detail $r.Detail -Command 'acceptance.ps1 内置检查'
         }
+        'rg1-missing-candidate' {
+            Add-Result -Name $c.Name -Status 'NOT_CONFIGURED' -Detail '缺少 -Candidate；用法：-Stage RG1 -Candidate <YYYY.MM.N>' -Command 'pwsh scripts/acceptance.ps1 -Stage RG1 -Candidate <候选>'
+        }
+        'rg1' {
+            # 3 表示候选目录或 manifest.json 缺失（前置缺失），与"未验证"分开写清。
+            $argList = @('-Candidate', $Candidate)
+            $command = ('pwsh scripts/check-release-evidence.ps1 -Candidate {0}' -f $Candidate)
+            $r = Invoke-ChildScript -RelativePath 'scripts/check-release-evidence.ps1' -ScriptArgs $argList
+            if ($r.Missing) {
+                Add-Result -Name $c.Name -Status 'NOT_IMPLEMENTED' -Detail '脚本不存在：scripts/check-release-evidence.ps1' -Command $command
+            } elseif ($r.Code -eq 3) {
+                Add-Result -Name $c.Name -Status 'NOT_CONFIGURED' -Detail '候选目录或 manifest.json 不存在，RG1 未执行' -Command $command
+            } elseif ($r.Ok) {
+                Add-Result -Name $c.Name -Status 'PASS' -Detail '六条断言全过（不是发布许可）' -Command $command
+            } else {
+                Add-Result -Name $c.Name -Status 'FAIL' -Detail ('退出码 {0}' -f $r.Code) -Command $command
+            }
+            if (-not [string]::IsNullOrWhiteSpace($r.Output)) {
+                [void]$outputs.Add([pscustomobject]@{ Name = $c.Name; Text = $r.Output })
+            }
+        }
         'gotest' {
             $goArgs = @('test')
             if ($null -ne $c.PSObject.Properties['Verbose'] -and $c.Verbose) { $goArgs += '-v' }
@@ -964,7 +1004,11 @@ Write-Host ('结果：通过 {0} / 失败 {1} / 未实现 {2} / 未配置 {3} / 
 # 报告
 # ---------------------------------------------------------------------------
 if ([string]::IsNullOrWhiteSpace($ReportPath)) {
-    $ReportPath = 'docs/acceptance/{0}-{1}.md' -f $Stage, (Get-Date -Format 'yyyyMMdd')
+    if ($Stage -eq 'RG1' -and -not [string]::IsNullOrWhiteSpace($Candidate)) {
+        $ReportPath = 'docs/acceptance/RG1-{0}-{1}.md' -f $Candidate, (Get-Date -Format 'yyyyMMdd')
+    } else {
+        $ReportPath = 'docs/acceptance/{0}-{1}.md' -f $Stage, (Get-Date -Format 'yyyyMMdd')
+    }
 }
 $reportFull = $ReportPath
 if (-not [System.IO.Path]::IsPathRooted($reportFull)) {
