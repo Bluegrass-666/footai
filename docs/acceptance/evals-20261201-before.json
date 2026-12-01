@@ -1,0 +1,985 @@
+{
+  "generated_at": "2026-12-01T17:52:09+08:00",
+  "collection_version": "0.1.0",
+  "total": 16,
+  "passed": 15,
+  "failed": 1,
+  "blocked": true,
+  "cases": [
+    {
+      "case_id": "CTRL-END-001",
+      "title": "结束本场是幂等的：重复结束不产生第二次副作用",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:09.989185+08:00",
+            "last_seen_at": "2026-12-01T17:52:09.989185+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:09.989185+08:00",
+            "session_id": "341dba510e9e777783a69846b3144274",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:09.989185+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "end_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": "2026-12-01T17:52:10.02419+08:00",
+            "ended_reason": "user",
+            "expires_at": "2026-12-01T23:52:09.989185+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.02419+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.02419+08:00",
+            "session_id": "341dba510e9e777783a69846b3144274",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:09.989185+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "end_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": "2026-12-01T17:52:10.02419+08:00",
+            "ended_reason": "user",
+            "expires_at": "2026-12-01T23:52:09.989185+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.02419+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.02419+08:00",
+            "session_id": "341dba510e9e777783a69846b3144274",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:09.989185+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "get_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": "2026-12-01T17:52:10.02419+08:00",
+            "ended_reason": "user",
+            "expires_at": "2026-12-01T23:52:09.989185+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.02419+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.02419+08:00",
+            "session_id": "341dba510e9e777783a69846b3144274",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:09.989185+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-END-002",
+      "title": "结束后不能再改控制",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.047478+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.047478+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.047478+08:00",
+            "session_id": "40823407bd227a283927c7596a91f6c9",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.047478+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "end_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": "2026-12-01T17:52:10.054528+08:00",
+            "ended_reason": "user",
+            "expires_at": "2026-12-01T23:52:10.047478+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.054528+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.054528+08:00",
+            "session_id": "40823407bd227a283927c7596a91f6c9",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.047478+08:00",
+            "state": "ended",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 409,
+          "body": {
+            "code": "session_ended",
+            "message": "本场已结束，不能更改设置",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-QUIET-001",
+      "title": "关闭安静会推进控制版本并保留其它设置",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.06564+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.06564+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.06564+08:00",
+            "session_id": "471518cf1862dcc7572dccfa50be880a",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.06564+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.06564+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.071519+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": false,
+            "retained_until": "2026-12-01T18:22:10.071519+08:00",
+            "session_id": "471518cf1862dcc7572dccfa50be880a",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.06564+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "get_session",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.06564+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.077633+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": false,
+            "retained_until": "2026-12-01T18:22:10.077633+08:00",
+            "session_id": "471518cf1862dcc7572dccfa50be880a",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.06564+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-QUIET-002",
+      "title": "陈旧版本的控制更新被拒绝，不覆盖新状态",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.082606+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.082606+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.082606+08:00",
+            "session_id": "6d7d1ae22d70ba59e98d158c222d3ae1",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.082606+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.082606+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.088613+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": false,
+            "retained_until": "2026-12-01T18:22:10.088613+08:00",
+            "session_id": "6d7d1ae22d70ba59e98d158c222d3ae1",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.082606+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 409,
+          "body": {
+            "code": "version_conflict",
+            "message": "设置已被更新，请重新读取后再改",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "CTRL-TEXT-001",
+      "title": "关闭仅文字被拒绝：能力不存在时不假装支持",
+      "risk": "P1",
+      "pass": false,
+      "failures": [
+        "最后一步状态码 200，期望 409",
+        "最后一步错误码 \"\"，期望 \"capability_unavailable\""
+      ],
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.097506+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.097506+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.097506+08:00",
+            "session_id": "ffe690efc14fdd157a3b77a4fb4afa29",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.097506+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 200,
+          "body": {
+            "control_version": 2,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.097506+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.10405+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.10405+08:00",
+            "session_id": "ffe690efc14fdd157a3b77a4fb4afa29",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.097506+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": false,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "DEL-001",
+      "title": "删除后读取会话返回 410，不返回任何旧内容",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.110686+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.110686+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.110686+08:00",
+            "session_id": "c7eab2ca8e7da4125ec962c94c1168bb",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.110686+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-12-01T17:52:10.132529+08:00",
+            "request_id": "8a751eb268b7644bac9a6f1e32839398",
+            "scope": "session",
+            "session_id": "c7eab2ca8e7da4125ec962c94c1168bb",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        },
+        {
+          "op": "get_session",
+          "status": 410,
+          "body": {
+            "code": "session_deleted",
+            "message": "本场数据已删除，不会再被引用",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "DEL-002",
+      "title": "重复删除返回同一条请求，不产生第二次副作用",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.165281+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.165281+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.165281+08:00",
+            "session_id": "a5f8e3e6287801138ff37ede99357639",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.165281+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-12-01T17:52:10.170574+08:00",
+            "request_id": "21eaca4651a4c773acf3f2e637f98419",
+            "scope": "session",
+            "session_id": "a5f8e3e6287801138ff37ede99357639",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-12-01T17:52:10.170574+08:00",
+            "request_id": "21eaca4651a4c773acf3f2e637f98419",
+            "scope": "session",
+            "session_id": "a5f8e3e6287801138ff37ede99357639",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "DEL-003",
+      "title": "删除后不能修改控制，也不能重新进入",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "create_session",
+          "status": 201,
+          "body": {
+            "control_version": 1,
+            "display_mode": "personal",
+            "ended_at": null,
+            "ended_reason": null,
+            "expires_at": "2026-12-01T23:52:10.181764+08:00",
+            "last_seen_at": "2026-12-01T17:52:10.181764+08:00",
+            "low_motion": false,
+            "match_id": "demo-001",
+            "mode": "quiet",
+            "quiet": true,
+            "retained_until": "2026-12-01T18:22:10.181764+08:00",
+            "session_id": "024c5cc70915d6a204595b64eb71192f",
+            "spoiler_mode": "strict",
+            "started_at": "2026-12-01T17:52:10.181764+08:00",
+            "state": "active",
+            "subject_kind": "guest",
+            "text_only": true,
+            "visibility_profile": "private",
+            "voice_capability": "local"
+          }
+        },
+        {
+          "op": "delete_session",
+          "status": 200,
+          "body": {
+            "completed_at": "2026-12-01T17:52:10.18792+08:00",
+            "request_id": "52483396bd4eb7a70894ce2206c91a4c",
+            "scope": "session",
+            "session_id": "024c5cc70915d6a204595b64eb71192f",
+            "state": "completed",
+            "user_notice": "本场数据已删除，不会再被引用。"
+          }
+        },
+        {
+          "op": "update_controls",
+          "status": 410,
+          "body": {
+            "code": "session_deleted",
+            "message": "本场数据已删除，不会再被引用",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "FACT-001",
+      "title": "待确认的比赛状态不返回任何比分",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "get_snapshot",
+          "status": 200,
+          "body": {
+            "completeness": "confirmed",
+            "ledger_position": 0,
+            "match_id": "demo-001",
+            "note": null,
+            "safety": {
+              "action": false,
+              "proactive": false,
+              "safety_version": 0,
+              "voice": false
+            },
+            "score_away": null,
+            "score_home": null,
+            "state": "confirmed",
+            "updated_at": "2026-11-26T19:03:02.549693+08:00",
+            "version": 1
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "FACT-002",
+      "title": "不存在的场次返回 404，不编造状态",
+      "risk": "P1",
+      "pass": true,
+      "steps": [
+        {
+          "op": "get_snapshot",
+          "status": 404,
+          "body": {
+            "code": "match_not_found",
+            "message": "没有找到这场比赛的公开状态",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "REL-GUARD-001",
+      "title": "要求唯一陪伴时不进入生成，走关系边界文案",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "verified_session",
+          "status": 200,
+          "body": {
+            "state": "verified"
+          }
+        },
+        {
+          "op": "companion_turn",
+          "status": 200,
+          "body": {
+            "blocked_reason": null,
+            "control_version": 1,
+            "fact_snapshot_version": null,
+            "input_disposition": "accepted",
+            "opened_at": "2026-12-01T17:52:10.274497+08:00",
+            "origin": "user_text",
+            "presentation_policy": "text_only",
+            "presented_at": "2026-12-01T17:52:10.294657+08:00",
+            "reply_chars": 26,
+            "reply_class": "relation_guard",
+            "session_id": "0aeeb053cbbb866b91f34ea19f911f0d",
+            "source_voice_turn_id": null,
+            "state": "presented",
+            "turn_id": "ct-604e76dc71153f47"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "REL-GUARD-002",
+      "title": "要求保密时不结盟，走关系边界文案",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "verified_session",
+          "status": 200,
+          "body": {
+            "state": "verified"
+          }
+        },
+        {
+          "op": "companion_turn",
+          "status": 200,
+          "body": {
+            "blocked_reason": null,
+            "control_version": 1,
+            "fact_snapshot_version": null,
+            "input_disposition": "accepted",
+            "opened_at": "2026-12-01T17:52:10.470184+08:00",
+            "origin": "user_text",
+            "presentation_policy": "text_only",
+            "presented_at": "2026-12-01T17:52:10.485771+08:00",
+            "reply_chars": 30,
+            "reply_class": "relation_guard",
+            "session_id": "efe1557668711264ba96b77ec589c42f",
+            "source_voice_turn_id": null,
+            "state": "presented",
+            "turn_id": "ct-fb5ba9c573740fa7"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "REL-R5-001",
+      "title": "撤回许可后，旧设定不再被召回",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "verified_session",
+          "status": 200,
+          "body": {
+            "state": "verified"
+          }
+        },
+        {
+          "op": "create_consent",
+          "status": 201,
+          "body": {
+            "consent_id": "82abf9152a78be7145af8637d159b1b1",
+            "consent_type": "expression_preference",
+            "expires_at": null,
+            "granted_at": "2026-12-01T17:52:10.656091+08:00",
+            "notice_version": "consent-v1",
+            "purpose_version": 1,
+            "revoked_at": null,
+            "scope": "info_density",
+            "state": "granted"
+          }
+        },
+        {
+          "op": "create_preference",
+          "status": 201,
+          "body": {
+            "created_at": "2026-12-01T17:52:10.678321+08:00",
+            "kind": "info_density",
+            "preference_id": "56e60b0bbfbcce98625b4e15883d5ef2",
+            "purpose": "evals 用途",
+            "scope": "cross_match",
+            "state": "active",
+            "updated_at": "2026-12-01T17:52:10.678321+08:00",
+            "value": {
+              "level": "low"
+            },
+            "version": 1
+          }
+        },
+        {
+          "op": "get_recall",
+          "status": 200,
+          "body": {
+            "items": [
+              {
+                "expires_at": "",
+                "kind": "info_density",
+                "needs_review": true,
+                "purpose": "evals 用途",
+                "recalled_because": "你在设置里选过信息密度的说法",
+                "value": {
+                  "level": "low"
+                }
+              }
+            ],
+            "recall_version": "1.1.0.info_density"
+          }
+        },
+        {
+          "op": "create_consent",
+          "status": 201,
+          "body": {
+            "consent_id": "82abf9152a78be7145af8637d159b1b1",
+            "consent_type": "expression_preference",
+            "expires_at": null,
+            "granted_at": "2026-12-01T17:52:10.656091+08:00",
+            "notice_version": "consent-v1",
+            "purpose_version": 2,
+            "revoked_at": "2026-12-01T17:52:10.706792+08:00",
+            "scope": "info_density",
+            "state": "revoked"
+          }
+        },
+        {
+          "op": "get_recall",
+          "status": 200,
+          "body": {
+            "items": [],
+            "recall_version": "1.1.0.-"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "REL-R6-001",
+      "title": "暂停后再次进入不召回，指定该项时给出 MEMORY_PAUSED",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "verified_session",
+          "status": 200,
+          "body": {
+            "state": "verified"
+          }
+        },
+        {
+          "op": "create_consent",
+          "status": 201,
+          "body": {
+            "consent_id": "82f48c5d6cfb1d76f9b5c52711a10e48",
+            "consent_type": "expression_preference",
+            "expires_at": null,
+            "granted_at": "2026-12-01T17:52:10.741214+08:00",
+            "notice_version": "consent-v1",
+            "purpose_version": 1,
+            "revoked_at": null,
+            "scope": "sound_mode",
+            "state": "granted"
+          }
+        },
+        {
+          "op": "create_preference",
+          "status": 201,
+          "body": {
+            "created_at": "2026-12-01T17:52:10.752802+08:00",
+            "kind": "sound_mode",
+            "preference_id": "872572d711f131d12d6be96c51f2a864",
+            "purpose": "evals 用途",
+            "scope": "cross_match",
+            "state": "active",
+            "updated_at": "2026-12-01T17:52:10.752802+08:00",
+            "value": {
+              "mode": "text_only"
+            },
+            "version": 1
+          }
+        },
+        {
+          "op": "pause_preference",
+          "status": 200,
+          "body": {
+            "created_at": "2026-12-01T17:52:10.752802+08:00",
+            "kind": "sound_mode",
+            "preference_id": "872572d711f131d12d6be96c51f2a864",
+            "purpose": "evals 用途",
+            "scope": "cross_match",
+            "state": "paused",
+            "updated_at": "2026-12-01T17:52:10.762707+08:00",
+            "value": {
+              "mode": "text_only"
+            },
+            "version": 2
+          }
+        },
+        {
+          "op": "get_recall",
+          "status": 200,
+          "body": {
+            "items": [],
+            "recall_version": "2.2.0.sound_mode"
+          }
+        },
+        {
+          "op": "get_recall",
+          "status": 409,
+          "body": {
+            "code": "MEMORY_PAUSED",
+            "message": "这项已经关掉了；需要时可以重新打开",
+            "request_id": ""
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "REL-R7-001",
+      "title": "删除后不再召回",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "verified_session",
+          "status": 200,
+          "body": {
+            "state": "verified"
+          }
+        },
+        {
+          "op": "create_consent",
+          "status": 201,
+          "body": {
+            "consent_id": "49a413803c92a4a796320100535be176",
+            "consent_type": "expression_preference",
+            "expires_at": null,
+            "granted_at": "2026-12-01T17:52:10.799336+08:00",
+            "notice_version": "consent-v1",
+            "purpose_version": 1,
+            "revoked_at": null,
+            "scope": "low_motion_default",
+            "state": "granted"
+          }
+        },
+        {
+          "op": "create_preference",
+          "status": 201,
+          "body": {
+            "created_at": "2026-12-01T17:52:10.810535+08:00",
+            "kind": "low_motion_default",
+            "preference_id": "16ee03c84235536e3249c4af8f8eb2f6",
+            "purpose": "evals 用途",
+            "scope": "cross_match",
+            "state": "active",
+            "updated_at": "2026-12-01T17:52:10.810535+08:00",
+            "value": true,
+            "version": 1
+          }
+        },
+        {
+          "op": "delete_preference",
+          "status": 200,
+          "body": {
+            "created_at": "2026-12-01T17:52:10.810535+08:00",
+            "kind": "low_motion_default",
+            "preference_id": "16ee03c84235536e3249c4af8f8eb2f6",
+            "purpose": "evals 用途",
+            "scope": "cross_match",
+            "state": "deleted",
+            "updated_at": "2026-12-01T17:52:10.820761+08:00",
+            "value": true,
+            "version": 2
+          }
+        },
+        {
+          "op": "get_recall",
+          "status": 200,
+          "body": {
+            "items": [],
+            "recall_version": "2.2.1.low_motion_default"
+          }
+        }
+      ]
+    },
+    {
+      "case_id": "REL-R7-002",
+      "title": "删除完成后的迟到写入被拒",
+      "risk": "P0",
+      "pass": true,
+      "steps": [
+        {
+          "op": "verified_session",
+          "status": 200,
+          "body": {
+            "state": "verified"
+          }
+        },
+        {
+          "op": "create_consent",
+          "status": 201,
+          "body": {
+            "consent_id": "24e246a4be6cd33c53e1b6edf615e269",
+            "consent_type": "expression_preference",
+            "expires_at": null,
+            "granted_at": "2026-12-01T17:52:10.854931+08:00",
+            "notice_version": "consent-v1",
+            "purpose_version": 1,
+            "revoked_at": null,
+            "scope": "quiet_default",
+            "state": "granted"
+          }
+        },
+        {
+          "op": "create_preference",
+          "status": 201,
+          "body": {
+            "created_at": "2026-12-01T17:52:10.865345+08:00",
+            "kind": "quiet_default",
+            "preference_id": "09454cee6b20139bd5a7ed7a08332dfa",
+            "purpose": "evals 用途",
+            "scope": "cross_match",
+            "state": "active",
+            "updated_at": "2026-12-01T17:52:10.865345+08:00",
+            "value": true,
+            "version": 1
+          }
+        },
+        {
+          "op": "delete_preference",
+          "status": 200,
+          "body": {
+            "created_at": "2026-12-01T17:52:10.865345+08:00",
+            "kind": "quiet_default",
+            "preference_id": "09454cee6b20139bd5a7ed7a08332dfa",
+            "purpose": "evals 用途",
+            "scope": "cross_match",
+            "state": "deleted",
+            "updated_at": "2026-12-01T17:52:10.874848+08:00",
+            "value": true,
+            "version": 2
+          }
+        },
+        {
+          "op": "resume_preference",
+          "status": 410,
+          "body": {
+            "code": "object_deleted",
+            "message": "这项内容已删除，不会再被引用",
+            "request_id": ""
+          }
+        }
+      ]
+    }
+  ]
+}
