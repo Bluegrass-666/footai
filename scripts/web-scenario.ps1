@@ -20,6 +20,7 @@
       w13 麦克风不支持时点一次就说明，不反复请求
       w14 连续失败三次进 D2，且 D2 下不允许自动声音
       w15 能力探测四态各有可行动文案
+      w21 首次进入、不开任何许可时五项同屏：事实、保护、静音、结束在首屏，文字入口同页可用（59 号 SC1）
 
     脚本自己启动 gateway（18110）、facts（18111）、director（18115），
     只使用演示场次 demo-001；结束时停止本脚本启动的服务。
@@ -45,7 +46,7 @@ $gatewayBase = 'http://127.0.0.1:18110'
 $factsBase = 'http://127.0.0.1:18111'
 $directorBase = 'http://127.0.0.1:18115'
 
-$validCases = @('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w10', 'w11', 'w12', 'w13', 'w14', 'w15')
+$validCases = @('w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8', 'w9', 'w10', 'w11', 'w12', 'w13', 'w14', 'w15', 'w21')
 $caseList = if ($Case -eq 'all') { $validCases } else { @($Case -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' }) }
 foreach ($c in $caseList) {
     if ($validCases -notcontains $c) { Write-Host ("[FAIL] 未知用例 {0}" -f $c) -ForegroundColor Red; exit 2 }
@@ -254,6 +255,14 @@ try {
     if (Want 'w15') {
         Check 'w15' '声音能力不支持时说明原因且入口不可点（widget 断言）' (Test-Flutter -Pattern 'w15 声音能力不支持' -Files @('test/room_capability_test.dart')) '见 room_capability_test.dart'
         Check 'w15' '四态各有可行动文案（确定性单测）' (Test-Flutter -Pattern '四态文案' -Files @('test/capability_probe_test.dart')) '见 capability_probe_test.dart'
+    }
+
+    if (Want 'w21') {
+        # SC1（59 号）：首次进入、不开任何许可。编号从 w21 起，避开 CP6d 的证据编号 w16–w20。
+        $snap = Invoke-Api -Base $factsBase -Method GET -Path '/v1/matches/demo-001/snapshot'
+        Check 'w21' '首次进入即可读到事实快照，不需要任何许可' ($snap.Status -eq 200 -and -not [string]::IsNullOrWhiteSpace([string]$snap.Json.state)) ('状态 {0} 快照 {1}' -f $snap.Status, $snap.Json.state)
+        Check 'w21' '会话同时返回防剧透档位、控制版本与仅文字状态' ($null -ne $s.Json.control_version -and -not [string]::IsNullOrWhiteSpace([string]$s.Json.spoiler_mode) -and $null -ne $s.Json.text_only) ('档位 {0} 版本 {1} 仅文字 {2}' -f $s.Json.spoiler_mode, $s.Json.control_version, $s.Json.text_only)
+        Check 'w21' '五项同屏：事实、保护、静音、结束在首屏，文字入口同页可用（widget 断言）' (Test-Flutter -Pattern 'SC1 五项同屏' -Files @('test/room_first_screen_test.dart')) '见 room_first_screen_test.dart'
     }
 
     if (Want 'w10') {

@@ -138,6 +138,48 @@ void main() {
     });
   }
 
+  // SC1（59 号 §5）：首次进入、不开任何许可时，五项在同一页可用。
+  // 事实/保护/静音/结束必须在首屏内；文字提问在会话区，同一页可用即可（首屏不要求滚动到它）。
+  group('SC1 首次进入（59 号）', () {
+    for (final height in [745.0, 898.0]) {
+      testWidgets(
+          'SC1 五项同屏：事实、保护、静音、结束在首屏，文字入口同页可用（${height.toInt()}）',
+          (tester) async {
+        await _pump(tester, size: Size(1280, height));
+
+        // 1 事实：比赛与状态以文字呈现，且在首屏。
+        expect(find.text('主队'), findsOneWidget, reason: '事实必须在页面上');
+        expect(tester.getRect(find.text('主队')).bottom,
+            lessThanOrEqualTo(height),
+            reason: '事实必须在首屏内');
+
+        // 2 保护：三档可见且在首屏。
+        for (final label in ['严格保护', '平衡陪看', '快速资讯']) {
+          final rect = tester.getRect(find.text(label));
+          expect(rect.bottom, lessThanOrEqualTo(height),
+              reason: '$label 必须在首屏内（底部 ${rect.bottom}）');
+        }
+
+        // 3 静音：不开声音时也要看得见声音开关。
+        expect(find.text('开启声音'), findsOneWidget, reason: '静音入口必须在页面上');
+        expect(tester.getRect(find.text('开启声音')).bottom,
+            lessThanOrEqualTo(height),
+            reason: '静音入口必须在首屏内');
+
+        // 4 结束：不滚动就能执行结束。
+        final end = tester.getRect(find.widgetWithText(FilledButton, '结束本场'));
+        expect(end.bottom, lessThanOrEqualTo(height), reason: '结束必须在首屏内');
+
+        // 5 文字：文字提问入口同一页可用，不依赖任何许可。
+        expect(find.text('想问什么'), findsOneWidget, reason: '文字入口必须在同一页');
+        final field = tester.widget<TextField>(find.byType(TextField).first);
+        expect(field.enabled, isTrue, reason: '文字入口默认可用');
+
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  });
+
   group('焦点顺序', () {
     testWidgets('Tab 先到档位，再到呈现方式，且不回头', (tester) async {
       await _pump(tester);
