@@ -64,10 +64,10 @@ func TestProactiveCopy(t *testing.T) {
 }
 
 func TestClassifyKeyEvents(t *testing.T) {
-	all := map[string]bool{"goal": true, "key_decision": true, "correction": true}
+	all := map[string]bool{"goal": true, "key_decision": true, "substitution": true, "correction": true}
 
 	goal := source.RecentChange{EventKey: "g", Slot: "goal_event", Status: "confirmed"}
-	if c, ok := classify(goal, all); !ok || c.category != "goal" || c.priority != 3 {
+	if c, ok := classify(goal, all); !ok || c.category != "goal" || c.priority != 4 {
 		t.Fatalf("进球分类不对: %+v %v", c, ok)
 	}
 
@@ -87,6 +87,15 @@ func TestClassifyKeyEvents(t *testing.T) {
 		Detail: &source.EventDetail{Decision: "penalty_awarded"}}
 	if c, ok := classify(pen, all); !ok || c.category != "key_decision" {
 		t.Fatalf("判罚分类不对: %+v %v", c, ok)
+	}
+
+	sub := source.RecentChange{EventKey: "s", Slot: "substitution", Status: "confirmed",
+		Detail: &source.EventDetail{PlayerIn: "A", PlayerOut: "B"}}
+	if c, ok := classify(sub, all); !ok || c.category != "substitution" || c.priority != 2 {
+		t.Fatalf("换人分类不对: %+v %v", c, ok)
+	}
+	if _, ok := classify(sub, map[string]bool{"goal": true}); ok {
+		t.Fatal("未授权 substitution 不应触发")
 	}
 
 	corr := source.RecentChange{EventKey: "g", Slot: "goal_event", Status: "corrected"}

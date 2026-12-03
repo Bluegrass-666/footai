@@ -101,7 +101,7 @@ void main() {
   // 两个视口高度都来自 Mac 上真实执行的两格：Chrome 745、Safari 898。
   for (final height in [745.0, 898.0]) {
     group('首屏 ${height.toInt()}', () {
-      testWidgets('进入本场不滚动就能看到三档与结束', (tester) async {
+      testWidgets('进入本场不滚动就能看到提醒开关与结束', (tester) async {
         final size = Size(1280, height);
         await _pump(tester, size: size);
 
@@ -111,7 +111,7 @@ void main() {
         expect(facts.bottom, lessThanOrEqualTo(height),
             reason: '事实必须在首屏内');
 
-        for (final label in ['严格保护', '平衡陪看', '快速资讯']) {
+        for (final label in ['只提醒我已经看到的']) {
           final rect = tester.getRect(find.text(label));
           expect(rect.top, greaterThanOrEqualTo(0), reason: '$label 不能在视口上方');
           expect(rect.bottom, lessThanOrEqualTo(height),
@@ -124,12 +124,12 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       });
 
-      testWidgets('档位排在事实之后、呈现方式之前', (tester) async {
+      testWidgets('提醒开关排在事实之后、呈现方式之前', (tester) async {
         await _pump(tester, size: Size(1280, height));
 
-        final spoiler = tester.getRect(find.text('严格保护'));
+        final spoiler = tester.getRect(find.text('只提醒我已经看到的'));
         final presentation =
-            tester.getRect(find.widgetWithText(ChoiceChip, '文字优先').first);
+            tester.getRect(find.widgetWithText(ChoiceChip, '安静陪看').first);
         expect(spoiler.top, lessThan(presentation.top),
             reason: '本场控制必须排在呈现方式之前');
 
@@ -153,8 +153,8 @@ void main() {
             lessThanOrEqualTo(height),
             reason: '事实必须在首屏内');
 
-        // 2 保护：三档可见且在首屏。
-        for (final label in ['严格保护', '平衡陪看', '快速资讯']) {
+        // 2 保护：单一提醒开关可见且在首屏。
+        for (final label in ['只提醒我已经看到的']) {
           final rect = tester.getRect(find.text(label));
           expect(rect.bottom, lessThanOrEqualTo(height),
               reason: '$label 必须在首屏内（底部 ${rect.bottom}）');
@@ -181,7 +181,7 @@ void main() {
   });
 
   group('焦点顺序', () {
-    testWidgets('Tab 先到档位，再到呈现方式，且不回头', (tester) async {
+    testWidgets('Tab 先到本场控制，再到呈现方式，且不回头', (tester) async {
       await _pump(tester);
 
       final visited = <double>[];
@@ -199,7 +199,7 @@ void main() {
           (o) => o > RoomSection.controls.baseOrder &&
               o < RoomSection.controls.baseOrder + 0.25,
           controlsAt);
-      expect(presentationAt, isNot(-1), reason: '档位之后要到呈现方式（$visited）');
+      expect(presentationAt, isNot(-1), reason: '本场控制之后要到呈现方式（$visited）');
       // 只看走到底之前的序列：最后回到开头是浏览器正常的 Tab 循环。
       final firstInputAt = visited.indexWhere(
           (o) => o >= RoomSection.input.baseOrder,
@@ -237,9 +237,6 @@ void main() {
       final after = _focusRect();
       expect(after, isNotNull, reason: 'Enter 之后 Tab 不能丢焦点');
       expect(after, isNot(before), reason: 'Enter 之后 Tab 必须换一个控件');
-      expect(after!.left, greaterThan(before!.left),
-          reason: '档位横排：Enter 之后 Tab 应向右前进（'
-              '${before.left} → ${after.left}）');
 
       await tester.pumpWidget(const SizedBox());
     });

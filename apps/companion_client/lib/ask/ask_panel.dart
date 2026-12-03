@@ -7,7 +7,9 @@
 //   · 超时给出可继续看球的说明，不把等待无限拖长
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'ask_api.dart';
@@ -238,6 +240,45 @@ class AskPanelState extends State<AskPanel> {
   /// 在用户手势里解锁音频；由房间页"开启声音"或本面板"发送"触发。
   void unlockAudio() {
     unawaited(_player.unlock());
+  }
+
+  /// 播报一段系统模板文案（主动提醒）。失败只返回 false，不影响文字。
+  Future<bool> speakSystemText(
+    String text, {
+    required String turnId,
+    required int controlVersion,
+    required int factVersion,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$kTtsBaseUrl/v1/speech'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'speech_id': 'sys-$turnId',
+              'turn_id': turnId,
+              'session_id': widget.sessionId,
+              'control_version': controlVersion,
+              'fact_snapshot_version': 'fact-v$factVersion',
+              'voice_policy': 'voice_optional',
+              'text': text,
+              'max_duration_ms': 12000,
+              'lang': 'zh',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode != 202) return false;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final speechId = body['speech_id'] as String?;
+      if (speechId == null || speechId.isEmpty) return false;
+      await _player.play(
+        speechAudioUrl(speechId, widget.sessionId),
+        onError: () {},
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _send() async {

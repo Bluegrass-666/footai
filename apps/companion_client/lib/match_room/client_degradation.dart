@@ -83,5 +83,5 @@ PresentationMode modeAfterDegradation({
 }) {
   if (chosenByUser) return current;
   if (!level.isAtLeastD2) return current;
-  return PresentationMode.textFirst;
+  return PresentationMode.quiet;
 }

@@ -1,8 +1,11 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.8.0
+  version: 2.9.0
   description: |
+    契约版本 2.9.0（UX-1 增量，向后兼容）：主动提醒类别增加 `substitution`；
+    安静不再作为服务端主动抑制条件（由用户类别控制）。2.8.0 的收束语义不变。
+
     契约版本 2.8.0（R-1 修正，向后兼容）：会话快照增加 `confirmed_event_count`
     （已确认事件总数，不受 recent_events 20 条上限影响），供赛后收束使用。
     2.7.0 的主动提醒语义不变。
@@ -3388,7 +3391,7 @@ components:
           description: 允许的主动提醒类别子集；默认 ["goal"]。
           items:
             type: string
-            enum: [goal, key_decision, correction]
+            enum: [goal, key_decision, substitution, correction]
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
@@ -3454,7 +3457,7 @@ components:
           type: array
           items:
             type: string
-            enum: [goal, key_decision, correction]
+            enum: [goal, key_decision, substitution, correction]
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]

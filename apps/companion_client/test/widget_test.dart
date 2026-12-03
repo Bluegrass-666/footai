@@ -64,18 +64,18 @@ void main() {
       home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
-    // 四种模式都在，且默认选中安静陪看。
-    expect(find.text('文字优先'), findsOneWidget);
+    // 只保留两档，且默认选中安静陪看。
+    expect(find.text('文字优先'), findsNothing);
+    expect(find.text('舞台陪看'), findsNothing);
     expect(find.text('安静陪看'), findsOneWidget);
     expect(find.text('紧凑陪看'), findsOneWidget);
-    expect(find.text('舞台陪看'), findsOneWidget);
     final chips = tester
         .widgetList<ChoiceChip>(find.descendant(
           of: find.byType(PresentationPicker),
           matching: find.byType(ChoiceChip),
         ))
         .toList();
-    expect(chips, hasLength(4), reason: '呈现方式只有四种模式');
+    expect(chips, hasLength(2), reason: '呈现方式只保留两档');
     expect(chips.where((c) => c.selected).length, 1,
         reason: '同一时刻只有一个模式被选中');
 
@@ -84,10 +84,11 @@ void main() {
     expect(find.text('低动态'), findsNothing);
     expect(find.text('隐藏'), findsNothing);
 
-    // 剩下的开关只有共享显示（语音能力为 off 时没有静音开关）。
+    // 提醒开关 + 共享显示：两个开关，不再有三档防剧透。
     final switches =
         tester.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
-    expect(switches, hasLength(1), reason: '只剩共享显示一个开关');
+    expect(switches, hasLength(2));
+    expect(find.text('只提醒我已经看到的'), findsOneWidget);
     expect(find.text('共享显示'), findsOneWidget);
 
     // 仅文字是只读事实说明，不提供可点击控件，避免"看起来能打开"
@@ -157,7 +158,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('测试主队 vs 测试客队'), findsOneWidget);
-    expect(find.text('本场模式：安静看球'), findsOneWidget);
+    expect(find.text('选择陪看方式'), findsOneWidget);
     expect(find.textContaining('随时可以结束本场'), findsOneWidget);
     expect(find.text('进入陪看'), findsOneWidget);
     expect(find.text('返回比赛列表'), findsOneWidget);
@@ -188,8 +189,8 @@ void main() {
       home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
-    expect(find.textContaining('已暂停本场'), findsOneWidget);
-    expect(find.text('继续本场'), findsOneWidget);
+    expect(find.text('继续本场'), findsNothing,
+        reason: '暂停入口已从界面移除');
 
     final endButton =
         tester.widget<FilledButton>(find.widgetWithText(FilledButton, '结束本场'));
@@ -287,15 +288,16 @@ void main() {
       home: RoomPage(match: _match, session: session, initialSnapshot: _snapshot),
     ));
 
-    expect(find.text('严格保护'), findsOneWidget, reason: '投屏时仍看得到当前档位');
-    final chips = tester
-        .widgetList<ChoiceChip>(find.descendant(
+    expect(find.text('只提醒我已经看到的'), findsOneWidget,
+        reason: '投屏时仍看得到提醒开关');
+    final switches = tester
+        .widgetList<SwitchListTile>(find.descendant(
           of: find.byType(ControlSurface),
-          matching: find.byType(ChoiceChip),
+          matching: find.byType(SwitchListTile),
         ))
         .toList();
-    expect(chips, hasLength(3));
-    expect(chips.every((c) => c.onSelected == null), isTrue,
+    expect(switches, hasLength(1));
+    expect(switches.every((s) => s.onChanged == null), isTrue,
         reason: '共享设备不得更改本场控制');
   });
 

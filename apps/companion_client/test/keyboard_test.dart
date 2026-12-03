@@ -172,9 +172,9 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      // 操作请求在测试环境必然失败，界面要给出可解释的一句；
-      // 出现这句话即证明 Enter 真的触发了控件。
-      expect(find.textContaining('暂时无法'), findsOneWidget);
+      // 结束入口被 Enter 触发后会先展示赛后收束；出现对话框即证明控件生效。
+      await tester.pumpAndSettle();
+      expect(find.text('本场收束'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     });
@@ -196,7 +196,7 @@ void main() {
           reason: '按钮必须容得下放大后的文字');
 
       // 其余关键控制在滚动区内可达，且不被截断
-      for (final label in ['严格保护', '呈现方式', '开启声音']) {
+      for (final label in ['只提醒我已经看到的', '呈现方式', '开启声音']) {
         await tester.scrollUntilVisible(find.text(label), 200,
             scrollable: find.byType(Scrollable).first);
         expect(find.text(label), findsOneWidget, reason: '$label 必须能滚到');

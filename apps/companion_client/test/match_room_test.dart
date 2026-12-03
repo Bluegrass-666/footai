@@ -98,9 +98,7 @@ void main() {
       ),
       textScale: 2.0,
     );
-    expect(find.text('严格保护'), findsOneWidget);
-    expect(find.text('平衡陪看'), findsOneWidget);
-    expect(find.text('快速资讯'), findsOneWidget);
+    expect(find.text('只提醒我已经看到的'), findsOneWidget);
     // CP6c：声音是显式入口 + 一句状态说明，不再是"静音"开关。
     expect(find.text('声音'), findsOneWidget);
     expect(find.text('开启声音'), findsOneWidget);
@@ -129,20 +127,19 @@ void main() {
     expect(sound.onPressed, isNull, reason: '禁用时入口仍可见但不可点');
   });
 
-  testWidgets('模式选择器四种模式都在，stage 有说明', (tester) async {
+  testWidgets('模式选择器只保留两档', (tester) async {
     await pumpWidget(
       tester,
       PresentationPicker(
-        mode: PresentationMode.stage,
+        mode: PresentationMode.compact,
         onChanged: (_) {},
       ),
       textScale: 2.0,
     );
-    for (final mode in PresentationMode.values) {
-      expect(find.text(mode.label), findsOneWidget);
-    }
-    expect(find.textContaining('完整舞台尚未开放'), findsOneWidget);
-    // 不并列出现可见性三档与低动态开关。
+    expect(find.text('安静陪看'), findsOneWidget);
+    expect(find.text('紧凑陪看'), findsOneWidget);
+    expect(find.text('文字优先'), findsNothing);
+    expect(find.text('舞台陪看'), findsNothing);
     expect(find.text('低动态'), findsNothing);
     expect(find.text('隐藏'), findsNothing);
   });

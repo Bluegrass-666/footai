@@ -31,7 +31,9 @@ VALUES (
     false,
     'active'
 )
-ON CONFLICT (source_id) DO NOTHING;
+ON CONFLICT (source_id) DO UPDATE
+SET coverage = EXCLUDED.coverage,
+    updated_at = now();
 
 INSERT INTO app.fact_source_refs (source_id, entity_type, external_id, internal_id)
 SELECT 'wc2026-report', 'match', 'wc2026-fra-eng', 'wc2026-fra-eng'

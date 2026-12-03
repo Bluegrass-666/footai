@@ -86,6 +86,7 @@ type Snapshot struct {
 	PendingSlots    []PendingSlot `json:"pending_slots"`
 	Corrections     []Correction  `json:"corrections"`
 	RecentEvents    []RecentEvent `json:"recent_events"`
+	ConfirmedEventCount int       `json:"confirmed_event_count"`
 	SlotCoverage    string        `json:"slot_coverage"`
 	RenderingRule   string        `json:"rendering_rule"`
 	Safety          *SafetyState  `json:"safety,omitempty"`

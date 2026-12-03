@@ -117,7 +117,8 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 		_, _ = w.dst.CancelSession(ctx, sessionID, "proactive_off")
 		return
 	}
-	if sess.State != "active" || sess.Quiet || sess.LowMotion ||
+	// 安静不再抑制文字提醒：安静只表示不闲聊、不出声，由客户端决定语音。
+	if sess.State != "active" || sess.LowMotion ||
 		sess.DisplayMode == "shared" {
 		return
 	}
@@ -282,17 +283,21 @@ func classify(ch source.RecentChange, allowed map[string]bool) (candidate, bool)
 			if !allowed["goal"] {
 				return candidate{}, false
 			}
-			return candidate{change: ch, category: "goal", priority: 3}, true
+			return candidate{change: ch, category: "goal", priority: 4}, true
 		case "card_event":
 			if ch.Detail != nil && ch.Detail.Card == "red" && allowed["key_decision"] {
-				return candidate{change: ch, category: "key_decision", priority: 2}, true
+				return candidate{change: ch, category: "key_decision", priority: 3}, true
 			}
 		case "referee_decision":
 			if allowed["key_decision"] && ch.Detail != nil {
 				switch ch.Detail.Decision {
 				case "penalty_awarded", "penalty_retracted", "var_review":
-					return candidate{change: ch, category: "key_decision", priority: 2}, true
+					return candidate{change: ch, category: "key_decision", priority: 3}, true
 				}
+			}
+		case "substitution":
+			if allowed["substitution"] {
+				return candidate{change: ch, category: "substitution", priority: 2}, true
 			}
 		}
 	}
@@ -331,6 +336,12 @@ func proactiveCopyFor(ch source.RecentChange, home, away *int) string {
 		case "var_review":
 			return "VAR 正在复核一次判罚。"
 		}
+	case "substitution":
+		if ch.Detail == nil || ch.Detail.PlayerIn == "" || ch.Detail.PlayerOut == "" {
+			return ""
+		}
+		return fmt.Sprintf("%s换人：%s 上，%s 下。",
+			teamLabel(ch.Team), ch.Detail.PlayerIn, ch.Detail.PlayerOut)
 	}
 	return ""
 }

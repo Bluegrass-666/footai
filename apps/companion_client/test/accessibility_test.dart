@@ -120,8 +120,7 @@ void main() {
     testWidgets('防剧透档位读出名称与选中态', (tester) async {
       final handle = tester.ensureSemantics();
       await _pump(tester);
-      expect(find.bySemanticsLabel('防剧透档位 严格保护'), findsOneWidget);
-      expect(find.bySemanticsLabel('防剧透档位 平衡陪看'), findsOneWidget);
+      expect(find.text('只提醒我已经看到的'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       handle.dispose();
     });
@@ -129,8 +128,8 @@ void main() {
     testWidgets('呈现方式读出名称与当前选中', (tester) async {
       final handle = tester.ensureSemantics();
       await _pump(tester);
-      expect(find.bySemanticsLabel('呈现方式 文字优先'), findsOneWidget);
       expect(find.bySemanticsLabel('呈现方式 安静陪看'), findsOneWidget);
+      expect(find.bySemanticsLabel('呈现方式 紧凑陪看'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       handle.dispose();
     });

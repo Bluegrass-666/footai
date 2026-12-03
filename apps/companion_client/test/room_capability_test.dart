@@ -182,7 +182,7 @@ void main() {
         StageVisibility.hidden,
         reason: 'D2 收起角色画面');
     expect(find.text('1 : 0'), findsOneWidget, reason: '事实仍可见');
-    expect(find.text('严格保护'), findsOneWidget, reason: '护档仍可切');
+    expect(find.text('只提醒我已经看到的'), findsOneWidget, reason: '护档仍可切');
     expect(find.text('开启声音'), findsOneWidget, reason: '声音入口仍可见');
     expect(find.text('结束本场'), findsWidgets, reason: '结束仍可用');
     expect(find.byType(PresentationPicker), findsOneWidget);
@@ -192,7 +192,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('w14 降级后用户没选过模式：收敛到文字优先', (tester) async {
+  testWidgets('w14 降级后用户没选过模式：收敛到安静陪看', (tester) async {
     final store = _store();
     final platform = _FakePlatform();
     await _pumpRoom(tester, store: store, platform: platform);
@@ -207,7 +207,7 @@ void main() {
         .toList();
     final selected = chips.where((c) => c.selected).toList();
     expect(selected, hasLength(1));
-    expect((selected.single.label as Text).data, '文字优先');
+    expect((selected.single.label as Text).data, '安静陪看');
 
     await _unmount(tester);
   });

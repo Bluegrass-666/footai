@@ -82,34 +82,14 @@ class ControlSurface extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('本场控制', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final entry in kSpoilerLabels.entries)
-              // CP6d：读屏要读出"哪一档"与"是否选中"，不只念一个词。
-              // macOS 两格之后：动作必须挂在这一层语义节点上，
-              // 否则 excludeSemantics 把子节点的 tap 一起丢掉，
-              // 浏览器里这些控件 tabindex 为 null，键盘根本到不了。
-              Semantics(
-                label: '防剧透档位 ${entry.value}',
-                button: true,
-                enabled: !disabled,
-                selected: spoilerMode == entry.key,
-                focusable: !disabled,
-                onTap: disabled ? null : () => onSpoilerChanged(entry.key),
-                excludeSemantics: true,
-                child: FocusRing(
-                  child: ChoiceChip(
-                    label: Text(entry.value),
-                    selected: spoilerMode == entry.key,
-                    onSelected:
-                        disabled ? null : (_) => onSpoilerChanged(entry.key),
-                  ),
-                ),
-              ),
-          ],
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: spoilerMode == 'strict',
+          onChanged:
+              disabled ? null : (v) => onSpoilerChanged(v ? 'strict' : 'fast'),
+          title: const Text('只提醒我已经看到的'),
+          subtitle: const Text('打开后，没看到的事件不会被主动提醒。'),
         ),
         if (voiceAvailable) ...[
           const SizedBox(height: 8),

@@ -109,14 +109,14 @@ void main() {
       }
     });
 
-    test('用户没选过：D2 起收敛到文字优先', () {
+    test('用户没选过：D2 起收敛到安静陪看', () {
       expect(
           modeAfterDegradation(
             current: PresentationMode.quiet,
             chosenByUser: false,
             level: ClientLevel.d2,
           ),
-          PresentationMode.textFirst);
+          PresentationMode.quiet);
       expect(
           modeAfterDegradation(
             current: PresentationMode.quiet,
@@ -130,7 +130,7 @@ void main() {
             chosenByUser: false,
             level: ClientLevel.d3,
           ),
-          PresentationMode.textFirst);
+          PresentationMode.quiet);
     });
   });
 
