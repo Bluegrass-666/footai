@@ -1,0 +1,23 @@
+{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "replay-demo-001-v1",
+  "speed": 20,
+  "events": [
+    {
+      "at_minute": 0,
+      "slot": "match_stage",
+      "payload": { "stage": "first_half" }
+    },
+    {
+      "at_minute": 12,
+      "slot": "goal_event",
+      "payload": { "team": "home", "minute": 12, "event_key": "replay-goal-1", "player": "9号" }
+    },
+    {
+      "at_minute": 60,
+      "slot": "goal_event",
+      "payload": { "team": "away", "minute": 60, "event_key": "replay-goal-2", "player": "10号" }
+    }
+  ]
+}

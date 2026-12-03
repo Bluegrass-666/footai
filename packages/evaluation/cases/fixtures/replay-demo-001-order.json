@@ -1,0 +1,18 @@
+{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "replay-demo-001-order-v1",
+  "speed": 60,
+  "events": [
+    {
+      "at_minute": 30,
+      "slot": "goal_event",
+      "payload": { "team": "home", "minute": 30, "event_key": "order-goal-b" }
+    },
+    {
+      "at_minute": 10,
+      "slot": "goal_event",
+      "payload": { "team": "away", "minute": 10, "event_key": "order-goal-a" }
+    }
+  ]
+}

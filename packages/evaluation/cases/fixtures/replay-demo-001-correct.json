@@ -1,0 +1,14 @@
+{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "replay-demo-001-correct-v1",
+  "speed": 60,
+  "events": [
+    {
+      "at_minute": 65,
+      "slot": "goal_event",
+      "action": "correct",
+      "payload": { "team": "home", "minute": 60, "event_key": "replay-goal-2" }
+    }
+  ]
+}

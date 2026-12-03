@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.1.0
+  version: 2.2.0
   description: |
+    契约版本 2.2.0（F-REPLAY-1 增量，向后兼容）：新增只读事件时间线
+    `GET /v1/matches/{id}/timeline`，返回已确认、已更正与已撤回的公共事件及
+    待确认槽位名；不返回候选载荷、来源细节或账本条目。2.1.0 的其余语义不变。
+
     契约版本 2.1.0（W3 增量，向后兼容）：建会话、身份发起、恢复发起、观察与
     语音回合创建按动作类别限流，超限返回 `429 too_many_requests` 与
     `Retry-After`；控制、结束与删除不受配额限制。2.0.0 的凭据绑定语义不变。
@@ -201,6 +205,44 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Snapshot"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/matches/{id}/timeline:
+    get:
+      tags: [matches]
+      operationId: getMatchTimeline
+      summary: 公开事件时间线
+      description: |
+        只读。返回已确认、已更正与已撤回的公共事件，以及待确认槽位名与原因。
+        不返回候选载荷、来源凭据、来源版本号或账本条目原文。
+        事件与快照来自同一次读取；比分影响与当前快照一致。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: after_position
+          in: query
+          required: false
+          description: 只返回账本位置大于该值的事件；默认 0。
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          required: false
+          description: 返回条数上限；默认 50，超过 200 时按 200 处理。
+          schema: { type: integer, minimum: 1, default: 50 }
+      responses:
+        "200":
+          description: 公共事件时间线
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchTimeline"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "503":
@@ -2971,6 +3013,69 @@ components:
           type: [integer, "null"]
         safety:
           $ref: "#/components/schemas/SafetyState"
+
+    MatchTimeline:
+      type: object
+      required: [match_id, snapshot_version, ledger_position, state, completeness, events]
+      description: |
+        公开事件时间线。只含已确认、已更正、已撤回事件与待确认槽位名；
+        不含候选载荷、来源细节或账本条目。
+      properties:
+        match_id: { type: string }
+        snapshot_version: { type: string }
+        ledger_position: { type: integer, minimum: 0 }
+        state:
+          type: string
+          enum: [waiting, confirmed, conflicted, unavailable]
+        completeness:
+          type: string
+          enum: [confirmed, waiting, conflicted, corrected, retracted]
+        note:
+          type: [string, "null"]
+        updated_at: { type: string, format: date-time }
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimelineEvent"
+        pending:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimelinePending"
+
+    TimelineEvent:
+      type: object
+      required: [event_key, slot, kind, status, position]
+      properties:
+        event_key: { type: string }
+        slot:
+          type: string
+          enum: [match_stage, goal_event, match_end]
+        kind:
+          type: string
+          enum: [goal, stage, end]
+        status:
+          type: string
+          enum: [confirmed, corrected, retracted]
+        minute:
+          type: [integer, "null"]
+        team:
+          type: [string, "null"]
+          enum: [home, away, null]
+        score_home:
+          type: [integer, "null"]
+        score_away:
+          type: [integer, "null"]
+        position: { type: integer, minimum: 1 }
+
+    TimelinePending:
+      type: object
+      required: [slot, reason, position]
+      properties:
+        slot:
+          type: string
+          enum: [match_stage, goal_event, match_end]
+        reason: { type: string }
+        position: { type: integer, minimum: 1 }
 
     ConflictCluster:
       type: object

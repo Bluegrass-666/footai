@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,6 +76,7 @@ func main() {
 	mux.HandleFunc("GET /v1/matches/{id}/snapshot", handleSnapshot(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/safety", handleMatchSafety(st, logger))
 	mux.HandleFunc("GET /v1/matches/{id}/companion-snapshot", handleCompanionSnapshot(st, logger))
+	mux.HandleFunc("GET /v1/matches/{id}/timeline", handleTimeline(st, logger))
 
 	// 管理端点只在 local 环境注册；非 local 连路由都不存在。
 	// 名册存在时进入运营模式：运营入口注册，旧 X-Admin-Token 失效。
@@ -147,6 +149,54 @@ func handleSnapshot(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 		}
 		sn.Safety = safety
 		httpx.WriteJSON(w, http.StatusOK, sn)
+	}
+}
+
+// handleTimeline 是公开的只读事件时间线：只含公共事实与待确认槽位名。
+func handleTimeline(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		matchID := r.PathValue("id")
+		exists, err := st.MatchExists(r.Context(), matchID)
+		if err != nil {
+			logger.Error("查询场次失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛信息暂时不可用")
+			return
+		}
+		if !exists {
+			httpx.WriteError(w, r, http.StatusNotFound, "match_not_found", "没有找到这场比赛")
+			return
+		}
+
+		after := int64(0)
+		if raw := r.URL.Query().Get("after_position"); raw != "" {
+			v, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || v < 0 {
+				httpx.WriteError(w, r, http.StatusBadRequest, "bad_request",
+					"after_position 必须是非负整数")
+				return
+			}
+			after = v
+		}
+		limit := 50
+		if raw := r.URL.Query().Get("limit"); raw != "" {
+			v, err := strconv.Atoi(raw)
+			if err != nil || v < 1 {
+				httpx.WriteError(w, r, http.StatusBadRequest, "bad_request",
+					"limit 必须是正整数")
+				return
+			}
+			limit = v
+		}
+
+		tl, err := st.Timeline(r.Context(), matchID, after, limit)
+		if err != nil {
+			logger.Error("查询时间线失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛事件暂时不可用，请稍后再试")
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, tl)
 	}
 }
 

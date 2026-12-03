@@ -1,0 +1,13 @@
+{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "replay-demo-001-conflict-v1",
+  "speed": 60,
+  "events": [
+    {
+      "at_minute": 45,
+      "slot": "match_stage",
+      "payload": { "stage": "half_time" }
+    }
+  ]
+}

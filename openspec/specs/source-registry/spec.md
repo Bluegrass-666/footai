@@ -30,8 +30,13 @@
 
 #### Scenario: 动态等级未启用
 
-- **WHEN** 来源登记为 S2 或以上
-- **THEN** 本轮仍不得写入动态候选；候选属 47
+- **WHEN** 真实来源登记为 S2 或以上且未完成动态准入
+- **THEN** 仍不得写入动态候选
+
+#### Scenario: 合成回放来源
+
+- **WHEN** 来源 `synthetic=true` 且等级为 S3，用于演示回放
+- **THEN** MAY 驱动动态候选，并受 `fact-stream-ingestion` 约束
 
 ### Requirement: 适配器 MUST NOT 传递用户资料
 
