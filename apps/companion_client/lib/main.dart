@@ -26,6 +26,7 @@ import 'match_room/control_surface.dart';
 import 'match_room/fact_header.dart';
 import 'match_room/presentation_picker.dart';
 import 'match_room/room_shell.dart';
+import 'identity/ai_identity_notice.dart';
 import 'match_room/snapshot_store.dart';
 import 'match_room/timeline_panel.dart';
 import 'presentation/mode_switch.dart';
@@ -538,6 +539,8 @@ class _MatchListPageState extends State<MatchListPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const EnvBanner(),
+                  const SizedBox(height: 12),
+                  const AiIdentityNotice(compact: true),
                   const SizedBox(height: 24),
                   Text('选择一场比赛', style: theme.textTheme.titleLarge),
                   const SizedBox(height: 12),
@@ -689,6 +692,8 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                   const SizedBox(height: 8),
                   Text('比赛状态：${m.statusLabel}'),
                   Text('事实状态：${_snapshot?.display ?? '暂无可用状态'}'),
+                  const SizedBox(height: 12),
+                  const AiIdentityNotice(),
                   const Divider(height: 32),
                   Text('本场模式：安静看球', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 4),
@@ -1470,6 +1475,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                               Text(m.title, style: theme.textTheme.titleLarge),
                               const SizedBox(height: 8),
                               Text('比赛状态：${m.statusLabel}'),
+                              const SizedBox(height: 4),
+                              const AiIdentityNotice(compact: true),
                               const SizedBox(height: 4),
                               // CP6a：事实头与比分/状态同屏；比分未知时不给数字。
                               FactHeader(

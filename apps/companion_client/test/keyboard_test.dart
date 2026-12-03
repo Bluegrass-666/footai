@@ -92,6 +92,9 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await _pump(tester);
 
+      // 房间页常驻 AI 身份说明，不能因滚动或舞台出现而消失。
+      expect(find.textContaining('AI 数字球友'), findsOneWidget);
+
       final visited = <double>[];
       // 比赛事实区新增了"查看本场发生了什么"入口，焦点站比原先多一个；
       // 到达操作区即停，避免继续 Tab 绕回开头破坏单调断言。
