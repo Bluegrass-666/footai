@@ -17,9 +17,14 @@ class StagePlaceholder extends StatelessWidget {
     this.state = 'baseline',
     this.degradation = 'D0',
     this.statusLine = '这场我在，按你的节奏看。',
+    this.portrait,
   });
 
   final StageVisibility visibility;
+
+  /// 可选的实时画面（当前由 Web 端的 Live2D 提供）。
+  /// 为空或降级时保留静态标识；画面本身不进入语义树。
+  final Widget? portrait;
 
   /// 表演状态：只影响一句状态文字，不引入任何动画。
   final String state;
@@ -66,6 +71,7 @@ class StagePlaceholder extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final theme = Theme.of(context);
+    final portraitWidget = degradation == 'D3' ? null : portrait;
     return Semantics(
       label: '角色画面，${visibility.label}',
       child: Container(
@@ -79,21 +85,36 @@ class StagePlaceholder extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // CP6d：纯视觉元素，不进入语义树。
-            ExcludeSemantics(
-              child: Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: theme.colorScheme.primaryContainer,
-                ),
-                alignment: Alignment.center,
+            if (portraitWidget != null) ...[
+              ExcludeSemantics(
                 child: Text('球友', style: theme.textTheme.labelLarge),
               ),
-            ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  height: 260,
+                  width: double.infinity,
+                  child: portraitWidget,
+                ),
+              ),
+            ] else
+              ExcludeSemantics(
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: theme.colorScheme.primaryContainer,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text('球友', style: theme.textTheme.labelLarge),
+                ),
+              ),
             const SizedBox(height: 12),
             Text(_line, style: theme.textTheme.bodyMedium),
-            if (_degradeLine.isNotEmpty) ...[
+            if (_degradeLine.isNotEmpty &&
+                (portraitWidget == null || degradation != 'D2')) ...[
               const SizedBox(height: 4),
               Text(_degradeLine,
                   style: theme.textTheme.bodySmall, textAlign: TextAlign.center),

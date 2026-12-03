@@ -32,6 +32,7 @@ import 'presentation/presentation_mode.dart';
 import 'realtime/realtime_client.dart';
 import 'stage/stage_controller.dart';
 import 'stage/stage_models.dart';
+import 'stage/live2d_stage.dart';
 import 'stage/stage_placeholder.dart';
 import 'ask/playback_reporter.dart';
 import 'profile_page.dart';
@@ -1174,6 +1175,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   Future<void> _setSound(bool allow) async {
     if (allow && _soundBusy) return;
     if (allow) {
+      // 点击"开启声音"是用户手势：先解锁音频元素，保证稍后的 TTS 能播放。
+      _askKey.currentState?.unlockAudio();
       setState(() => _soundBusy = true);
       final probed = await _probe.probe(CapabilityKey.audioPlayback);
       if (!mounted) return;
@@ -1730,17 +1733,34 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                         // CP6d：舞台排在对话之后读，且不抢初始焦点。
                         SemanticSection(
                           section: RoomSection.stage,
-                          child: StagePlaceholder(
-                            visibility: _level.showsStage
-                                ? _effectiveStage
-                                : (_session.ended
-                                      ? StageVisibility.closed
-                                      : StageVisibility.hidden),
-                            state: _stage.config.state,
-                            degradation: _stage.config.degradation,
-                            statusLine: _session.ended
-                                ? '本场已经结束。'
-                                : '这场我在，按你的节奏看。',
+                          child: Builder(
+                            builder: (context) {
+                              final visibility = _level.showsStage
+                                  ? _effectiveStage
+                                  : (_session.ended
+                                        ? StageVisibility.closed
+                                        : StageVisibility.hidden);
+                              final degradation = _stage.config.degradation;
+                              final canRenderLive2D =
+                                  (visibility == StageVisibility.static_ ||
+                                      visibility ==
+                                          StageVisibility.compact) &&
+                                  degradation != 'D3';
+                              return StagePlaceholder(
+                                visibility: visibility,
+                                state: _stage.config.state,
+                                degradation: degradation,
+                                statusLine: _session.ended
+                                    ? '本场已经结束。'
+                                    : '这场我在，按你的节奏看。',
+                                portrait: canRenderLive2D
+                                    ? const Live2DPortrait(
+                                        modelPath:
+                                            'rabbit/rabbit_768_16step.model3.json',
+                                      )
+                                    : null,
+                              );
+                            },
                           ),
                         ),
                         SemanticSection(

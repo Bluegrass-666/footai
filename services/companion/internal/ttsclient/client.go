@@ -68,7 +68,7 @@ type Client struct {
 func New(base string) *Client {
 	return &Client{
 		base: strings.TrimRight(base, "/"),
-		hc:   &http.Client{Timeout: 4 * time.Second},
+		hc:   &http.Client{Timeout: 12 * time.Second},
 	}
 }
 

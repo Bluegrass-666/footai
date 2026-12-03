@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live2D Stage</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #stage { position: absolute; inset: 0; }
+  canvas { display: block; }
+  #err { position: absolute; inset: 0; display: none; place-items: center;
+         color: #666; font: 13px system-ui, sans-serif; text-align: center; padding: 16px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="err">角色画面暂不可用</div>
+<script src="pixi.min.js"></script>
+<script src="live2dcubismcore.min.js"></script>
+<script src="cubism4.min.js"></script>
+<script>
+(async () => {
+  const params = new URLSearchParams(location.search);
+  const modelUrl = params.get('model') || 'rabbit/rabbit_768_16step.model3.json';
+  const canvas = document.getElementById('c');
+  const app = new PIXI.Application({
+    view: canvas, autoStart: true, backgroundAlpha: 0,
+    antialias: true, resizeTo: window, resolution: Math.min(devicePixelRatio || 1, 2),
+    autoDensity: true,
+  });
+
+  let model = null;
+  let speaking = false;
+  let mouth = 0;
+  let t = 0;
+
+  function fit() {
+    if (!model) return;
+    const w = app.screen.width, h = app.screen.height;
+    const b = model.getLocalBounds();
+    const scale = Math.min(w / b.width, h / b.height) * 0.92;
+    model.scale.set(scale);
+    model.pivot.set(b.x + b.width / 2, b.y + b.height / 2);
+    model.position.set(w / 2, h / 2);
+  }
+
+  window.addEventListener('resize', () => {
+    app.renderer.resize(window.innerWidth, window.innerHeight);
+    fit();
+  });
+
+  try {
+    model = await PIXI.live2d.Live2DModel.from(modelUrl, { autoInteract: false });
+    app.stage.addChild(model);
+    fit();
+
+    const idle = () => {
+      if (!speaking) model.motion('Idle', 0, PIXI.live2d.MotionPriority.IDLE);
+    };
+    idle();
+    setInterval(idle, 8000);
+
+    const origUpdate = model.update.bind(model);
+    model.update = (dt) => {
+      origUpdate(dt);
+      if (speaking) {
+        t += dt;
+        const target = 0.30 + 0.45 * Math.abs(Math.sin(t * 0.85)) + Math.random() * 0.08;
+        mouth += (target - mouth) * 0.35;
+      } else {
+        mouth += (0 - mouth) * 0.25;
+      }
+      model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', mouth);
+    };
+
+    parent.postMessage({ type: 'fc-live2d-ready' }, '*');
+  } catch (e) {
+    console.error(e);
+    document.getElementById('err').style.display = 'grid';
+    parent.postMessage({ type: 'fc-live2d-error', message: String(e) }, '*');
+  }
+
+  window.addEventListener('message', (ev) => {
+    const d = ev.data || {};
+    if (d.type === 'fc-speaking') {
+      speaking = !!d.value;
+    } else if (d.type === 'fc-motion' && model) {
+      model.motion(d.name, 0, PIXI.live2d.MotionPriority.NORMAL);
+    } else if (d.type === 'fc-expression' && model) {
+      model.expression(d.name);
+    }
+  });
+})();
+</script>
+</body>
+</html>

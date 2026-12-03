@@ -14,6 +14,7 @@ import 'ask_api.dart';
 import 'audio_player.dart';
 import 'measure.dart';
 import 'playback_reporter.dart';
+import '../stage/live2d_state.dart';
 
 /// 文字提问面板。
 class AskPanel extends StatefulWidget {
@@ -154,6 +155,7 @@ class AskPanelState extends State<AskPanel> {
     _voiceWaitTimer?.cancel();
     _eventsSub?.cancel();
     _text.dispose();
+    ttsSpeaking.value = false;
     super.dispose();
   }
 
@@ -213,6 +215,12 @@ class AskPanelState extends State<AskPanel> {
     ));
   }
 
+  /// 播放状态变化时同步给舞台口型；不进入任何持久化状态。
+  void _setPlaybackActive(bool value) {
+    _playbackActive = value;
+    ttsSpeaking.value = value;
+  }
+
   /// 本地静音并作废本回合剩余音频；播放中时上报 stopped。
   void _revokeAudio(String reason) {
     _player.stop();
@@ -222,13 +230,20 @@ class AskPanelState extends State<AskPanel> {
     _playbackSeq += 1;
     if (_playbackActive) {
       _report('stopped', reason: reason);
-      _playbackActive = false;
+      _setPlaybackActive(false);
       _reportedPlaying = false;
     }
   }
 
+  /// 在用户手势里解锁音频；由房间页"开启声音"或本面板"发送"触发。
+  void unlockAudio() {
+    unawaited(_player.unlock());
+  }
+
   Future<void> _send() async {
     if (_disabled || _inFlight) return;
+    // 发送是用户手势：先解锁音频元素，避免 TTS 稍后播放被浏览器拦截。
+    unlockAudio();
 
     final text = _text.text.trim();
     if (text.isEmpty) {
@@ -248,7 +263,7 @@ class AskPanelState extends State<AskPanel> {
     final seq = ++_requestSeq;
     _playbackSeq = seq;
     _audioRevoked = false;
-    _playbackActive = false;
+    _setPlaybackActive(false);
     _reportedPlaying = false;
     _arming = false;
     _segmentTotal = 1;
@@ -463,7 +478,7 @@ class AskPanelState extends State<AskPanel> {
       mark('audio_ended');
       if (complete) {
         _report('ended');
-        _playbackActive = false;
+        _setPlaybackActive(false);
         _reportedPlaying = false;
       }
       return;
@@ -489,7 +504,7 @@ class AskPanelState extends State<AskPanel> {
         });
         return;
       }
-      _playbackActive = true;
+      _setPlaybackActive(true);
     }
     _lastSegmentIndex = seg.index;
     _segmentTotal = seg.count;

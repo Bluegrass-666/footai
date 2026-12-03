@@ -1,0 +1,11 @@
+Third-party components bundled under /live2d:
+
+- PIXI.js 6.5.10 — MIT License — https://github.com/pixijs/pixijs
+- pixi-live2d-display 0.4.0 (Cubism 4 build) — MIT License —
+  https://github.com/guansss/pixi-live2d-display
+- Live2D Cubism Core (live2dcubismcore.min.js) — Live2D Proprietary Software
+  License — https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html
+
+The Live2D model "rabbit_768_16step" is supplied by the product owner and is
+not covered by the licenses above. Confirm the model license before any public
+distribution beyond the controlled demo window.

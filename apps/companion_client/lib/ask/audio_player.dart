@@ -9,6 +9,9 @@ class AudioPlayer {
 
   final AudioSink _sink;
 
+  /// 用户手势内调用，解锁移动端浏览器的音频播放。
+  Future<void> unlock() => _sink.unlock();
+
   /// 开始播放一段音频。重复调用会先停掉上一段。
   ///
   /// `onPlaying` 在真正出声时回调；`onHidden` 只在页面不可见导致

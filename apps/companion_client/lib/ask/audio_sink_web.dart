@@ -5,13 +5,74 @@ import 'dart:html' as html;
 import 'audio_sink.dart';
 import 'measure.dart';
 
-/// 浏览器实现：单实例 Audio 元素，页面不可见时立刻停。
+/// 浏览器实现：复用同一个 Audio 元素，并在用户手势里先解锁。
+///
+/// 移动端浏览器（尤其 iOS Safari）要求播放发生在用户手势上下文里；
+/// TTS 往往在点"发送"几秒后才返回，直接用新元素播放会被拦截。
+/// 这里在"开启声音"/"发送"的点击里先播一段静音解锁同一元素，后续换源播放。
 AudioSink createSink() => WebAudioSink();
 
 class WebAudioSink implements AudioSink {
   html.AudioElement? _el;
   StreamSubscription<html.Event>? _visibility;
+  void Function()? _onPlaying;
+  void Function()? _onEnded;
   void Function()? _onHidden;
+  void Function()? _onError;
+
+  static const _silent =
+      'data:audio/wav;base64,UklGRqQMAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YYAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
+
+  html.AudioElement _ensure() {
+    final existing = _el;
+    if (existing != null) {
+      return existing;
+    }
+    final el = html.AudioElement();
+    el.preload = 'auto';
+    el.setAttribute('playsinline', '');
+    html.document.body?.append(el);
+    el.onPlaying.listen((_) {
+      mark('playing');
+      _onPlaying?.call();
+    });
+    el.onEnded.listen((_) {
+      mark('audio_ended');
+      _onEnded?.call();
+    });
+    el.onError.listen((_) {
+      _onError?.call();
+    });
+    _visibility ??= html.document.onVisibilityChange.listen((_) {
+      final current = _el;
+      if (html.document.hidden == true && current != null && !current.paused) {
+        _stopElement();
+        final hidden = _onHidden;
+        _onHidden = null;
+        hidden?.call();
+      }
+    });
+    _el = el;
+    return el;
+  }
+
+  @override
+  Future<void> unlock() async {
+    final el = _ensure();
+    el.volume = 0;
+    try {
+      el.src = _silent;
+      await el.play();
+      el.pause();
+      el.currentTime = 0;
+      // 不清空 src：清空会触发 media error，被 onError 误判为播放失败。
+    } catch (_) {
+      // 解锁失败不阻断后续；真正播放时会再报告错误。
+    } finally {
+      // 无论解锁是否成功，都必须恢复音量，否则后续语音会以 0 音量"播放"。
+      el.volume = 1;
+    }
+  }
 
   @override
   Future<void> play(
@@ -22,25 +83,16 @@ class WebAudioSink implements AudioSink {
     void Function()? onError,
   }) async {
     stop();
+    _onPlaying = onPlaying;
+    _onEnded = onEnded;
     _onHidden = onHidden;
-    _visibility ??= html.document.onVisibilityChange.listen((_) {
-      if (html.document.hidden == true && _el != null) {
-        _stopElement();
-        final hidden = _onHidden;
-        _onHidden = null;
-        hidden?.call();
-      }
-    });
-    final el = html.AudioElement(url);
-    _el = el;
-    el.onPlaying.listen((_) {
-      mark('playing');
-      onPlaying?.call();
-    });
-    el.onEnded.listen((_) {
-      mark('audio_ended');
-      onEnded?.call();
-    });
+    _onError = onError;
+    final el = _ensure();
+    // 播放前显式恢复正常音量与取消静音，避免解锁残留的 0 音量。
+    el.volume = 1;
+    el.muted = false;
+    el.src = url;
+    el.load();
     try {
       await el.play();
     } catch (_) {
@@ -53,15 +105,17 @@ class WebAudioSink implements AudioSink {
 
   void _stopElement() {
     final el = _el;
-    _el = null;
     if (el == null) return;
+    // 只暂停，不清空 src：清空会让浏览器发 error，下一段播放前会被误判失败。
     el.pause();
-    el.src = '';
   }
 
   @override
   void stop() {
     _onHidden = null;
+    _onPlaying = null;
+    _onEnded = null;
+    _onError = null;
     _stopElement();
   }
 }

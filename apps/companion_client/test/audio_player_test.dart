@@ -6,6 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 class _FakeSink implements AudioSink {
   final List<String> played = <String>[];
   int stops = 0;
+  int unlocks = 0;
+
+  @override
+  Future<void> unlock() async => unlocks += 1;
 
   @override
   Future<void> play(

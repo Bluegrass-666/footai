@@ -91,7 +91,11 @@ AskPanel _panel(
 class _FakeSink implements AudioSink {
   final List<String> played = <String>[];
   int stops = 0;
+  int unlocks = 0;
   void Function()? lastEnded;
+
+  @override
+  Future<void> unlock() async => unlocks += 1;
   void Function()? lastPlaying;
   void Function()? lastHidden;
   void Function()? lastError;

@@ -34,8 +34,10 @@ const (
 	audioTTL = 120 * time.Second
 	// audioCapacity 是同时在内存中的音频条数上限。
 	audioCapacity = 64
-	// synthTimeout 是单次合成的硬超时，与开声门同值。
-	synthTimeout = 3 * time.Second
+	// synthTimeout 是单次合成的硬超时。
+	// 演示 staging：放宽到 8s，避免较长定稿句在 3s 门限被丢弃；
+	// 产品目标仍是首声 3s，正式发布前需重测（见交接）。
+	synthTimeout = 8 * time.Second
 	// synthQueue 是同时合成的上限，满了快速失败。
 	synthQueue = 4
 )

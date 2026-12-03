@@ -1,0 +1,68 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "rabbit_768_16step.moc3",
+		"Textures": [
+			"rabbit_768_16step.4096/texture_00.png"
+		],
+		"Physics": "rabbit_768_16step.physics3.json",
+		"DisplayInfo": "rabbit_768_16step.cdi3.json",
+		"Expressions": [
+			{
+				"Name": "微笑",
+				"File": "rabbit_768_16step.smile.exp3.json"
+			},
+			{
+				"Name": "悲伤",
+				"File": "rabbit_768_16step.sad.exp3.json"
+			},
+			{
+				"Name": "生气",
+				"File": "rabbit_768_16step.angry.exp3.json"
+			},
+			{
+				"Name": "惊讶",
+				"File": "rabbit_768_16step.surprised.exp3.json"
+			}
+		],
+		"Motions": {
+			"Idle": [
+				{
+					"File": "rabbit_768_16step.idle.motion3.json"
+				}
+			],
+			"Blink": [
+				{
+					"File": "rabbit_768_16step.blink.motion3.json"
+				}
+			],
+			"Nod": [
+				{
+					"File": "rabbit_768_16step.nod.motion3.json"
+				}
+			],
+			"Shake": [
+				{
+					"File": "rabbit_768_16step.shake.motion3.json"
+				}
+			]
+		}
+	},
+	"Groups": [
+		{
+			"Target": "Parameter",
+			"Name": "EyeBlink",
+			"Ids": [
+				"ParamEyeLOpen",
+				"ParamEyeROpen"
+			]
+		},
+		{
+			"Target": "Parameter",
+			"Name": "LipSync",
+			"Ids": [
+				"ParamMouthOpenY"
+			]
+		}
+	]
+}
