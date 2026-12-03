@@ -1,0 +1,28 @@
+{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "replay-events-show-v1",
+  "speed": 60,
+  "events": [
+    {
+      "at_minute": 5,
+      "slot": "card_event",
+      "payload": { "team": "home", "minute": 5, "player": "张三", "card": "yellow", "event_key": "card-1" }
+    },
+    {
+      "at_minute": 20,
+      "slot": "substitution",
+      "payload": { "team": "home", "minute": 20, "player_in": "王五", "player_out": "赵六", "event_key": "sub-1" }
+    },
+    {
+      "at_minute": 30,
+      "slot": "referee_decision",
+      "payload": { "team": "away", "minute": 30, "decision": "penalty_awarded", "event_key": "dec-1" }
+    },
+    {
+      "at_minute": 45,
+      "slot": "card_event",
+      "payload": { "team": "away", "minute": 45, "player": "钱七", "card": "yellow", "event_key": "card-2" }
+    }
+  ]
+}
