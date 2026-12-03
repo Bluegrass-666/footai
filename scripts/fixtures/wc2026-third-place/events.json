@@ -1,0 +1,29 @@
+{
+  "match_external_id": "wc2026-fra-eng",
+  "source_id": "wc2026-report",
+  "source_version": "wc2026-third-place-v1",
+  "speed": 60,
+  "events": [
+    { "at_minute": 3, "slot": "goal_event", "payload": { "team": "away", "minute": 3, "player": "Declan Rice", "event_key": "wc-g1" } },
+    { "at_minute": 18, "slot": "goal_event", "payload": { "team": "away", "minute": 18, "player": "Ezri Konsa", "event_key": "wc-g2" } },
+    { "at_minute": 37, "slot": "goal_event", "payload": { "team": "away", "minute": 37, "player": "Bukayo Saka", "event_key": "wc-g3" } },
+    { "at_minute": 45, "slot": "goal_event", "payload": { "team": "away", "minute": 45, "player": "Bukayo Saka", "event_key": "wc-g4" } },
+    { "at_minute": 46, "slot": "substitution", "payload": { "team": "home", "minute": 46, "player_in": "Ousmane Dembélé", "player_out": "Rayan Cherki", "event_key": "wc-s1" } },
+    { "at_minute": 46, "slot": "substitution", "payload": { "team": "home", "minute": 46, "player_in": "Bradley Barcola", "player_out": "Désiré Doué", "event_key": "wc-s2" } },
+    { "at_minute": 46, "slot": "substitution", "payload": { "team": "home", "minute": 46, "player_in": "Lucas Digne", "player_out": "Theo Hernández", "event_key": "wc-s3" } },
+    { "at_minute": 46, "slot": "substitution", "payload": { "team": "home", "minute": 46, "player_in": "Dayot Upamecano", "player_out": "Ibrahima Konaté", "event_key": "wc-s4" } },
+    { "at_minute": 46, "slot": "substitution", "payload": { "team": "away", "minute": 46, "player_in": "Ollie Watkins", "player_out": "Marcus Rashford", "event_key": "wc-s5" } },
+    { "at_minute": 48, "slot": "goal_event", "payload": { "team": "home", "minute": 48, "player": "Kylian Mbappé", "event_key": "wc-g5" } },
+    { "at_minute": 54, "slot": "goal_event", "payload": { "team": "home", "minute": 54, "player": "Bradley Barcola", "event_key": "wc-g6" } },
+    { "at_minute": 66, "slot": "goal_event", "payload": { "team": "home", "minute": 66, "player": "Kylian Mbappé", "event_key": "wc-g7" } },
+    { "at_minute": 79, "slot": "substitution", "payload": { "team": "away", "minute": 79, "player_in": "Jude Bellingham", "player_out": "Eberechi Eze", "event_key": "wc-s6" } },
+    { "at_minute": 79, "slot": "substitution", "payload": { "team": "away", "minute": 79, "player_in": "Elliot Anderson", "player_out": "Ivan Toney", "event_key": "wc-s7" } },
+    { "at_minute": 83, "slot": "substitution", "payload": { "team": "away", "minute": 83, "player_in": "Reece James", "player_out": "Jarell Quansah", "event_key": "wc-s8" } },
+    { "at_minute": 87, "slot": "referee_decision", "payload": { "team": "away", "minute": 87, "decision": "penalty_awarded", "event_key": "wc-d1" } },
+    { "at_minute": 87, "slot": "goal_event", "payload": { "team": "away", "minute": 87, "player": "Bukayo Saka", "event_key": "wc-g8" } },
+    { "at_minute": 90, "slot": "goal_event", "payload": { "team": "home", "minute": 90, "player": "Ousmane Dembélé", "event_key": "wc-g9" } },
+    { "at_minute": 90, "slot": "goal_event", "payload": { "team": "away", "minute": 90, "player": "Jude Bellingham", "event_key": "wc-g10" } },
+    { "at_minute": 90, "slot": "substitution", "payload": { "team": "home", "minute": 90, "player_in": "Jules Koundé", "player_out": "Malo Gusto", "event_key": "wc-s9" } },
+    { "at_minute": 90, "slot": "substitution", "payload": { "team": "away", "minute": 90, "player_in": "Trevoh Chalobah", "player_out": "Marc Guéhi", "event_key": "wc-s10" } }
+  ]
+}
