@@ -162,3 +162,19 @@ func TestMissingInputsAreReported(t *testing.T) {
 		t.Fatalf("missing = %v, want 2 entries", got.Missing)
 	}
 }
+
+func TestProactiveRequiresConsent(t *testing.T) {
+	in := baseInput()
+	in.Proactive = true
+	in.ProactiveAllowed = false
+	res := Evaluate(in, DefaultConfig())
+	if res.Decision != Hold || res.Reason != "proactive_not_allowed" {
+		t.Fatalf("未授权主动必须 hold，得到 %+v", res)
+	}
+
+	in.ProactiveAllowed = true
+	res = Evaluate(in, DefaultConfig())
+	if res.Decision != Deliver {
+		t.Fatalf("已授权且进度已知应送达，得到 %+v", res)
+	}
+}

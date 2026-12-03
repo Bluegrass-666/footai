@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.5.0
+  version: 2.6.0
   description: |
+    契约版本 2.6.0（PR-1 增量，向后兼容）：新增会话级主动提醒授权
+    `allow_proactive`、只读会话状态端点与投递动作的模板文案 `copy`。
+    主动提醒仅在部署开关与会话授权同时为真时产生，默认关闭。
+    2.5.0 的反馈与收束语义不变。
+
     契约版本 2.5.0（FB-1 增量，向后兼容）：新增通用反馈与举报
     `POST /v1/feedback`，只接收 kind 与 category，不保存自由文本或身份；
     返回受理、处置事件编号、人工可用性与可执行退出路径。该入口不受
@@ -299,6 +304,30 @@ paths:
         读取前先结算到期；已删除返回 410。读取会刷新活动时间。
         共享显示或共享可见性下返回白名单投影：只含控制、期限与环境，
         不含 subject_kind、last_seen_at、开始/结束时间或任何主体信息。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
+      responses:
+        "200":
+          description: 会话
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /v1/watch-sessions/{id}/state:
+    get:
+      tags: [sessions]
+      operationId: getWatchSessionState
+      summary: 只读本场状态
+      description: |
+        供导演台判定主动提醒资格。只读：不结算到期、不刷新 last_seen_at。
+        用于区分"用户最近活跃"与"导演台自己在轮询"。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
         - $ref: "#/components/parameters/SessionHeader"
@@ -3319,6 +3348,7 @@ components:
           enum: [off, stub, local]
           description: 本部署是否允许声音；off 时 text_only 恒为 true，设为 false 返回 409。
         low_motion: { type: boolean }
+        allow_proactive: { type: boolean, description: 是否允许关键节点主动提醒；默认 false，推进控制版本。 }
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
@@ -3328,6 +3358,7 @@ components:
         - required: [quiet]
         - required: [text_only]
         - required: [low_motion]
+        - required: [allow_proactive]
         - required: [spoiler_mode]
     EnvironmentUpdate:
       type: object
@@ -3352,6 +3383,7 @@ components:
         - quiet
         - text_only
         - low_motion
+        - allow_proactive
         - spoiler_mode
         - control_version
         - started_at
@@ -3375,6 +3407,7 @@ components:
         quiet: { type: boolean }
         text_only: { type: boolean }
         low_motion: { type: boolean }
+        allow_proactive: { type: boolean }
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
@@ -3877,8 +3910,9 @@ components:
     DeliveryAction:
       type: object
       required: [action_id, session_id, state, intent, fact_version, control_version, expires_at]
-      description: 一条投递动作。只表达呈现意图与终态，不含观察原文。
+      description: 一条投递动作。只表达呈现意图、系统模板文案与终态，不含观察原文。
       properties:
+        copy: { type: [string, "null"], description: 系统模板文案；不含用户内容。 }
         action_id: { type: string }
         session_id: { type: string }
         match_id: { type: string }

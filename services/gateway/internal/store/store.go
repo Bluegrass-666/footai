@@ -68,6 +68,7 @@ type Session struct {
 	Quiet             bool       `json:"quiet"`
 	TextOnly          bool       `json:"text_only"`
 	LowMotion         bool       `json:"low_motion"`
+	AllowProactive    bool       `json:"allow_proactive"`
 	SpoilerMode       string     `json:"spoiler_mode"`
 	ControlVersion    int        `json:"control_version"`
 	StartedAt         time.Time  `json:"started_at"`
@@ -82,7 +83,7 @@ type Session struct {
 }
 
 const sessionColumns = `session_id, match_id, subject_kind, state, mode, quiet, text_only,
-	low_motion, spoiler_mode, control_version, started_at, ended_at, ended_reason,
+	low_motion, allow_proactive, spoiler_mode, control_version, started_at, ended_at, ended_reason,
 	expires_at, last_seen_at, display_mode, visibility_profile, coalesce(subject_id, '')`
 
 // Store 持有连接池与期限配置。
@@ -383,8 +384,25 @@ type ControlUpdate struct {
 	Quiet           *bool
 	TextOnly        *bool
 	LowMotion       *bool
+	AllowProactive  *bool
 	SpoilerMode     *string
 	ExpectedVersion *int
+}
+
+// GetSessionReadOnly 读取会话但不刷新 last_seen_at，也不结算到期。
+//
+// 导演台用它判断"用户最近是否活跃"：如果读取也刷新活动时间，
+// 导演台自己的轮询就会把用户伪装成刚刚活跃。
+func (s *Store) GetSessionReadOnly(ctx context.Context, sessionID string) (*Session, error) {
+	row := s.pool.QueryRow(ctx, `select `+sessionColumns+` from app.watch_sessions where session_id = $1`, sessionID)
+	sess, err := s.scanSession(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, s.diagnoseMissing(ctx, s.pool, sessionID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return sess, nil
 }
 
 // UpdateControls 更新本场控制并递增 control_version。
@@ -437,11 +455,12 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 		set quiet = coalesce($2, quiet),
 		    text_only = coalesce($3, text_only),
 		    low_motion = coalesce($4, low_motion),
-		    spoiler_mode = coalesce($5, spoiler_mode),
+		    allow_proactive = coalesce($5, allow_proactive),
+		    spoiler_mode = coalesce($6, spoiler_mode),
 		    control_version = control_version + 1,
 		    last_seen_at = now()
 		where session_id = $1
-		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion, u.SpoilerMode)
+		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion, u.AllowProactive, u.SpoilerMode)
 
 	sess, err := s.scanSession(row)
 	if err != nil {
@@ -469,7 +488,7 @@ func (s *Store) diagnoseMissing(ctx context.Context, q rowQuerier, sessionID str
 func (s *Store) scanSession(row pgx.Row) (*Session, error) {
 	var sess Session
 	if err := row.Scan(&sess.ID, &sess.MatchID, &sess.SubjectKind, &sess.State, &sess.Mode,
-		&sess.Quiet, &sess.TextOnly, &sess.LowMotion, &sess.SpoilerMode, &sess.ControlVersion,
+		&sess.Quiet, &sess.TextOnly, &sess.LowMotion, &sess.AllowProactive, &sess.SpoilerMode, &sess.ControlVersion,
 		&sess.StartedAt, &sess.EndedAt, &sess.EndedReason,
 		&sess.ExpiresAt, &sess.LastSeenAt, &sess.DisplayMode, &sess.VisibilityProfile,
 		&sess.SubjectID); err != nil {

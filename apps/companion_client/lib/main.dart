@@ -27,6 +27,7 @@ import 'match_room/fact_header.dart';
 import 'match_room/presentation_picker.dart';
 import 'match_room/room_shell.dart';
 import 'identity/ai_identity_notice.dart';
+import 'match_room/proactive_client.dart';
 import 'match_room/recap_api.dart';
 import 'match_room/recap_dialog.dart';
 import 'match_room/snapshot_store.dart';
@@ -186,6 +187,7 @@ class SessionInfo {
     this.quiet = true,
     this.textOnly = true,
     this.lowMotion = false,
+    this.allowProactive = false,
     this.endedReason,
     this.retainedUntil,
     this.displayMode = 'personal',
@@ -202,6 +204,9 @@ class SessionInfo {
   final bool quiet;
   final bool textOnly;
   final bool lowMotion;
+
+  /// 用户是否允许关键节点主动提醒；默认 false。
+  final bool allowProactive;
   final String? endedReason;
   final DateTime? retainedUntil;
   final String displayMode;
@@ -227,6 +232,7 @@ class SessionInfo {
     quiet: json['quiet'] as bool? ?? true,
     textOnly: json['text_only'] as bool? ?? true,
     lowMotion: json['low_motion'] as bool? ?? false,
+    allowProactive: json['allow_proactive'] as bool? ?? false,
     endedReason: json['ended_reason'] as String?,
     retainedUntil: DateTime.tryParse(json['retained_until'] as String? ?? ''),
     displayMode: json['display_mode'] as String? ?? 'personal',
@@ -626,6 +632,7 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
   SnapshotInfo? _snapshot;
   String? _status;
   bool _busy = false;
+  bool _allowProactive = false;
 
   @override
   void initState() {
@@ -654,9 +661,34 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 201) {
-        final session = SessionInfo.fromJson(
+        var session = SessionInfo.fromJson(
           jsonDecode(response.body) as Map<String, dynamic>,
         );
+        // 用户勾选了主动提醒时才写会话控制；默认保持关闭。
+        if (_allowProactive) {
+          final patch = await http
+              .patch(
+                Uri.parse(
+                    '$kGatewayBase/v1/watch-sessions/${session.id}/controls'),
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Watch-Session': session.id,
+                },
+                body: jsonEncode({
+                  'allow_proactive': true,
+                  'expected_version': session.controlVersion,
+                }),
+              )
+              .timeout(const Duration(seconds: 5));
+          if (patch.statusCode != 200) {
+            if (!mounted) return;
+            setState(() => _status = '无法保存提醒设置；取消勾选后可继续进入。');
+            return;
+          }
+          session = SessionInfo.fromJson(
+            jsonDecode(patch.body) as Map<String, dynamic>,
+          );
+        }
         if (!mounted) return;
         // 会话 id 进地址栏：刷新后能续接，关闭标签页即失效
         setSessionParam(session.id);
@@ -700,7 +732,17 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                   Text('本场模式：安静看球', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 4),
                   const Text('除非你主动开口，它不会主动出声。'),
-                  const SizedBox(height: 16),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _allowProactive,
+                    onChanged: _busy
+                        ? null
+                        : (v) => setState(() => _allowProactive = v),
+                    title: const Text('允许关键节点提醒'),
+                    subtitle: const Text(
+                        '仅进球确认时发一条文字；需选择紧凑/舞台模式，安静或严格防剧透下不发。'),
+                  ),
+                  const SizedBox(height: 8),
                   const Text('随时可以结束本场，结束不会被追问原因。'),
                   const SizedBox(height: 8),
                   const Text('本场有明确期限：长时间无互动或到达上限后会结束，不会重放内容。'),
@@ -892,6 +934,11 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   bool _busy = false;
   bool _deleted = false;
 
+  /// PR-1：主动提醒轮询与展示。只展示服务端模板文案，不触发声音。
+  Timer? _proactiveTimer;
+  final List<String> _proactiveMessages = [];
+  final Set<String> _proactiveSeen = {};
+
   /// 语音采用后，用这个 key 把文字送进文字提问入口。
   final GlobalKey<AskPanelState> _askKey = GlobalKey<AskPanelState>();
 
@@ -922,8 +969,78 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   ///
   /// 顺序不能反：disposeSession 会通知监听者，此时 Element 还在拆，
   /// 先 setState 会命中 defunct 断言，所以先摘监听再置关闭。
+  void _startProactivePolling() {
+    _proactiveTimer?.cancel();
+    if (!_session.allowProactive ||
+        _session.ended ||
+        _session.displayMode != 'personal') {
+      return;
+    }
+    _proactiveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      unawaited(_pollProactive());
+    });
+    unawaited(_pollProactive());
+  }
+
+  Future<void> _pollProactive() async {
+    if (!mounted ||
+        _session.ended ||
+        !_session.allowProactive ||
+        _session.displayMode != 'personal') {
+      return;
+    }
+    final actions = await fetchDeliveries(_session.id, baseUrl: kDirectorBase);
+    for (final a in actions) {
+      if (a.intent != 'key_fact' || a.state != 'queued') continue;
+      final copy = a.copy?.trim() ?? '';
+      if (copy.isEmpty || _proactiveSeen.contains(a.actionId)) continue;
+      _proactiveSeen.add(a.actionId);
+      final delivered = await deliverAction(
+        _session.id,
+        a,
+        baseUrl: kDirectorBase,
+      );
+      if (!delivered || !mounted) continue;
+      setState(() => _proactiveMessages.add(copy));
+    }
+  }
+
+  /// 一键关闭：立即取消排队并停止轮询，不追问原因。
+  Future<void> _disableProactive() async {
+    _proactiveTimer?.cancel();
+    _proactiveTimer = null;
+    setState(() {
+      _proactiveMessages.clear();
+    });
+    try {
+      final response = await http
+          .patch(
+            Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/controls'),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Watch-Session': _session.id,
+            },
+            body: jsonEncode({
+              'allow_proactive': false,
+              'expected_version': _session.controlVersion,
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200 && mounted) {
+        setState(() {
+          _session = SessionInfo.fromJson(
+            jsonDecode(response.body) as Map<String, dynamic>,
+          );
+        });
+      }
+    } catch (_) {
+      // 关闭失败也停止本地展示；服务端会在下次轮询按授权收敛。
+    }
+  }
+
   @override
   void dispose() {
+    _proactiveTimer?.cancel();
     _stage.removeListener(_onStageChanged);
     if (_session.ended) _stage.disposeSession();
     _stage.dispose();
@@ -1020,6 +1137,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       );
       unawaited(_realtime!.start());
     }
+    // PR-1：仅在用户授权、个人显示且未结束时轮询主动提醒。
+    _startProactivePolling();
     // CP5a：舞台可见性首次读取；失败时保持默认 static。
     // CP6a：读完后按可见性校准模式，避免重进房间时界面与实际呈现不一致。
     unawaited(_syncModeFromStage());
@@ -1354,6 +1473,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
         if (!mounted) return;
         // CP6b：本场结束后不再请求快照，状态停在"已结束 · 不再更新比赛信息"。
         _snapshots.markEnded();
+        _proactiveTimer?.cancel();
+        _proactiveTimer = null;
         _announcer.say(AnnouncementKind.sessionEnded, '本场已结束，不会继续主动回应。');
         setState(() => _session = updated);
         return;
@@ -1548,6 +1669,24 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                                 enabled:
                                     _session.displayMode == 'personal',
                               ),
+                              if (_session.allowProactive) ...[
+                                const SizedBox(height: 8),
+                                for (final message in _proactiveMessages)
+                                  Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 2),
+                                    child: Text('提醒：$message'),
+                                  ),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => unawaited(_disableProactive()),
+                                    child: const Text('关闭主动提醒'),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),

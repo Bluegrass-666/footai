@@ -96,6 +96,11 @@ type Input struct {
 	State          State
 	Quiet          bool
 
+	// Proactive 表示这次判定用于主动提醒；ProactiveAllowed 是会话级授权。
+	// 未授权时主动提醒一律 hold，不影响用户主动提问的判定。
+	Proactive        bool
+	ProactiveAllowed bool
+
 	Frontier      Frontier
 	SourceHealthy bool
 
@@ -128,6 +133,9 @@ func Evaluate(in Input, cfg Config) Result {
 	}
 	if in.Quiet {
 		return Result{Decision: Cancel, Reason: "muted"}
+	}
+	if in.Proactive && !in.ProactiveAllowed {
+		return Result{Decision: Hold, Reason: "proactive_not_allowed"}
 	}
 
 	// 事实本身不足以引用时，任何确定性表达都不允许（48 §2.3）。

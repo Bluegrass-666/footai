@@ -1,0 +1,13 @@
+{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "replay-events-goal3-v1",
+  "speed": 60,
+  "events": [
+    {
+      "at_minute": 75,
+      "slot": "goal_event",
+      "payload": { "team": "home", "minute": 75, "event_key": "demo-goal-3", "player": "11号" }
+    }
+  ]
+}

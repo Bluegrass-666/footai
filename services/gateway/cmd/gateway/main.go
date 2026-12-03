@@ -116,6 +116,7 @@ func main() {
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/observations", handleCreateObservation(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/observations", handleListObservations(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/state", handleGetSessionState(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
 	// 通用反馈/举报是用户权利入口，不受关系/身份能力开关影响。
 	mux.HandleFunc("POST /v1/feedback", handleCreateFeedback(st, logger))
@@ -324,6 +325,7 @@ type controlsRequest struct {
 	Quiet           *bool   `json:"quiet"`
 	TextOnly        *bool   `json:"text_only"`
 	LowMotion       *bool   `json:"low_motion"`
+	AllowProactive  *bool   `json:"allow_proactive"`
 	SpoilerMode     *string `json:"spoiler_mode"`
 	ExpectedVersion *int    `json:"expected_version"`
 }
@@ -350,7 +352,8 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
 			return
 		}
-		if req.Quiet == nil && req.TextOnly == nil && req.LowMotion == nil && req.SpoilerMode == nil {
+		if req.Quiet == nil && req.TextOnly == nil && req.LowMotion == nil &&
+			req.AllowProactive == nil && req.SpoilerMode == nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "no_change", "没有需要更新的设置")
 			return
 		}
@@ -364,6 +367,7 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			Quiet:           req.Quiet,
 			TextOnly:        req.TextOnly,
 			LowMotion:       req.LowMotion,
+			AllowProactive:  req.AllowProactive,
 			SpoilerMode:     req.SpoilerMode,
 			ExpectedVersion: req.ExpectedVersion,
 		})
@@ -411,6 +415,28 @@ func handleGetSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 			return
 		}
 		// D6：共享显示只返回公开与低敏感字段；私人字段不出现在响应里。
+		writeSession(w, http.StatusOK, sess)
+	}
+}
+
+// handleGetSessionState 只读本场状态：不结算到期、不刷新 last_seen_at。
+// 导演台用它判定主动提醒资格，避免自己的轮询把用户伪装成刚刚活跃。
+func handleGetSessionState(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := sessionBound(w, r)
+		if !ok {
+			return
+		}
+		sess, err := st.GetSessionReadOnly(r.Context(), id)
+		if err != nil {
+			if writeSessionError(w, r, err) {
+				return
+			}
+			logger.Error("只读会话失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable",
+				"暂时无法读取本场状态")
+			return
+		}
 		writeSession(w, http.StatusOK, sess)
 	}
 }

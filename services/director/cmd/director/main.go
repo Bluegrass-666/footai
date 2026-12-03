@@ -94,7 +94,14 @@ func main() {
 	}.Register(mux)
 
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
-	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, src2(cfg), logger))
+	// PR-1：主动提醒只在部署开关打开时运行；用户授权仍在会话级判定。
+	var proactive *proactiveWatcher
+	if cfg.Features["feature_proactive_companion"] {
+		proactive = newProactiveWatcher(dst, src2(cfg), logger)
+		go proactive.Run(context.Background())
+		logger.Info("主动提醒已启用：等待会话授权与已确认进球")
+	}
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, src2(cfg), proactive, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/cancel", handleCancel(dst, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/deliver", handleDeliver(dst, src2(cfg), logger))
 

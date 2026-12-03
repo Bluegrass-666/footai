@@ -37,12 +37,18 @@ func New(gatewayBase, factsBase string) *Client {
 
 // Session 是判定需要的会话字段子集。
 type Session struct {
-	SessionID      string `json:"session_id"`
-	MatchID        string `json:"match_id"`
-	State          string `json:"state"`
-	Quiet          bool   `json:"quiet"`
-	SpoilerMode    string `json:"spoiler_mode"`
-	ControlVersion int    `json:"control_version"`
+	SessionID         string    `json:"session_id"`
+	MatchID           string    `json:"match_id"`
+	State             string    `json:"state"`
+	Quiet             bool      `json:"quiet"`
+	TextOnly          bool      `json:"text_only"`
+	LowMotion         bool      `json:"low_motion"`
+	AllowProactive    bool      `json:"allow_proactive"`
+	DisplayMode       string    `json:"display_mode"`
+	VisibilityProfile string    `json:"visibility_profile"`
+	SpoilerMode       string    `json:"spoiler_mode"`
+	ControlVersion    int       `json:"control_version"`
+	LastSeenAt        time.Time `json:"last_seen_at"`
 }
 
 // Snapshot 是判定需要的公开事实字段子集。
@@ -99,6 +105,44 @@ func (c *Client) Session(ctx context.Context, sessionID, watchSession string) (*
 		return nil, err
 	}
 	return &sess, nil
+}
+
+// SessionState 读取会话但不刷新 last_seen_at（gateway 的只读端点）。
+func (c *Client) SessionState(ctx context.Context, sessionID, watchSession string) (*Session, error) {
+	var sess Session
+	if err := c.get(ctx, c.GatewayBase+"/v1/watch-sessions/"+sessionID+"/state", watchSession, &sess); err != nil {
+		return nil, err
+	}
+	return &sess, nil
+}
+
+// CompanionSnapshot 是会话范围的事实快照（尊重可见性）。
+type CompanionSnapshot struct {
+	MatchID         string `json:"match_id"`
+	SnapshotVersion string `json:"snapshot_version"`
+	Visibility      string `json:"visibility"`
+	State           string `json:"state"`
+	Score           struct {
+		Home *int `json:"home"`
+		Away *int `json:"away"`
+	} `json:"score"`
+	RecentEvents []struct {
+		EventKey string `json:"event_key"`
+		Kind     string `json:"kind"`
+		Status   string `json:"status"`
+		Minute   *int   `json:"minute"`
+	} `json:"recent_events"`
+}
+
+// CompanionFacts 读取会话范围快照；不可用时返回错误，调用方按不主动处理。
+func (c *Client) CompanionFacts(ctx context.Context, matchID, sessionID string) (*CompanionSnapshot, error) {
+	u := fmt.Sprintf("%s/v1/matches/%s/companion-snapshot?session_id=%s",
+		strings.TrimRight(c.FactsBase, "/"), url.PathEscape(matchID), url.QueryEscape(sessionID))
+	var sn CompanionSnapshot
+	if err := c.get(ctx, u, "", &sn); err != nil {
+		return nil, err
+	}
+	return &sn, nil
 }
 
 // Snapshot 读取公开快照。

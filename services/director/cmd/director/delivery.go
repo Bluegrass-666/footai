@@ -161,9 +161,13 @@ func handleEnqueue(st *delivery.Store, src *source.Client, cfg eligibility.Confi
 // 没有推送通道，director 不会在暂停那一刻收到通知。读取列表前先按当前
 // 安全状态收敛一次：已排队未送达的动作标记为 cancelled，解除后也不复活。
 // 读不到会话或安全状态时照常返回，不因来源不可用而误取消。
-func handleList(st *delivery.Store, src *source.Client, logger *slog.Logger) http.HandlerFunc {
+func handleList(st *delivery.Store, src *source.Client, watcher *proactiveWatcher, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sessionID := r.PathValue("id")
+		// 客户端轮询投递即登记本场；动作开关关闭时不登记新主动提醒。
+		if watcher != nil {
+			watcher.Register(sessionID)
+		}
 		cancelQueuedIfActionPaused(r, st, src, sessionID, logger)
 		actions, err := st.List(r.Context(), sessionID, 50)
 		if err != nil {
@@ -184,7 +188,8 @@ func cancelQueuedIfActionPaused(r *http.Request, st *delivery.Store,
 	if src == nil {
 		return
 	}
-	sess, err := src.Session(r.Context(), sessionID, r.Header.Get("X-Watch-Session"))
+	// 只读会话：读取列表不应刷新用户的活跃时间。
+	sess, err := src.SessionState(r.Context(), sessionID, r.Header.Get("X-Watch-Session"))
 	if err != nil {
 		logger.Warn("读取会话失败，动作列表照常返回", "err", err.Error())
 		return
