@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -69,6 +70,7 @@ type Session struct {
 	TextOnly          bool       `json:"text_only"`
 	LowMotion         bool       `json:"low_motion"`
 	AllowProactive    bool       `json:"allow_proactive"`
+	ProactiveKinds    []string   `json:"proactive_kinds"`
 	SpoilerMode       string     `json:"spoiler_mode"`
 	ControlVersion    int        `json:"control_version"`
 	StartedAt         time.Time  `json:"started_at"`
@@ -83,7 +85,7 @@ type Session struct {
 }
 
 const sessionColumns = `session_id, match_id, subject_kind, state, mode, quiet, text_only,
-	low_motion, allow_proactive, spoiler_mode, control_version, started_at, ended_at, ended_reason,
+	low_motion, allow_proactive, proactive_kinds, spoiler_mode, control_version, started_at, ended_at, ended_reason,
 	expires_at, last_seen_at, display_mode, visibility_profile, coalesce(subject_id, '')`
 
 // Store 持有连接池与期限配置。
@@ -385,6 +387,7 @@ type ControlUpdate struct {
 	TextOnly        *bool
 	LowMotion       *bool
 	AllowProactive  *bool
+	ProactiveKinds  *[]string
 	SpoilerMode     *string
 	ExpectedVersion *int
 }
@@ -450,17 +453,26 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 		return nil, ErrCapabilityUnavailable
 	}
 
+	var kindsParam []byte
+	if u.ProactiveKinds != nil {
+		b, err := json.Marshal(*u.ProactiveKinds)
+		if err != nil {
+			return nil, err
+		}
+		kindsParam = b
+	}
 	row := tx.QueryRow(ctx, `
 		update app.watch_sessions
 		set quiet = coalesce($2, quiet),
 		    text_only = coalesce($3, text_only),
 		    low_motion = coalesce($4, low_motion),
 		    allow_proactive = coalesce($5, allow_proactive),
-		    spoiler_mode = coalesce($6, spoiler_mode),
+		    proactive_kinds = coalesce($6::jsonb, proactive_kinds),
+		    spoiler_mode = coalesce($7, spoiler_mode),
 		    control_version = control_version + 1,
 		    last_seen_at = now()
 		where session_id = $1
-		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion, u.AllowProactive, u.SpoilerMode)
+		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion, u.AllowProactive, kindsParam, u.SpoilerMode)
 
 	sess, err := s.scanSession(row)
 	if err != nil {
@@ -487,12 +499,22 @@ func (s *Store) diagnoseMissing(ctx context.Context, q rowQuerier, sessionID str
 
 func (s *Store) scanSession(row pgx.Row) (*Session, error) {
 	var sess Session
+	var kinds []byte
 	if err := row.Scan(&sess.ID, &sess.MatchID, &sess.SubjectKind, &sess.State, &sess.Mode,
-		&sess.Quiet, &sess.TextOnly, &sess.LowMotion, &sess.AllowProactive, &sess.SpoilerMode, &sess.ControlVersion,
+		&sess.Quiet, &sess.TextOnly, &sess.LowMotion, &sess.AllowProactive, &kinds,
+		&sess.SpoilerMode, &sess.ControlVersion,
 		&sess.StartedAt, &sess.EndedAt, &sess.EndedReason,
 		&sess.ExpiresAt, &sess.LastSeenAt, &sess.DisplayMode, &sess.VisibilityProfile,
 		&sess.SubjectID); err != nil {
 		return nil, err
+	}
+	if len(kinds) > 0 {
+		if err := json.Unmarshal(kinds, &sess.ProactiveKinds); err != nil {
+			return nil, err
+		}
+	}
+	if sess.ProactiveKinds == nil {
+		sess.ProactiveKinds = []string{}
 	}
 	sess.VoiceCapability = s.cfg.VoiceCapability
 	if sess.VoiceCapability == "" {

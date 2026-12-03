@@ -71,6 +71,7 @@ type Action struct {
 	SessionID        string     `json:"session_id"`
 	MatchID          string     `json:"match_id"`
 	Copy             *string    `json:"copy"`
+	EventKey         *string    `json:"event_key"`
 	Intent           Intent     `json:"intent"`
 	Level            *string    `json:"level"`
 	State            string     `json:"state"`
@@ -89,6 +90,8 @@ type EnqueueInput struct {
 	Level  string
 	// Copy 是系统模板文案；为空时不展示正文。
 	Copy *string
+	// EventKey 关联事件身份；更正提醒据此判断是否推送过原事件。
+	EventKey *string
 }
 
 // Store 持有连接池。
@@ -111,7 +114,7 @@ func (s *Store) Close() { s.pool.Close() }
 // Ping 检查数据库可达性。
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
-const actionColumns = `action_id, session_id, match_id, copy, intent, level, state, reason_code,
+const actionColumns = `action_id, session_id, match_id, copy, event_key, intent, level, state, reason_code,
 	fact_version, control_version, decision_record_id, expires_at, delivered_at, created_at`
 
 // Record 在一个事务里写判定记录，并在判定为 deliver 时写入动作。
@@ -170,10 +173,10 @@ func (s *Store) Record(ctx context.Context, rec store.Record, in EnqueueInput) (
 
 	_, err = tx.Exec(ctx, `
 		insert into app.delivery_actions
-		    (action_id, session_id, match_id, copy, decision_record_id, fact_version, control_version,
+		    (action_id, session_id, match_id, copy, event_key, decision_record_id, fact_version, control_version,
 		     intent, level, state, expires_at, delivered_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		id, rec.SessionID, rec.MatchID, in.Copy, recordID, rec.FactVersion, rec.ControlVersion,
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+		id, rec.SessionID, rec.MatchID, in.Copy, in.EventKey, recordID, rec.FactVersion, rec.ControlVersion,
 		string(in.Intent), level, state, expires, deliveredAt)
 	if err != nil {
 		return nil, 0, err
@@ -199,6 +202,29 @@ func (s *Store) HasFactVersion(ctx context.Context, sessionID string, factVersio
 			select 1 from app.delivery_actions
 			where session_id = $1 and fact_version = $2 and intent = 'key_fact')`,
 		sessionID, factVersion).Scan(&exists)
+	return exists, err
+}
+
+// HasEventDelivery 报告本会话是否已为某事件建立过投递（排队或已送达）。
+// 更正提醒只对已推送过的事件产生。
+func (s *Store) HasEventDelivery(ctx context.Context, sessionID, eventKey string) (bool, error) {
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		select exists(
+			select 1 from app.delivery_actions
+			where session_id = $1 and event_key = $2 and state in ('queued', 'delivered'))`,
+		sessionID, eventKey).Scan(&exists)
+	return exists, err
+}
+
+// HasReasonDelivery 报告本会话是否已为同一事件与原因码建立过投递。
+func (s *Store) HasReasonDelivery(ctx context.Context, sessionID, eventKey, reasonCode string) (bool, error) {
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		select exists(
+			select 1 from app.delivery_actions
+			where session_id = $1 and event_key = $2 and reason_code = $3)`,
+		sessionID, eventKey, reasonCode).Scan(&exists)
 	return exists, err
 }
 
@@ -340,7 +366,7 @@ func (s *Store) CancelSession(ctx context.Context, sessionID, reason string) (in
 func scanAction(row pgx.Row) (*Action, error) {
 	var a Action
 	var intent, state string
-	err := row.Scan(&a.ActionID, &a.SessionID, &a.MatchID, &a.Copy, &intent, &a.Level, &state,
+	err := row.Scan(&a.ActionID, &a.SessionID, &a.MatchID, &a.Copy, &a.EventKey, &intent, &a.Level, &state,
 		&a.ReasonCode, &a.FactVersion, &a.ControlVersion, &a.DecisionRecordID,
 		&a.ExpiresAt, &a.DeliveredAt, &a.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {

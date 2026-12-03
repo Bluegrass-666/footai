@@ -46,6 +46,7 @@ type CompanionSnapshot struct {
 	PendingSlots    []CompanionPending    `json:"pending_slots"`
 	Corrections     []CompanionCorrection `json:"corrections"`
 	RecentEvents    []RecentEvent         `json:"recent_events"`
+	RecentChanges   []RecentChange        `json:"recent_changes"`
 	SlotCoverage    string                `json:"slot_coverage"`
 	RenderingRule   string                `json:"rendering_rule"`
 	Safety          *SafetyState          `json:"safety,omitempty"`
@@ -156,7 +157,7 @@ func (s *Store) PendingSlots(ctx context.Context, matchID string, atPosition int
 // 纯函数：不查库，便于断言"待确认不带内容"。
 func BuildCompanionSnapshot(sn Snapshot, eligible bool, confirmed []CompanionSlot,
 	pending []CompanionPending, corrections []CompanionCorrection,
-	recent []RecentEvent) CompanionSnapshot {
+	recent []RecentEvent, changes []RecentChange) CompanionSnapshot {
 
 	visibility := "eligible-for-this-session"
 	if !eligible {
@@ -174,6 +175,9 @@ func BuildCompanionSnapshot(sn Snapshot, eligible bool, confirmed []CompanionSlo
 	if recent == nil {
 		recent = []RecentEvent{}
 	}
+	if changes == nil {
+		changes = []RecentChange{}
+	}
 	return CompanionSnapshot{
 		MatchID:         sn.MatchID,
 		SnapshotVersion: "fact-v" + itoa(sn.Version),
@@ -185,6 +189,7 @@ func BuildCompanionSnapshot(sn Snapshot, eligible bool, confirmed []CompanionSlo
 		PendingSlots:    pending,
 		Corrections:     corrections,
 		RecentEvents:    recent,
+		RecentChanges:   changes,
 		SlotCoverage:    SlotCoverage,
 		RenderingRule:   RenderingRule,
 		Safety:          sn.Safety,

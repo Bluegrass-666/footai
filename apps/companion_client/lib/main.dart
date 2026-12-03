@@ -188,6 +188,7 @@ class SessionInfo {
     this.textOnly = true,
     this.lowMotion = false,
     this.allowProactive = false,
+    this.proactiveKinds = const ['goal'],
     this.endedReason,
     this.retainedUntil,
     this.displayMode = 'personal',
@@ -207,6 +208,9 @@ class SessionInfo {
 
   /// 用户是否允许关键节点主动提醒；默认 false。
   final bool allowProactive;
+
+  /// 允许的类别：goal / key_decision / correction；默认只含 goal。
+  final List<String> proactiveKinds;
   final String? endedReason;
   final DateTime? retainedUntil;
   final String displayMode;
@@ -233,6 +237,9 @@ class SessionInfo {
     textOnly: json['text_only'] as bool? ?? true,
     lowMotion: json['low_motion'] as bool? ?? false,
     allowProactive: json['allow_proactive'] as bool? ?? false,
+    proactiveKinds: ((json['proactive_kinds'] as List<dynamic>?) ?? const ['goal'])
+        .whereType<String>()
+        .toList(growable: false),
     endedReason: json['ended_reason'] as String?,
     retainedUntil: DateTime.tryParse(json['retained_until'] as String? ?? ''),
     displayMode: json['display_mode'] as String? ?? 'personal',
@@ -633,6 +640,17 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
   String? _status;
   bool _busy = false;
   bool _allowProactive = false;
+  final Set<String> _proactiveKinds = {'goal'};
+
+  void _toggleKind(String kind, bool? checked) {
+    setState(() {
+      if (checked == true) {
+        _proactiveKinds.add(kind);
+      } else if (_proactiveKinds.length > 1) {
+        _proactiveKinds.remove(kind);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -676,6 +694,7 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                 },
                 body: jsonEncode({
                   'allow_proactive': true,
+                  'proactive_kinds': _proactiveKinds.toList(),
                   'expected_version': session.controlVersion,
                 }),
               )
@@ -740,8 +759,33 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                         : (v) => setState(() => _allowProactive = v),
                     title: const Text('允许关键节点提醒'),
                     subtitle: const Text(
-                        '仅进球确认时发一条文字；需选择紧凑/舞台模式，安静或严格防剧透下不发。'),
+                        '需选择紧凑/舞台模式；安静或严格防剧透下不发。'),
                   ),
+                  if (_allowProactive) ...[
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: _proactiveKinds.contains('goal'),
+                      onChanged: _busy ? null : (v) => _toggleKind('goal', v),
+                      title: const Text('进球'),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: _proactiveKinds.contains('key_decision'),
+                      onChanged:
+                          _busy ? null : (v) => _toggleKind('key_decision', v),
+                      title: const Text('关键判罚（红牌、点球、VAR）'),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: _proactiveKinds.contains('correction'),
+                      onChanged:
+                          _busy ? null : (v) => _toggleKind('correction', v),
+                      title: const Text('已提醒事件的更正/撤回'),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   const Text('随时可以结束本场，结束不会被追问原因。'),
                   const SizedBox(height: 8),

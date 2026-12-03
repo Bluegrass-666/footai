@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.6.0
+  version: 2.7.0
   description: |
+    契约版本 2.7.0（PR-2 增量，向后兼容）：主动提醒增加分类授权
+    `proactive_kinds`，快照增加有界 `recent_changes`，投递动作增加 `event_key`；
+    覆盖红牌、点球/VAR 与已推送事件的更正/撤回。2.6.0 的进球提醒语义不变。
+
     契约版本 2.6.0（PR-1 增量，向后兼容）：新增会话级主动提醒授权
     `allow_proactive`、只读会话状态端点与投递动作的模板文案 `copy`。
     主动提醒仅在部署开关与会话授权同时为真时产生，默认关闭。
@@ -3250,6 +3254,32 @@ components:
           $ref: "#/components/schemas/EventDetail"
         position: { type: integer, minimum: 1 }
 
+    RecentChange:
+      type: object
+      required: [event_key, slot, kind, status, position]
+      description: |
+        有界变更列表项：含已确认、已更正与已撤回事件，按位置倒序，最多 20 条。
+        供导演台做事件级 diff 与更正提醒；不含候选。
+      properties:
+        event_key: { type: string }
+        slot:
+          type: string
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+        kind:
+          type: string
+          enum: [goal, stage, end, card, substitution, decision]
+        status:
+          type: string
+          enum: [confirmed, corrected, retracted]
+        minute:
+          type: [integer, "null"]
+        team:
+          type: [string, "null"]
+          enum: [home, away, null]
+        detail:
+          $ref: "#/components/schemas/EventDetail"
+        position: { type: integer, minimum: 1 }
+
     ConflictCluster:
       type: object
       required: [cluster_id, match_id, slot, status, strategy, created_at, updated_at]
@@ -3349,6 +3379,12 @@ components:
           description: 本部署是否允许声音；off 时 text_only 恒为 true，设为 false 返回 409。
         low_motion: { type: boolean }
         allow_proactive: { type: boolean, description: 是否允许关键节点主动提醒；默认 false，推进控制版本。 }
+        proactive_kinds:
+          type: array
+          description: 允许的主动提醒类别子集；默认 ["goal"]。
+          items:
+            type: string
+            enum: [goal, key_decision, correction]
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
@@ -3359,6 +3395,7 @@ components:
         - required: [text_only]
         - required: [low_motion]
         - required: [allow_proactive]
+        - required: [proactive_kinds]
         - required: [spoiler_mode]
     EnvironmentUpdate:
       type: object
@@ -3384,6 +3421,7 @@ components:
         - text_only
         - low_motion
         - allow_proactive
+        - proactive_kinds
         - spoiler_mode
         - control_version
         - started_at
@@ -3408,6 +3446,11 @@ components:
         text_only: { type: boolean }
         low_motion: { type: boolean }
         allow_proactive: { type: boolean }
+        proactive_kinds:
+          type: array
+          items:
+            type: string
+            enum: [goal, key_decision, correction]
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
@@ -3888,6 +3931,11 @@ components:
           description: 有界事件列表；只含已确认与更正后事件，按分钟倒序，最多 20 条。
           items:
             $ref: "#/components/schemas/RecentEvent"
+        recent_changes:
+          type: array
+          description: 有界变更列表；含已确认、已更正与已撤回，按位置倒序，最多 20 条。
+          items:
+            $ref: "#/components/schemas/RecentChange"
         slot_coverage: { type: string }
         rendering_rule: { type: string }
 
@@ -3913,6 +3961,7 @@ components:
       description: 一条投递动作。只表达呈现意图、系统模板文案与终态，不含观察原文。
       properties:
         copy: { type: [string, "null"], description: 系统模板文案；不含用户内容。 }
+        event_key: { type: [string, "null"], description: 关联的事件身份；用于更正提醒去重。 }
         action_id: { type: string }
         session_id: { type: string }
         match_id: { type: string }

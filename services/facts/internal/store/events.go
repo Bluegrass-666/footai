@@ -133,6 +133,49 @@ func (s *Store) RecentEvents(ctx context.Context, matchID string, atPosition int
 	return out, nil
 }
 
+// RecentChange 是快照里的有界变更项：含已确认、已更正与已撤回。
+type RecentChange struct {
+	EventKey string       `json:"event_key"`
+	Slot     string       `json:"slot"`
+	Kind     string       `json:"kind"`
+	Status   string       `json:"status"`
+	Minute   *int         `json:"minute"`
+	Team     *string      `json:"team"`
+	Detail   *EventDetail `json:"detail,omitempty"`
+	Position int64        `json:"position"`
+}
+
+// RecentChanges 返回有界变更列表：含 confirmed/corrected/retracted，
+// 按账本位置倒序，最多 limit 条。只给事件本身，不给候选。
+func (s *Store) RecentChanges(ctx context.Context, matchID string, atPosition int64, limit int) ([]RecentChange, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	entries, err := loadEntries(ctx, s.pool, matchID, atPosition)
+	if err != nil {
+		return nil, err
+	}
+	events := collapseEvents(entries)
+	out := make([]RecentChange, 0, len(events))
+	for _, ev := range events {
+		out = append(out, RecentChange{
+			EventKey: ev.EventKey,
+			Slot:     ev.Slot,
+			Kind:     ev.Kind,
+			Status:   ev.Status,
+			Minute:   ev.Minute,
+			Team:     ev.Team,
+			Detail:   ev.Detail,
+			Position: ev.Position,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Position > out[j].Position })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 // RecentEvent 是会话快照里的有界事件项。
 type RecentEvent struct {
 	EventKey string       `json:"event_key"`

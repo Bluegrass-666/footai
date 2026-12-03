@@ -11,7 +11,7 @@ func TestBuildCompanionSnapshotKeepsPendingContentless(t *testing.T) {
 	confirmed := []CompanionSlot{{Slot: "goal_event", Position: 98, Summary: "主队进球"}}
 	pending := []CompanionPending{{Slot: "goal_event", Reason: "conflict"}}
 
-	got := BuildCompanionSnapshot(sn, true, confirmed, pending, nil, nil)
+	got := BuildCompanionSnapshot(sn, true, confirmed, pending, nil, nil, nil)
 
 	if got.SnapshotVersion != "fact-v42" {
 		t.Fatalf("版本号应由快照版本派生，得到 %s", got.SnapshotVersion)
@@ -44,7 +44,7 @@ func TestBuildCompanionSnapshotKeepsPendingContentless(t *testing.T) {
 
 func TestBuildCompanionSnapshotIneligible(t *testing.T) {
 	sn := Snapshot{MatchID: "m-1", Version: 1, State: "waiting", LedgerPosition: 3}
-	got := BuildCompanionSnapshot(sn, false, nil, nil, nil, nil)
+	got := BuildCompanionSnapshot(sn, false, nil, nil, nil, nil, nil)
 	if got.Visibility != "ineligible-for-this-session" {
 		t.Fatalf("可见性不对: %s", got.Visibility)
 	}

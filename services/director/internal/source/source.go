@@ -44,6 +44,7 @@ type Session struct {
 	TextOnly          bool      `json:"text_only"`
 	LowMotion         bool      `json:"low_motion"`
 	AllowProactive    bool      `json:"allow_proactive"`
+	ProactiveKinds    []string  `json:"proactive_kinds"`
 	DisplayMode       string    `json:"display_mode"`
 	VisibilityProfile string    `json:"visibility_profile"`
 	SpoilerMode       string    `json:"spoiler_mode"`
@@ -132,6 +133,28 @@ type CompanionSnapshot struct {
 		Status   string `json:"status"`
 		Minute   *int   `json:"minute"`
 	} `json:"recent_events"`
+	RecentChanges []RecentChange `json:"recent_changes"`
+}
+
+// RecentChange 是有界变更列表项，含已确认、已更正与已撤回。
+type RecentChange struct {
+	EventKey string       `json:"event_key"`
+	Slot     string       `json:"slot"`
+	Kind     string       `json:"kind"`
+	Status   string       `json:"status"`
+	Minute   *int         `json:"minute"`
+	Team     *string      `json:"team"`
+	Detail   *EventDetail `json:"detail"`
+	Position int64        `json:"position"`
+}
+
+// EventDetail 是事件的最小公开详情。
+type EventDetail struct {
+	Card      string `json:"card"`
+	Player    string `json:"player"`
+	PlayerIn  string `json:"player_in"`
+	PlayerOut string `json:"player_out"`
+	Decision  string `json:"decision"`
 }
 
 // CompanionFacts 读取会话范围快照；不可用时返回错误，调用方按不主动处理。

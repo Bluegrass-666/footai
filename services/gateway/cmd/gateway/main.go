@@ -322,12 +322,37 @@ func handleUpdateEnvironment(st *store.Store, logger *slog.Logger) http.HandlerF
 }
 
 type controlsRequest struct {
-	Quiet           *bool   `json:"quiet"`
-	TextOnly        *bool   `json:"text_only"`
-	LowMotion       *bool   `json:"low_motion"`
-	AllowProactive  *bool   `json:"allow_proactive"`
-	SpoilerMode     *string `json:"spoiler_mode"`
-	ExpectedVersion *int    `json:"expected_version"`
+	Quiet           *bool    `json:"quiet"`
+	TextOnly        *bool    `json:"text_only"`
+	LowMotion       *bool    `json:"low_motion"`
+	AllowProactive  *bool    `json:"allow_proactive"`
+	ProactiveKinds  []string `json:"proactive_kinds"`
+	SpoilerMode     *string  `json:"spoiler_mode"`
+	ExpectedVersion *int     `json:"expected_version"`
+}
+
+var proactiveKindSet = map[string]bool{
+	"goal": true, "key_decision": true, "correction": true,
+}
+
+// validProactiveKinds 校验并去重主动提醒类别；空集合视为非法。
+func validProactiveKinds(in []string) ([]string, bool) {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, raw := range in {
+		k := strings.TrimSpace(raw)
+		if !proactiveKindSet[k] {
+			return nil, false
+		}
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	return out, true
 }
 
 // validSpoilerMode 只接受三档；其它值一律 400 invalid_spoiler_mode（48 §2.4）。
@@ -353,7 +378,7 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			return
 		}
 		if req.Quiet == nil && req.TextOnly == nil && req.LowMotion == nil &&
-			req.AllowProactive == nil && req.SpoilerMode == nil {
+			req.AllowProactive == nil && req.ProactiveKinds == nil && req.SpoilerMode == nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "no_change", "没有需要更新的设置")
 			return
 		}
@@ -362,12 +387,23 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 				"防剧透档位只能是 strict、balanced 或 fast")
 			return
 		}
+		var kinds *[]string
+		if req.ProactiveKinds != nil {
+			clean, ok := validProactiveKinds(req.ProactiveKinds)
+			if !ok {
+				httpx.WriteError(w, r, http.StatusBadRequest, "invalid_proactive_kinds",
+					"提醒类别只能是 goal、key_decision 或 correction，且至少一项")
+				return
+			}
+			kinds = &clean
+		}
 
 		sess, err := st.UpdateControls(r.Context(), r.PathValue("id"), store.ControlUpdate{
 			Quiet:           req.Quiet,
 			TextOnly:        req.TextOnly,
 			LowMotion:       req.LowMotion,
 			AllowProactive:  req.AllowProactive,
+			ProactiveKinds:  kinds,
 			SpoilerMode:     req.SpoilerMode,
 			ExpectedVersion: req.ExpectedVersion,
 		})

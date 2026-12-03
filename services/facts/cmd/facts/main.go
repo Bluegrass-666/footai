@@ -294,8 +294,15 @@ func handleCompanionSnapshot(st *store.Store, logger *slog.Logger) http.HandlerF
 				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
 			return
 		}
+		changes, err := st.RecentChanges(r.Context(), matchID, sn.LedgerPosition, 20)
+		if err != nil {
+			logger.Error("查询变更列表失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
+			return
+		}
 
 		httpx.WriteJSON(w, http.StatusOK,
-			store.BuildCompanionSnapshot(*sn, true, confirmed, pending, corrections, recent))
+			store.BuildCompanionSnapshot(*sn, true, confirmed, pending, corrections, recent, changes))
 	}
 }
