@@ -18,5 +18,5 @@ var (
 	BuiltAt = "unknown"
 
 	// ContractVersion 是服务实现所依据的契约版本，须与 packages/contracts 保持一致。
-	ContractVersion = "2.7.0"
+	ContractVersion = "2.8.0"
 )

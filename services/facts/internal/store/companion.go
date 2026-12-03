@@ -47,6 +47,7 @@ type CompanionSnapshot struct {
 	Corrections     []CompanionCorrection `json:"corrections"`
 	RecentEvents    []RecentEvent         `json:"recent_events"`
 	RecentChanges   []RecentChange        `json:"recent_changes"`
+	ConfirmedEventCount int               `json:"confirmed_event_count"`
 	SlotCoverage    string                `json:"slot_coverage"`
 	RenderingRule   string                `json:"rendering_rule"`
 	Safety          *SafetyState          `json:"safety,omitempty"`

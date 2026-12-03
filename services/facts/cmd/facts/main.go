@@ -302,7 +302,15 @@ func handleCompanionSnapshot(st *store.Store, logger *slog.Logger) http.HandlerF
 			return
 		}
 
-		httpx.WriteJSON(w, http.StatusOK,
-			store.BuildCompanionSnapshot(*sn, true, confirmed, pending, corrections, recent, changes))
+		count, err := st.ConfirmedEventCount(r.Context(), matchID, sn.LedgerPosition)
+		if err != nil {
+			logger.Error("查询事件总数失败", "err", err.Error())
+			httpx.WriteError(w, r, http.StatusServiceUnavailable,
+				"dependency_unavailable", "比赛状态暂时不可用，请稍后再试")
+			return
+		}
+		comp := store.BuildCompanionSnapshot(*sn, true, confirmed, pending, corrections, recent, changes)
+		comp.ConfirmedEventCount = count
+		httpx.WriteJSON(w, http.StatusOK, comp)
 	}
 }

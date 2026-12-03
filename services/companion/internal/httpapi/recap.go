@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -118,7 +120,7 @@ func (s *Server) generateRecap(ctx context.Context, sess *gatewayclient.Session,
 		s.cfg.Logger.Warn("recap.degraded", "reason", "model_error", "err", err.Error())
 		return fixed, true
 	}
-	reply, err := llm.Parse(raw)
+	reply, err := llm.ParseLenient(raw)
 	if err != nil {
 		s.cfg.Logger.Warn("recap.degraded", "reason", "parse", "err", err.Error())
 		return fixed, true
@@ -127,6 +129,9 @@ func (s *Server) generateRecap(ctx context.Context, sess *gatewayclient.Session,
 		s.cfg.Logger.Warn("recap.degraded", "reason", "permit_expired")
 		return fixed, true
 	}
+	// 收束的模型事实声明没有增量价值：正文由严格校验兜底，忽略 claims，
+	// 避免模型多写一个槽位就整段降级。
+	reply.FactClaims = nil
 	out := gate.Evaluate(reply, p, *snap, true)
 	if !out.Pass || out.State != "presented" {
 		s.cfg.Logger.Warn("recap.degraded", "reason", "gate",
@@ -136,6 +141,11 @@ func (s *Server) generateRecap(ctx context.Context, sess *gatewayclient.Session,
 	}
 	if !validRecap(reply.ReplyText) {
 		s.cfg.Logger.Warn("recap.degraded", "reason", "length",
+			"chars", len([]rune(reply.ReplyText)))
+		return fixed, true
+	}
+	if !strictRecapText(reply.ReplyText, *snap) {
+		s.cfg.Logger.Warn("recap.degraded", "reason", "facts",
 			"chars", len([]rune(reply.ReplyText)))
 		return fixed, true
 	}
@@ -165,15 +175,63 @@ func validRecap(text string) bool {
 	return sentences <= 2
 }
 
+// 过程描述词：收束只允许比分与事件数量，出现这些词即视为越界。
+var recapForbidden = []string{
+	"分钟", "第", "上半场", "下半场", "补时", "换人", "进球", "点球",
+	"红牌", "黄牌", "VAR", "各入", "球",
+}
+
+var recapScoreRe = regexp.MustCompile(`([0-9]+)\s*(?:[:：\-]|比)\s*([0-9]+)`)
+var recapCountRe = regexp.MustCompile(`共\s*([0-9]+)\s*个已确认事件`)
+
+// strictRecapText 校验收束正文只含比分与事件数量，且比分与快照一致。
+func strictRecapText(text string, snap factsclient.Snapshot) bool {
+	if snap.Score.Home == nil || snap.Score.Away == nil {
+		return false
+	}
+	for _, w := range recapForbidden {
+		if strings.Contains(text, w) {
+			return false
+		}
+	}
+	m := recapScoreRe.FindStringSubmatch(text)
+	if m == nil {
+		return false
+	}
+	home, err1 := strconv.Atoi(m[1])
+	away, err2 := strconv.Atoi(m[2])
+	if err1 != nil || err2 != nil || home != *snap.Score.Home || away != *snap.Score.Away {
+		return false
+	}
+	if cm := recapCountRe.FindStringSubmatch(text); cm != nil {
+		n, err := strconv.Atoi(cm[1])
+		if err != nil {
+			return false
+		}
+		if snap.ConfirmedEventCount > 0 {
+			if n != snap.ConfirmedEventCount {
+				return false
+			}
+		} else if n > len(snap.RecentEvents) {
+			return false
+		}
+	}
+	return true
+}
+
 func fixedRecap(snap factsclient.Snapshot) string {
-	if len(snap.RecentEvents) == 0 {
+	n := snap.ConfirmedEventCount
+	if n == 0 {
+		n = len(snap.RecentEvents)
+	}
+	if n == 0 {
 		return "本场结束了。本场没有可确认的事件。"
 	}
 	if snap.Score.Home != nil && snap.Score.Away != nil {
 		return fmt.Sprintf("本场结束了。比分 %d:%d，共 %d 个已确认事件。",
-			*snap.Score.Home, *snap.Score.Away, len(snap.RecentEvents))
+			*snap.Score.Home, *snap.Score.Away, n)
 	}
-	return fmt.Sprintf("本场结束了。比分暂不可确认，共 %d 个已确认事件。", len(snap.RecentEvents))
+	return fmt.Sprintf("本场结束了。比分暂不可确认，共 %d 个已确认事件。", n)
 }
 
 func (s *Server) cachedRecap(sessionID string) (recapEntry, bool) {

@@ -102,7 +102,7 @@ func ParseMode(raw string) (Mode, error) {
 	return "", fmt.Errorf("COMPANION_LLM_MODE 非法: %q（允许 off / stub / live）", raw)
 }
 
-// Parse 解析并校验结构化输出。
+// Parse 解析并校验结构化输出；未知字段一律拒绝。
 func Parse(raw string) (*Reply, error) {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -110,6 +110,20 @@ func Parse(raw string) (*Reply, error) {
 	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrParse, err)
 	}
+	return validateReply(&r)
+}
+
+// ParseLenient 忽略未知字段，但仍校验必需字段。
+// 只用于赛后收束：模型偶尔多给 status 一类字段，不应因此丢掉整段收束。
+func ParseLenient(raw string) (*Reply, error) {
+	var r Reply
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrParse, err)
+	}
+	return validateReply(&r)
+}
+
+func validateReply(r *Reply) (*Reply, error) {
 	if strings.TrimSpace(r.ReplyText) == "" {
 		return nil, fmt.Errorf("%w: reply_text 为空", ErrParse)
 	}
@@ -126,7 +140,7 @@ func Parse(raw string) (*Reply, error) {
 	if r.FollowUp == "" {
 		r.FollowUp = "none"
 	}
-	return &r, nil
+	return r, nil
 }
 
 // Stub 按快照给出确定性回答，用于门禁离线复跑。
@@ -241,14 +255,16 @@ const SystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。你
 // RecapSystemPrompt 是赛后收束提示词：只回顾已确认事实，语气克制。
 const RecapSystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。本场已经结束，用户准备离开。
 请用不超过两句、总字数不超过 80 字做赛后收束：
-1. 只回顾输入事实快照里的已确认比分与 recent_events；不得补充列表之外的事件或细节。
+1. 只允许陈述两类事实：最终比分，以及已确认事件的数量（例如「共 21 个已确认事件」）。
+   不得描述进球如何分布、谁在第几分钟做了什么、比赛过程或任何列表外细节。
 2. 待确认、冲突或撤回的信息不得变成结论；没有可确认事件时直接说明。
 3. 语气克制：不庆祝、不煽情、不挽留、不制造离别焦虑，也不追问用户感受。
 4. 不提供预测、赔率或未来承诺。
 
 输出要求与普通回合一致：只输出 JSON，字段为 reply_text、reply_class、fact_claims、
 contains_uncertainty、suggested_presentation、follow_up、safety_flags。
-fact_claims 每条只含 slot 与可选 value，slot 必须来自 confirmed_slots 或 recent_events。`
+fact_claims 可以为空数组；只填 recent_events 中确实出现过、且你有把握的 slot，
+不要凭印象补 match_stage、card_event 或其他未出现的槽位。`
 
 // Complete 调用模型并返回原始文本。
 func (c *Client) Complete(ctx context.Context, req Request) (string, error) {

@@ -22,6 +22,7 @@ contracts/
 
 | 版本 | 增量 | 兼容性 |
 |---|---|---|
+| 2.8.0 | 快照增加 `confirmed_event_count`（R-1 修正） | 向后兼容：只新增可选字段 |
 | 2.7.0 | 主动提醒分类 `proactive_kinds`、快照 `recent_changes`、投递 `event_key`（PR-2） | 向后兼容：只新增可选字段与列表 |
 | 2.6.0 | 主动提醒：会话授权 `allow_proactive`、只读状态端点、投递 `copy`（PR-1） | 向后兼容：只新增可选字段与只读端点 |
 | 2.5.0 | 通用反馈与举报 `POST /v1/feedback`：只选类别、零文本、返回可执行结果（FB-1） | 向后兼容：只新增端点与枚举 |

@@ -63,3 +63,29 @@ func TestRecapCacheExpires(t *testing.T) {
 		t.Fatal("过期缓存必须失效")
 	}
 }
+
+func TestStrictRecapText(t *testing.T) {
+	h, a := 4, 6
+	snap := factsclient.Snapshot{
+		Score:        factsclient.Score{Home: &h, Away: &a},
+		RecentEvents: make([]factsclient.RecentEvent, 20),
+	}
+	if !strictRecapText("本场结束，法国 4-6 英格兰，共 20 个已确认事件。", snap) {
+		t.Fatal("合法收束应通过")
+	}
+	if !strictRecapText("本场结束了。比分 4 比 6。", snap) {
+		t.Fatal("比分离式写法应通过")
+	}
+	if strictRecapText("90 分钟双方各入一球，法国 4-6 英格兰。", snap) {
+		t.Fatal("过程描述必须拒绝")
+	}
+	if strictRecapText("本场结束，法国 5-6 英格兰。", snap) {
+		t.Fatal("比分不符必须拒绝")
+	}
+	if strictRecapText("本场结束，共 20 个已确认事件。", snap) {
+		t.Fatal("缺比分必须拒绝")
+	}
+	if strictRecapText("本场结束，法国 4-6 英格兰，共 21 个已确认事件。", snap) {
+		t.Fatal("事件数超过快照上限必须拒绝")
+	}
+}

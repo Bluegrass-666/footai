@@ -176,6 +176,22 @@ func (s *Store) RecentChanges(ctx context.Context, matchID string, atPosition in
 	return out, nil
 }
 
+// ConfirmedEventCount 返回本场已确认或更正后的公开事件总数（不含撤回）。
+// recent_events 有 20 条上限，收束文案需要真实总数，不能用列表长度代替。
+func (s *Store) ConfirmedEventCount(ctx context.Context, matchID string, atPosition int64) (int, error) {
+	entries, err := loadEntries(ctx, s.pool, matchID, atPosition)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, ev := range collapseEvents(entries) {
+		if ev.Status == "confirmed" || ev.Status == "corrected" {
+			n++
+		}
+	}
+	return n, nil
+}
+
 // RecentEvent 是会话快照里的有界事件项。
 type RecentEvent struct {
 	EventKey string       `json:"event_key"`
