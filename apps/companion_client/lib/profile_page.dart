@@ -11,6 +11,8 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'feedback/feedback_entry.dart';
+
 enum _Mode { loading, disabled, guest, shared, verified, closed, error }
 
 class ProfileSubject {
@@ -583,7 +585,16 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: SingleChildScrollView(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: _body(context, theme),
+                        children: [
+                          ..._body(context, theme),
+                          const SizedBox(height: 24),
+                          const Divider(),
+                          const SizedBox(height: 8),
+                          FeedbackEntry(
+                            sessionId: widget.sessionId,
+                            baseUrl: widget.baseUrl,
+                          ),
+                        ],
                       ),
                     ),
                   ),

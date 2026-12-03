@@ -117,6 +117,8 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/observations", handleListObservations(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
+	// 通用反馈/举报是用户权利入口，不受关系/身份能力开关影响。
+	mux.HandleFunc("POST /v1/feedback", handleCreateFeedback(st, logger))
 	// RT：实时票据；FEATURE_REALTIME 关闭时整组不注册，访问 404。
 	if rdb != nil {
 		registerRealtimeRoutes(mux, st, rdb, logger)

@@ -11,6 +11,7 @@ const (
 	RiskKindBoundaryFeedback = "boundary_feedback"
 	RiskKindHumanEscalation  = "human_escalation"
 	RiskKindDeletionAnomaly  = "deletion_anomaly"
+	RiskKindUserFeedback     = "user_feedback"
 )
 
 // 风险级别。

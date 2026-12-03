@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.4.0
+  version: 2.5.0
   description: |
+    契约版本 2.5.0（FB-1 增量，向后兼容）：新增通用反馈与举报
+    `POST /v1/feedback`，只接收 kind 与 category，不保存自由文本或身份；
+    返回受理、处置事件编号、人工可用性与可执行退出路径。该入口不受
+    关系/身份能力开关影响。2.4.0 的收束与回合语义不变。
+
     契约版本 2.4.0（R-1 增量，向后兼容）：新增赛后收束
     `POST /v1/session-recaps`，在用户显式结束意图、会话仍活动时返回不超过
     两句的已确认事实回顾；正文不落库，保存需另行调用共同记录接口。
@@ -2545,6 +2550,37 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
 
+  /v1/feedback:
+    post:
+      tags: [profile]
+      operationId: createFeedback
+      summary: 提交反馈或举报
+      description: |
+        通用反馈/举报入口：只接收 kind 与 category，不保存自由文本、截图、录音、
+        用户身份或 turn 关联。写入一条最小处置记录（类别、级别、规则版本、范围），
+        返回受理结果、事件编号、人工可用性与可执行退出路径。人工不可用时如实说明，
+        不承诺响应时间。该入口不受关系/身份能力开关影响，游客可用。
+      parameters:
+        - $ref: "#/components/parameters/SessionHeader"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackCreate"
+      responses:
+        "201":
+          description: 已受理
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /v1/realtime/tickets:
     post:
       tags: [realtime]
@@ -2907,6 +2943,32 @@ components:
           enum: [exclusive, romantic, dependent, guilt, secret, reality_substitution, other]
         turn_id: { type: string }
     BoundaryFeedbackResult:
+      type: object
+      required: [accepted, event_id, human_support, exits, message]
+      properties:
+        accepted: { type: boolean }
+        event_id: { type: string, description: 处置记录标识；不含任何用户内容。 }
+        human_support:
+          type: string
+          enum: [available, unavailable]
+        exits:
+          type: array
+          items:
+            type: string
+            enum: [end_session, switch_to_text, close_expression]
+        message: { type: string, description: 服务口径的简短说明，不使用角色语气。 }
+    FeedbackCreate:
+      type: object
+      description: 通用反馈或举报。只选类别，不带自由文本、截图或身份。
+      required: [kind, category]
+      properties:
+        kind:
+          type: string
+          enum: [feedback, report]
+        category:
+          type: string
+          enum: [fact_error, expression, experience, other]
+    FeedbackResult:
       type: object
       required: [accepted, event_id, human_support, exits, message]
       properties:
