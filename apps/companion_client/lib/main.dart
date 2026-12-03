@@ -27,6 +27,7 @@ import 'match_room/fact_header.dart';
 import 'match_room/presentation_picker.dart';
 import 'match_room/room_shell.dart';
 import 'match_room/snapshot_store.dart';
+import 'match_room/timeline_panel.dart';
 import 'presentation/mode_switch.dart';
 import 'presentation/presentation_mode.dart';
 import 'realtime/realtime_client.dart';
@@ -1485,6 +1486,16 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                                 const SizedBox(height: 4),
                                 correction,
                               ],
+                              // 用户主动查看的只读事件线；共享显示保守关闭，
+                              // 仍只看到公开快照。
+                              TimelinePanel(
+                                matchId: m.id,
+                                baseUrl: kFactsBase,
+                                scoreHome: _snapshot?.scoreHome,
+                                scoreAway: _snapshot?.scoreAway,
+                                enabled:
+                                    _session.displayMode == 'personal',
+                              ),
                             ],
                           ),
                         ),

@@ -93,11 +93,16 @@ void main() {
       await _pump(tester);
 
       final visited = <double>[];
-      for (var i = 0; i < 14; i++) {
+      // 比赛事实区新增了"查看本场发生了什么"入口，焦点站比原先多一个；
+      // 到达操作区即停，避免继续 Tab 绕回开头破坏单调断言。
+      for (var i = 0; i < 20; i++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pump();
         final order = _focusOrder();
-        if (order != null) visited.add(order);
+        if (order != null) {
+          visited.add(order);
+          if (order >= RoomSection.input.baseOrder) break;
+        }
       }
 
       expect(visited, isNotEmpty, reason: 'Tab 必须能落到控件上');

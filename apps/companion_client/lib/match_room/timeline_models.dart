@@ -1,0 +1,188 @@
+// 公开事件时间线的数据模型与展示规则。
+//
+// 约束（docs/tasks/2026-12-03-client-timeline-ui.md）：
+//   · 只解析接口公开字段，不携带候选、来源或账本条目；
+//   · 展示按比赛分钟排序（空分钟最后，同分钟按账本位置）；
+//   · 不渲染逐事件比分：旧数据的位置顺序可能让比分显示倒退；
+//   · 未知 kind 中性降级为「事件」，不猜测语义。
+
+/// 一条时间线事件。
+class TimelineEvent {
+  const TimelineEvent({
+    required this.eventKey,
+    required this.slot,
+    required this.kind,
+    required this.status,
+    required this.position,
+    this.minute,
+    this.team,
+  });
+
+  final String eventKey;
+  final String slot;
+  final String kind;
+  final String status;
+  final int position;
+  final int? minute;
+  final String? team;
+
+  factory TimelineEvent.fromJson(Map<String, dynamic> json) {
+    return TimelineEvent(
+      eventKey: (json['event_key'] as String?) ?? '',
+      slot: (json['slot'] as String?) ?? '',
+      kind: (json['kind'] as String?) ?? '',
+      status: (json['status'] as String?) ?? '',
+      position: (json['position'] as num?)?.toInt() ?? 0,
+      minute: (json['minute'] as num?)?.toInt(),
+      team: json['team'] as String?,
+    );
+  }
+
+  /// 类型文案；未知类型保持中性。
+  String get kindLabel {
+    switch (kind) {
+      case 'goal':
+        return '进球';
+      case 'stage':
+        return '比赛阶段';
+      case 'end':
+        return '终场';
+      default:
+        return '事件';
+    }
+  }
+
+  /// 状态文案，必须用文字表达，不能只靠颜色。
+  String get statusLabel {
+    switch (status) {
+      case 'confirmed':
+        return '已确认';
+      case 'corrected':
+        return '已更正';
+      case 'retracted':
+        return '已撤回';
+      default:
+        return '状态未知';
+    }
+  }
+
+  String get teamLabel {
+    switch (team) {
+      case 'home':
+        return '主队';
+      case 'away':
+        return '客队';
+      default:
+        return '';
+    }
+  }
+
+  /// 分钟文案；空分钟不伪造数字。
+  String get minuteLabel => minute == null ? '时间未知' : '第$minute分钟';
+
+  /// 读屏用的一句话描述。
+  String get semanticLabel {
+    final parts = <String>[minuteLabel, kindLabel];
+    if (teamLabel.isNotEmpty) parts.add(teamLabel);
+    parts.add(statusLabel);
+    return parts.join('，');
+  }
+}
+
+/// 待确认槽位：只有槽位名与原因。
+class TimelinePending {
+  const TimelinePending({
+    required this.slot,
+    required this.reason,
+    required this.position,
+  });
+
+  final String slot;
+  final String reason;
+  final int position;
+
+  factory TimelinePending.fromJson(Map<String, dynamic> json) {
+    return TimelinePending(
+      slot: (json['slot'] as String?) ?? '',
+      reason: (json['reason'] as String?) ?? '',
+      position: (json['position'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  String get slotLabel {
+    switch (slot) {
+      case 'goal_event':
+        return '进球';
+      case 'match_stage':
+        return '比赛阶段';
+      case 'match_end':
+        return '终场';
+      default:
+        return '比赛事件';
+    }
+  }
+
+  String get reasonLabel {
+    switch (reason) {
+      case 'conflict':
+        return '来源不一致，正在确认';
+      case 'pending':
+        return '等待确认';
+      default:
+        return '正在确认';
+    }
+  }
+}
+
+/// 一次时间线响应。
+class MatchTimeline {
+  const MatchTimeline({
+    required this.matchId,
+    required this.snapshotVersion,
+    required this.state,
+    required this.completeness,
+    required this.events,
+    required this.pending,
+  });
+
+  final String matchId;
+  final String snapshotVersion;
+  final String state;
+  final String completeness;
+  final List<TimelineEvent> events;
+  final List<TimelinePending> pending;
+
+  factory MatchTimeline.fromJson(Map<String, dynamic> json) {
+    final rawEvents = (json['events'] as List<dynamic>?) ?? const [];
+    final rawPending = (json['pending'] as List<dynamic>?) ?? const [];
+    return MatchTimeline(
+      matchId: (json['match_id'] as String?) ?? '',
+      snapshotVersion: (json['snapshot_version'] as String?) ?? '',
+      state: (json['state'] as String?) ?? '',
+      completeness: (json['completeness'] as String?) ?? '',
+      events: rawEvents
+          .whereType<Map<String, dynamic>>()
+          .map(TimelineEvent.fromJson)
+          .toList(growable: false),
+      pending: rawPending
+          .whereType<Map<String, dynamic>>()
+          .map(TimelinePending.fromJson)
+          .toList(growable: false),
+    );
+  }
+
+  /// 按比赛分钟升序；空分钟排最后；同分钟按账本位置。
+  List<TimelineEvent> sortedEvents() {
+    final sorted = [...events];
+    sorted.sort((a, b) {
+      final am = a.minute;
+      final bm = b.minute;
+      if (am == null && bm == null) return a.position.compareTo(b.position);
+      if (am == null) return 1;
+      if (bm == null) return -1;
+      final byMinute = am.compareTo(bm);
+      return byMinute != 0 ? byMinute : a.position.compareTo(b.position);
+    });
+    return sorted;
+  }
+}
