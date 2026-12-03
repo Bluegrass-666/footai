@@ -134,6 +134,26 @@ func (s *Store) ApplyCandidates(ctx context.Context, fx *CandidateFile, dryRun, 
 			continue
 		}
 
+		// 可累加事件按 event_key 判身份：同键同内容是重复投递，同键不同内容才冲突；
+		// 状态槽位（阶段、终场）保持「载荷不同即互斥」。
+		conflictWith := ""
+		if ledger.IsAdditiveSlot(op.Slot) {
+			existingID, same, err := findExistingAdditive(ctx, tx, matchID, op.Slot, payload)
+			if err != nil {
+				return nil, err
+			}
+			if same {
+				res.Unchanged++
+				continue
+			}
+			conflictWith = existingID
+		} else {
+			conflictWith, err = findConflict(ctx, tx, matchID, op.Slot, payload)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		candID, err := newULID()
 		if err != nil {
 			return nil, err
@@ -143,10 +163,6 @@ func (s *Store) ApplyCandidates(ctx context.Context, fx *CandidateFile, dryRun, 
 			return nil, err
 		}
 
-		conflictWith, err := findConflict(ctx, tx, matchID, op.Slot, payload)
-		if err != nil {
-			return nil, err
-		}
 		if conflictWith != "" {
 			clusterID, err := openClusterFor(ctx, tx, matchID, op.Slot)
 			if err != nil {
@@ -365,6 +381,58 @@ func findConflict(ctx context.Context, tx pgx.Tx, matchID string, slot ledger.Sl
 		return firstID, nil
 	}
 	return "", nil
+}
+
+// findExistingAdditive 按 event_key 查找同槽位的有效确认。
+// 返回 (existingID, sameContent, err)；sameContent 为 true 表示重复投递。
+// 已撤回的条目（及其更正）不参与判重，允许重新确认。
+func findExistingAdditive(ctx context.Context, q querier, matchID string, slot ledger.Slot, payload json.RawMessage) (string, bool, error) {
+	var probe struct {
+		EventKey string `json:"event_key"`
+	}
+	if err := json.Unmarshal(payload, &probe); err != nil || probe.EventKey == "" {
+		return "", false, nil
+	}
+
+	rows, err := q.Query(ctx, `
+		select e.entry_id, e.payload
+		from app.fact_ledger_entries e
+		where e.match_id = $1 and e.slot = $2
+		  and e.entry_type in ('confirmed', 'corrected')
+		  and e.payload->>'event_key' = $3
+		  and not exists (
+			select 1 from app.fact_ledger_entries r
+			where r.entry_type = 'retracted'
+			  and (r.related_entry_id = e.entry_id
+			       or r.related_entry_id = e.related_entry_id))
+		order by e.position desc`, matchID, string(slot), probe.EventKey)
+	if err != nil {
+		return "", false, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return "", false, err
+		}
+		return id, canonicalJSON(raw) == canonicalJSON(payload), nil
+	}
+	return "", false, rows.Err()
+}
+
+// canonicalJSON 把载荷规范化后比较，忽略字段顺序与空白差异。
+func canonicalJSON(raw []byte) string {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return string(raw)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return string(raw)
+	}
+	return string(b)
 }
 
 func createCluster(ctx context.Context, tx pgx.Tx, matchID string, slot ledger.Slot, candID, confirmedID string) (string, error) {

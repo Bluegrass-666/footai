@@ -54,9 +54,12 @@ type Operation struct {
 }
 
 var allowedSlots = map[ledger.Slot]bool{
-	ledger.SlotMatchStage: true,
-	ledger.SlotGoalEvent:  true,
-	ledger.SlotMatchEnd:   true,
+	ledger.SlotMatchStage:      true,
+	ledger.SlotGoalEvent:       true,
+	ledger.SlotMatchEnd:        true,
+	ledger.SlotCardEvent:       true,
+	ledger.SlotSubstitution:    true,
+	ledger.SlotRefereeDecision: true,
 }
 
 var allowedActions = map[string]bool{
@@ -124,14 +127,16 @@ func Parse(raw []byte) (*Script, []Operation, error) {
 			return nil, nil, fmt.Errorf("第 %d 条事件: %w", i+1, err)
 		}
 		var targetKey string
-		if (action == "correct" || action == "retract") && ev.Slot == ledger.SlotGoalEvent {
+		if (action == "correct" || action == "retract") && ledger.IsAdditiveSlot(ev.Slot) {
 			var p struct {
 				EventKey string `json:"event_key"`
 			}
 			if err := json.Unmarshal(payload, &p); err != nil {
-				return nil, nil, fmt.Errorf("第 %d 条事件: 进球载荷非法: %w", i+1, err)
+				return nil, nil, fmt.Errorf("第 %d 条事件: 载荷非法: %w", i+1, err)
 			}
-			targetKey = p.EventKey
+			if p.EventKey != "" {
+				targetKey = p.EventKey
+			}
 		}
 		ops = append(ops, Operation{
 			OperationID: fmt.Sprintf("%s:%s:%s:%s", s.SourceID, s.SourceVersion, action, key),
@@ -152,17 +157,18 @@ func Parse(raw []byte) (*Script, []Operation, error) {
 // 键必须来自内容而不是数组下标，重排后仍指向同一事件。
 func stableKey(slot ledger.Slot, payload json.RawMessage) (string, error) {
 	switch slot {
-	case ledger.SlotGoalEvent:
+	case ledger.SlotGoalEvent, ledger.SlotCardEvent,
+		ledger.SlotSubstitution, ledger.SlotRefereeDecision:
 		var p struct {
 			EventKey string `json:"event_key"`
 		}
 		if err := json.Unmarshal(payload, &p); err != nil {
-			return "", fmt.Errorf("进球载荷非法: %w", err)
+			return "", fmt.Errorf("事件载荷非法: %w", err)
 		}
 		if strings.TrimSpace(p.EventKey) == "" {
-			return "", errors.New("进球缺少 event_key，无法建立稳定操作标识")
+			return "", errors.New("事件缺少 event_key，无法建立稳定操作标识")
 		}
-		return "goal:" + p.EventKey, nil
+		return ledger.Kind(slot) + ":" + p.EventKey, nil
 	case ledger.SlotMatchStage:
 		var p struct {
 			Stage string `json:"stage"`

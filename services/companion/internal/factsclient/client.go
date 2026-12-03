@@ -53,6 +53,27 @@ type SafetyState struct {
 	SafetyVersion int64 `json:"safety_version"`
 }
 
+// EventDetail 是事件的最小公开详情。
+type EventDetail struct {
+	Card      string `json:"card,omitempty"`
+	Player    string `json:"player,omitempty"`
+	PlayerIn  string `json:"player_in,omitempty"`
+	PlayerOut string `json:"player_out,omitempty"`
+	Decision  string `json:"decision,omitempty"`
+}
+
+// RecentEvent 是快照里的有界事件项：只含已确认与更正后事件。
+type RecentEvent struct {
+	EventKey string       `json:"event_key"`
+	Slot     string       `json:"slot"`
+	Kind     string       `json:"kind"`
+	Status   string       `json:"status"`
+	Minute   *int         `json:"minute"`
+	Team     *string      `json:"team"`
+	Detail   *EventDetail `json:"detail,omitempty"`
+	Position int          `json:"position"`
+}
+
 // Snapshot 是 companion 可引用的最小事实投影。
 type Snapshot struct {
 	MatchID         string        `json:"match_id"`
@@ -64,6 +85,7 @@ type Snapshot struct {
 	ConfirmedSlots  []Slot        `json:"confirmed_slots"`
 	PendingSlots    []PendingSlot `json:"pending_slots"`
 	Corrections     []Correction  `json:"corrections"`
+	RecentEvents    []RecentEvent `json:"recent_events"`
 	SlotCoverage    string        `json:"slot_coverage"`
 	RenderingRule   string        `json:"rendering_rule"`
 	Safety          *SafetyState  `json:"safety,omitempty"`

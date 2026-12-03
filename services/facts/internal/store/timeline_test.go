@@ -79,6 +79,24 @@ func TestTimelineEventFields(t *testing.T) {
 	}
 }
 
+func TestTimelineEventDetailForNewSlots(t *testing.T) {
+	card := ledger.Entry{
+		ID: "c1", MatchID: "demo-001", Position: 2,
+		Type: ledger.TypeConfirmed, Slot: ledger.SlotCardEvent,
+		Payload: json.RawMessage(`{"team":"home","minute":32,"player":"张三","card":"yellow","event_key":"card-1"}`),
+	}
+	ev := timelineEventFrom(card, "confirmed")
+	if ev.Kind != "card" || ev.EventKey != "card:card-1" {
+		t.Fatalf("牌事件字段不对: %+v", ev)
+	}
+	if ev.Detail == nil || ev.Detail.Card != "yellow" || ev.Detail.Player != "张三" {
+		t.Fatalf("牌事件详情不对: %+v", ev.Detail)
+	}
+	if ev.Minute == nil || *ev.Minute != 32 {
+		t.Fatalf("牌事件分钟不对: %+v", ev.Minute)
+	}
+}
+
 func TestTimelinePendingSerializationHasNoInternalFields(t *testing.T) {
 	raw, err := json.Marshal([]TimelinePending{{Slot: "goal_event", Reason: "conflict", Position: 4}})
 	if err != nil {

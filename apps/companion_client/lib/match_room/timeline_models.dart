@@ -6,6 +6,61 @@
 //   · 不渲染逐事件比分：旧数据的位置顺序可能让比分显示倒退；
 //   · 未知 kind 中性降级为「事件」，不猜测语义。
 
+/// 事件的最小公开详情；只含公开比赛事实。
+class TimelineDetail {
+  const TimelineDetail({
+    this.card,
+    this.player,
+    this.playerIn,
+    this.playerOut,
+    this.decision,
+  });
+
+  final String? card;
+  final String? player;
+  final String? playerIn;
+  final String? playerOut;
+  final String? decision;
+
+  factory TimelineDetail.fromJson(Map<String, dynamic> json) {
+    return TimelineDetail(
+      card: json['card'] as String?,
+      player: json['player'] as String?,
+      playerIn: json['player_in'] as String?,
+      playerOut: json['player_out'] as String?,
+      decision: json['decision'] as String?,
+    );
+  }
+
+  /// 牌色文案。
+  String? get cardLabel {
+    switch (card) {
+      case 'yellow':
+        return '黄牌';
+      case 'second_yellow':
+        return '两黄变红';
+      case 'red':
+        return '红牌';
+      default:
+        return null;
+    }
+  }
+
+  /// 判罚类型文案。
+  String? get decisionLabel {
+    switch (decision) {
+      case 'penalty_awarded':
+        return '点球判给';
+      case 'penalty_retracted':
+        return '点球撤销';
+      case 'var_review':
+        return 'VAR 复核';
+      default:
+        return null;
+    }
+  }
+}
+
 /// 一条时间线事件。
 class TimelineEvent {
   const TimelineEvent({
@@ -16,6 +71,7 @@ class TimelineEvent {
     required this.position,
     this.minute,
     this.team,
+    this.detail,
   });
 
   final String eventKey;
@@ -25,8 +81,10 @@ class TimelineEvent {
   final int position;
   final int? minute;
   final String? team;
+  final TimelineDetail? detail;
 
   factory TimelineEvent.fromJson(Map<String, dynamic> json) {
+    final rawDetail = json['detail'];
     return TimelineEvent(
       eventKey: (json['event_key'] as String?) ?? '',
       slot: (json['slot'] as String?) ?? '',
@@ -35,6 +93,9 @@ class TimelineEvent {
       position: (json['position'] as num?)?.toInt() ?? 0,
       minute: (json['minute'] as num?)?.toInt(),
       team: json['team'] as String?,
+      detail: rawDetail is Map<String, dynamic>
+          ? TimelineDetail.fromJson(rawDetail)
+          : null,
     );
   }
 
@@ -47,8 +108,36 @@ class TimelineEvent {
         return '比赛阶段';
       case 'end':
         return '终场';
+      case 'card':
+        return '红黄牌';
+      case 'substitution':
+        return '换人';
+      case 'decision':
+        return '判罚';
       default:
         return '事件';
+    }
+  }
+
+  /// 详情文案；没有详情时为空，不补造。
+  String get detailLabel {
+    final d = detail;
+    if (d == null) return '';
+    switch (kind) {
+      case 'card':
+        return [d.cardLabel, d.player]
+            .whereType<String>()
+            .where((s) => s.isNotEmpty)
+            .join(' · ');
+      case 'substitution':
+        final parts = <String>[];
+        if ((d.playerIn ?? '').isNotEmpty) parts.add('上 ${d.playerIn}');
+        if ((d.playerOut ?? '').isNotEmpty) parts.add('下 ${d.playerOut}');
+        return parts.join(' / ');
+      case 'decision':
+        return d.decisionLabel ?? '';
+      default:
+        return '';
     }
   }
 
@@ -84,6 +173,7 @@ class TimelineEvent {
   String get semanticLabel {
     final parts = <String>[minuteLabel, kindLabel];
     if (teamLabel.isNotEmpty) parts.add(teamLabel);
+    if (detailLabel.isNotEmpty) parts.add(detailLabel);
     parts.add(statusLabel);
     return parts.join('，');
   }

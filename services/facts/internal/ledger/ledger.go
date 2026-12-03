@@ -15,10 +15,44 @@ import (
 type Slot string
 
 const (
-	SlotMatchStage Slot = "match_stage"
-	SlotGoalEvent  Slot = "goal_event"
-	SlotMatchEnd   Slot = "match_end"
+	SlotMatchStage      Slot = "match_stage"
+	SlotGoalEvent       Slot = "goal_event"
+	SlotMatchEnd        Slot = "match_end"
+	SlotCardEvent       Slot = "card_event"
+	SlotSubstitution    Slot = "substitution"
+	SlotRefereeDecision Slot = "referee_decision"
 )
+
+// IsAdditiveSlot 报告槽位是否为可累加事件：不同 event_key 并存，
+// 同键同内容去重，同键矛盾进冲突。状态槽位（阶段、终场）返回 false。
+func IsAdditiveSlot(s Slot) bool {
+	switch s {
+	case SlotGoalEvent, SlotCardEvent, SlotSubstitution, SlotRefereeDecision:
+		return true
+	default:
+		return false
+	}
+}
+
+// Kind 返回事件类型在时间线与快照里的 kind。
+func Kind(s Slot) string {
+	switch s {
+	case SlotGoalEvent:
+		return "goal"
+	case SlotMatchStage:
+		return "stage"
+	case SlotMatchEnd:
+		return "end"
+	case SlotCardEvent:
+		return "card"
+	case SlotSubstitution:
+		return "substitution"
+	case SlotRefereeDecision:
+		return "decision"
+	default:
+		return "event"
+	}
+}
 
 // EntryType 是账本条目类别。
 type EntryType string
@@ -67,6 +101,37 @@ type EndPayload struct {
 	Result string `json:"result"`
 }
 
+// CardPayload 是红黄牌载荷。
+type CardPayload struct {
+	Team     string `json:"team"`
+	Minute   int    `json:"minute"`
+	Player   string `json:"player"`
+	Card     string `json:"card"`
+	EventKey string `json:"event_key"`
+}
+
+// SubstitutionPayload 是换人载荷。
+type SubstitutionPayload struct {
+	Team      string `json:"team"`
+	Minute    int    `json:"minute"`
+	PlayerIn  string `json:"player_in"`
+	PlayerOut string `json:"player_out"`
+	EventKey  string `json:"event_key"`
+}
+
+// DecisionPayload 是裁判判罚载荷；team 可空（如 VAR 复核）。
+type DecisionPayload struct {
+	Team     string `json:"team,omitempty"`
+	Minute   int    `json:"minute"`
+	Decision string `json:"decision"`
+	EventKey string `json:"event_key"`
+}
+
+var cardValues = map[string]bool{"yellow": true, "second_yellow": true, "red": true}
+var decisionValues = map[string]bool{
+	"penalty_awarded": true, "penalty_retracted": true, "var_review": true,
+}
+
 var stageValues = map[string]bool{
 	"first_half": true, "half_time": true, "second_half": true,
 	"finished": true, "interrupted": true,
@@ -107,6 +172,60 @@ func ValidatePayload(slot Slot, raw json.RawMessage) error {
 		}
 		if !endValues[p.Result] {
 			return fmt.Errorf("终场取值未知: %s", p.Result)
+		}
+		return nil
+	case SlotCardEvent:
+		var p CardPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("牌载荷非法: %w", err)
+		}
+		if p.Team != "home" && p.Team != "away" {
+			return fmt.Errorf("牌事件队伍必须是 home 或 away")
+		}
+		if p.Minute < 0 || p.Minute > 130 {
+			return fmt.Errorf("牌事件分钟超出范围")
+		}
+		if !cardValues[p.Card] {
+			return fmt.Errorf("牌色未知: %s", p.Card)
+		}
+		if p.Player == "" || p.EventKey == "" {
+			return fmt.Errorf("牌事件缺少 player 或 event_key")
+		}
+		return nil
+	case SlotSubstitution:
+		var p SubstitutionPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("换人载荷非法: %w", err)
+		}
+		if p.Team != "home" && p.Team != "away" {
+			return fmt.Errorf("换人队伍必须是 home 或 away")
+		}
+		if p.Minute < 0 || p.Minute > 130 {
+			return fmt.Errorf("换人分钟超出范围")
+		}
+		if p.PlayerIn == "" || p.PlayerOut == "" || p.PlayerIn == p.PlayerOut {
+			return fmt.Errorf("换人必须给出不同的上场与下场球员")
+		}
+		if p.EventKey == "" {
+			return fmt.Errorf("换人缺少 event_key")
+		}
+		return nil
+	case SlotRefereeDecision:
+		var p DecisionPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("判罚载荷非法: %w", err)
+		}
+		if p.Team != "" && p.Team != "home" && p.Team != "away" {
+			return fmt.Errorf("判罚队伍必须是 home、away 或留空")
+		}
+		if p.Minute < 0 || p.Minute > 130 {
+			return fmt.Errorf("判罚分钟超出范围")
+		}
+		if !decisionValues[p.Decision] {
+			return fmt.Errorf("判罚类型未知: %s", p.Decision)
+		}
+		if p.EventKey == "" {
+			return fmt.Errorf("判罚缺少 event_key")
 		}
 		return nil
 	default:

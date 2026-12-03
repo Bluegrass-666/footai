@@ -98,6 +98,12 @@ func factGate(r *llm.Reply, snap factsclient.Snapshot) Outcome {
 	for _, s := range snap.ConfirmedSlots {
 		confirmed[s.Slot] = true
 	}
+	// 有界事件列表里的槽位同样是可引用事实；撤回事件不进入该列表。
+	for _, e := range snap.RecentEvents {
+		if e.Status == "confirmed" || e.Status == "corrected" {
+			confirmed[e.Slot] = true
+		}
+	}
 	pending := map[string]bool{}
 	for _, s := range snap.PendingSlots {
 		pending[s.Slot] = true

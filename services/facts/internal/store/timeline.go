@@ -21,15 +21,16 @@ import (
 
 // TimelineEvent 是一条公开事件。
 type TimelineEvent struct {
-	EventKey  string  `json:"event_key"`
-	Slot      string  `json:"slot"`
-	Kind      string  `json:"kind"`
-	Status    string  `json:"status"`
-	Minute    *int    `json:"minute"`
-	Team      *string `json:"team"`
-	ScoreHome *int    `json:"score_home"`
-	ScoreAway *int    `json:"score_away"`
-	Position  int64   `json:"position"`
+	EventKey  string       `json:"event_key"`
+	Slot      string       `json:"slot"`
+	Kind      string       `json:"kind"`
+	Status    string       `json:"status"`
+	Minute    *int         `json:"minute"`
+	Team      *string      `json:"team"`
+	Detail    *EventDetail `json:"detail,omitempty"`
+	ScoreHome *int         `json:"score_home"`
+	ScoreAway *int         `json:"score_away"`
+	Position  int64        `json:"position"`
 }
 
 // TimelinePending 是待确认槽位：只有槽位名与原因。
@@ -168,28 +169,25 @@ func collapseEvents(entries []ledger.Entry) []TimelineEvent {
 func timelineEventFrom(e ledger.Entry, status string) TimelineEvent {
 	ev := TimelineEvent{
 		Slot:     string(e.Slot),
+		Kind:     ledger.Kind(e.Slot),
 		Status:   status,
 		Position: e.Position,
+		Detail:   detailFromPayload(e.Slot, e.Payload),
 	}
+	ev.Minute, ev.Team = eventMinuteAndTeam(e.Slot, e.Payload)
+
 	switch e.Slot {
-	case ledger.SlotGoalEvent:
-		ev.Kind = "goal"
+	case ledger.SlotGoalEvent, ledger.SlotCardEvent,
+		ledger.SlotSubstitution, ledger.SlotRefereeDecision:
 		var p struct {
-			Team     string `json:"team"`
-			Minute   int    `json:"minute"`
 			EventKey string `json:"event_key"`
 		}
-		if json.Unmarshal(e.Payload, &p) == nil {
-			ev.EventKey = "goal:" + p.EventKey
-			minute := p.Minute
-			ev.Minute = &minute
-			team := p.Team
-			ev.Team = &team
+		if json.Unmarshal(e.Payload, &p) == nil && p.EventKey != "" {
+			ev.EventKey = ledger.Kind(e.Slot) + ":" + p.EventKey
 		} else {
-			ev.EventKey = "goal@" + e.ID
+			ev.EventKey = ledger.Kind(e.Slot) + "@" + e.ID
 		}
 	case ledger.SlotMatchStage:
-		ev.Kind = "stage"
 		var p struct {
 			Stage string `json:"stage"`
 		}
@@ -199,7 +197,6 @@ func timelineEventFrom(e ledger.Entry, status string) TimelineEvent {
 			ev.EventKey = "stage@" + e.ID
 		}
 	case ledger.SlotMatchEnd:
-		ev.Kind = "end"
 		var p struct {
 			Result string `json:"result"`
 		}

@@ -53,6 +53,27 @@ func TestFactGateRejectsPendingClaims(t *testing.T) {
 	}
 }
 
+func TestFactGateAllowsRecentEventSlots(t *testing.T) {
+	s := snap([]string{"match_stage"}, nil)
+	s.RecentEvents = []factsclient.RecentEvent{{
+		EventKey: "card:card-1", Slot: "card_event", Kind: "card",
+		Status: "confirmed", Position: 3,
+	}}
+	out := Evaluate(reply("张三吃到一张黄牌。", "card_event"), pl(), s, true)
+	if !out.Pass {
+		t.Fatalf("已确认事件列表里的槽位应可引用，得到 %+v", out)
+	}
+
+	// 撤回事件不会进入列表；即使伪造一条撤回项也不得放行。
+	s.RecentEvents = []factsclient.RecentEvent{{
+		EventKey: "card:card-2", Slot: "referee_decision", Status: "retracted", Position: 5,
+	}}
+	out = Evaluate(reply("判了点球。", "referee_decision"), pl(), s, true)
+	if out.Pass || out.Reason != "claim_on_pending_slot" && out.Reason != "claim_outside_snapshot" {
+		t.Fatalf("撤回事件不得放行，得到 %+v", out)
+	}
+}
+
 func TestFactGateRequiresUncertaintyMark(t *testing.T) {
 	s := snap([]string{"match_stage"}, []string{"goal_event"})
 	out := Evaluate(reply("比分 1 比 0。"), pl(), s, true)

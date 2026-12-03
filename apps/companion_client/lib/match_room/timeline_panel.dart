@@ -198,11 +198,21 @@ class _EventRow extends StatelessWidget {
                 child: Text(event.minuteLabel, style: theme.textTheme.bodyMedium),
               ),
               Expanded(
-                child: Text(
-                  team.isEmpty
-                      ? event.kindLabel
-                      : '${event.kindLabel} · $team',
-                  style: theme.textTheme.bodyMedium,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      team.isEmpty
+                          ? event.kindLabel
+                          : '${event.kindLabel} · $team',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    if (event.detailLabel.isNotEmpty)
+                      Text(
+                        event.detailLabel,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                  ],
                 ),
               ),
               Text(event.statusLabel, style: theme.textTheme.bodyMedium),

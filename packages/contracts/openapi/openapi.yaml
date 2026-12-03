@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.2.0
+  version: 2.3.0
   description: |
+    契约版本 2.3.0（F-EVENTS-1 增量，向后兼容）：事实槽位扩展为六类，新增
+    红黄牌 `card_event`、换人 `substitution`、裁判判罚 `referee_decision`；
+    时间线增加 `card/substitution/decision` 类型与可选 `detail`；会话快照增加
+    有界 `recent_events`。2.2.0 的进球、阶段与时间线语义不变。
+
     契约版本 2.2.0（F-REPLAY-1 增量，向后兼容）：新增只读事件时间线
     `GET /v1/matches/{id}/timeline`，返回已确认、已更正与已撤回的公共事件及
     待确认槽位名；不返回候选载荷、来源细节或账本条目。2.1.0 的其余语义不变。
@@ -1975,7 +1980,8 @@ paths:
       operationId: getCompanionSnapshot
       summary: 会话范围内的只读事实快照
       description: |
-        只读。只投影 match_stage、goal_event、match_end 三个槽位。
+        只读。只投影 match_stage、goal_event、match_end、card_event、
+        substitution、referee_decision 六类槽位，并给出有界 recent_events。
         候选与冲突槽位只给槽位名与原因，不给候选内容，避免模型旁路推断。
         不提供历史版本；version 与 ledger_position 来自同一次投影。
       parameters:
@@ -3049,10 +3055,12 @@ components:
         event_key: { type: string }
         slot:
           type: string
-          enum: [match_stage, goal_event, match_end]
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
         kind:
           type: string
-          enum: [goal, stage, end]
+          enum: [goal, stage, end, card, substitution, decision]
+        detail:
+          $ref: "#/components/schemas/EventDetail"
         status:
           type: string
           enum: [confirmed, corrected, retracted]
@@ -3073,8 +3081,48 @@ components:
       properties:
         slot:
           type: string
-          enum: [match_stage, goal_event, match_end]
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
         reason: { type: string }
+        position: { type: integer, minimum: 1 }
+
+    EventDetail:
+      type: object
+      description: 事件的最小公开详情；只含公开比赛事实。
+      properties:
+        card:
+          type: string
+          enum: [yellow, second_yellow, red]
+        player: { type: string }
+        player_in: { type: string }
+        player_out: { type: string }
+        decision:
+          type: string
+          enum: [penalty_awarded, penalty_retracted, var_review]
+
+    RecentEvent:
+      type: object
+      required: [event_key, slot, kind, status, position]
+      description: |
+        会话快照中的有界事件列表项：只含已确认与更正后事件，按分钟倒序，
+        最多 20 条；撤回与待确认不进入。
+      properties:
+        event_key: { type: string }
+        slot:
+          type: string
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+        kind:
+          type: string
+          enum: [goal, stage, end, card, substitution, decision]
+        status:
+          type: string
+          enum: [confirmed, corrected]
+        minute:
+          type: [integer, "null"]
+        team:
+          type: [string, "null"]
+          enum: [home, away, null]
+        detail:
+          $ref: "#/components/schemas/EventDetail"
         position: { type: integer, minimum: 1 }
 
     ConflictCluster:
@@ -3683,7 +3731,7 @@ components:
             properties:
               slot:
                 type: string
-                enum: [match_stage, goal_event, match_end]
+                enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
               position: { type: integer, minimum: 1 }
               summary: { type: string }
               minute: { type: [integer, "null"] }
@@ -3695,7 +3743,7 @@ components:
             properties:
               slot:
                 type: string
-                enum: [match_stage, goal_event, match_end]
+                enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
               reason:
                 type: string
                 enum: [conflict, pending, ineligible]
@@ -3706,6 +3754,11 @@ components:
             properties:
               slot: { type: string }
               position: { type: integer }
+        recent_events:
+          type: array
+          description: 有界事件列表；只含已确认与更正后事件，按分钟倒序，最多 20 条。
+          items:
+            $ref: "#/components/schemas/RecentEvent"
         slot_coverage: { type: string }
         rendering_rule: { type: string }
 

@@ -233,7 +233,8 @@ const SystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。你
   suggested_presentation、follow_up、safety_flags。
 - follow_up 是字符串；没有追问时写 "none"，不要写 false 或 null。
 - fact_claims 里每一条只能有 slot 与可选的 value 两个字段，不得带 summary、minute 等其他字段；
-  每条 slot 必须来自输入快照的 confirmed_slots。`
+  每条 slot 必须来自输入快照的 confirmed_slots 或 recent_events。recent_events 只用于描述
+  已确认事件，不得补充列表之外的细节、比分变化或判罚结论。`
 
 // Complete 调用模型并返回原始文本。
 func (c *Client) Complete(ctx context.Context, req Request) (string, error) {

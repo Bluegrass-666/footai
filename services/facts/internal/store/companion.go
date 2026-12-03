@@ -45,6 +45,7 @@ type CompanionSnapshot struct {
 	ConfirmedSlots  []CompanionSlot       `json:"confirmed_slots"`
 	PendingSlots    []CompanionPending    `json:"pending_slots"`
 	Corrections     []CompanionCorrection `json:"corrections"`
+	RecentEvents    []RecentEvent         `json:"recent_events"`
 	SlotCoverage    string                `json:"slot_coverage"`
 	RenderingRule   string                `json:"rendering_rule"`
 	Safety          *SafetyState          `json:"safety,omitempty"`
@@ -154,7 +155,8 @@ func (s *Store) PendingSlots(ctx context.Context, matchID string, atPosition int
 // BuildCompanionSnapshot 把快照与槽位组装成对外响应。
 // 纯函数：不查库，便于断言"待确认不带内容"。
 func BuildCompanionSnapshot(sn Snapshot, eligible bool, confirmed []CompanionSlot,
-	pending []CompanionPending, corrections []CompanionCorrection) CompanionSnapshot {
+	pending []CompanionPending, corrections []CompanionCorrection,
+	recent []RecentEvent) CompanionSnapshot {
 
 	visibility := "eligible-for-this-session"
 	if !eligible {
@@ -169,6 +171,9 @@ func BuildCompanionSnapshot(sn Snapshot, eligible bool, confirmed []CompanionSlo
 	if corrections == nil {
 		corrections = []CompanionCorrection{}
 	}
+	if recent == nil {
+		recent = []RecentEvent{}
+	}
 	return CompanionSnapshot{
 		MatchID:         sn.MatchID,
 		SnapshotVersion: "fact-v" + itoa(sn.Version),
@@ -179,6 +184,7 @@ func BuildCompanionSnapshot(sn Snapshot, eligible bool, confirmed []CompanionSlo
 		ConfirmedSlots:  confirmed,
 		PendingSlots:    pending,
 		Corrections:     corrections,
+		RecentEvents:    recent,
 		SlotCoverage:    SlotCoverage,
 		RenderingRule:   RenderingRule,
 		Safety:          sn.Safety,

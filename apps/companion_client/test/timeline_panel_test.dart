@@ -22,6 +22,16 @@ MatchTimeline _timeline() {
         'position': 1,
       },
       {
+        'event_key': 'k2',
+        'slot': 'card_event',
+        'kind': 'card',
+        'status': 'confirmed',
+        'minute': 32,
+        'team': 'home',
+        'detail': {'card': 'yellow', 'player': '张三'},
+        'position': 2,
+      },
+      {
         'event_key': 'k3',
         'slot': 'goal_event',
         'kind': 'goal',
@@ -68,6 +78,7 @@ void main() {
     expect(find.text('第12分钟'), findsOneWidget);
     expect(find.text('第63分钟'), findsOneWidget);
     expect(find.text('已撤回'), findsOneWidget);
+    expect(find.text('黄牌 · 张三'), findsOneWidget);
     expect(find.text('确认中'), findsOneWidget);
     expect(find.text('比赛阶段：来源不一致，正在确认'), findsOneWidget);
 

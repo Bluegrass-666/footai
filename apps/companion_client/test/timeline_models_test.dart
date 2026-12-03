@@ -39,10 +39,50 @@ void main() {
   });
 
   test('未知类型中性降级，不猜测语义', () {
-    final ev = TimelineEvent.fromJson(_event(1, 10, 'card', team: 'away'));
+    final ev = TimelineEvent.fromJson(_event(1, 10, 'foul', team: 'away'));
     expect(ev.kindLabel, '事件');
     expect(ev.statusLabel, '已确认');
     expect(ev.teamLabel, '客队');
+  });
+
+  test('红黄牌、换人与判罚的类型和详情', () {
+    final card = TimelineEvent.fromJson({
+      'event_key': 'card:1',
+      'slot': 'card_event',
+      'kind': 'card',
+      'status': 'confirmed',
+      'minute': 32,
+      'team': 'home',
+      'detail': {'card': 'yellow', 'player': '张三'},
+      'position': 3,
+    });
+    expect(card.kindLabel, '红黄牌');
+    expect(card.detailLabel, '黄牌 · 张三');
+    expect(card.semanticLabel, '第32分钟，红黄牌，主队，黄牌 · 张三，已确认');
+
+    final sub = TimelineEvent.fromJson({
+      'event_key': 'sub:1',
+      'slot': 'substitution',
+      'kind': 'substitution',
+      'status': 'confirmed',
+      'minute': 60,
+      'team': 'away',
+      'detail': {'player_in': '王五', 'player_out': '赵六'},
+      'position': 5,
+    });
+    expect(sub.detailLabel, '上 王五 / 下 赵六');
+
+    final decision = TimelineEvent.fromJson({
+      'event_key': 'dec:1',
+      'slot': 'referee_decision',
+      'kind': 'decision',
+      'status': 'confirmed',
+      'minute': 70,
+      'team': 'home',
+      'detail': {'decision': 'penalty_awarded'},
+      'position': 7,
+    });
+    expect(decision.detailLabel, '点球判给');
   });
 
   test('状态与分钟文案', () {

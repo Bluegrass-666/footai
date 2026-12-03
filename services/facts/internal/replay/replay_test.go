@@ -78,7 +78,7 @@ func TestParseDuplicateEventsShareID(t *testing.T) {
 }
 
 func TestParseRejectsUnknownSlot(t *testing.T) {
-	bad := `{"match_external_id":"demo-001","source_id":"demo-replay","source_version":"v1","events":[{"at_minute":5,"slot":"card_event","payload":{}}]}`
+	bad := `{"match_external_id":"demo-001","source_id":"demo-replay","source_version":"v1","events":[{"at_minute":5,"slot":"lineup_event","payload":{}}]}`
 	if _, _, err := Parse([]byte(bad)); err == nil {
 		t.Fatal("白名单外槽位必须被拒绝")
 	}
@@ -110,6 +110,36 @@ func TestParseRetractDoesNotValidatePayload(t *testing.T) {
 	ok := `{"match_external_id":"demo-001","source_id":"demo-replay","source_version":"v1","events":[{"at_minute":20,"slot":"goal_event","action":"retract","payload":{"event_key":"goal-1"}}]}`
 	if _, _, err := Parse([]byte(ok)); err != nil {
 		t.Fatalf("合法撤回不应失败: %v", err)
+	}
+}
+
+func TestParseNewEventSlots(t *testing.T) {
+	script := `{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "v2",
+  "events": [
+    {"at_minute": 32, "slot": "card_event", "payload": {"team":"home","minute":32,"player":"张三","card":"yellow","event_key":"card-1"}},
+    {"at_minute": 60, "slot": "substitution", "payload": {"team":"home","minute":60,"player_in":"王五","player_out":"赵六","event_key":"sub-1"}},
+    {"at_minute": 70, "slot": "referee_decision", "payload": {"team":"away","minute":70,"decision":"penalty_awarded","event_key":"dec-1"}},
+    {"at_minute": 75, "slot": "card_event", "action": "retract", "payload": {"event_key":"card-1"}}
+  ]
+}`
+	_, ops, err := Parse([]byte(script))
+	if err != nil {
+		t.Fatalf("新槽位脚本不应失败: %v", err)
+	}
+	if len(ops) != 4 {
+		t.Fatalf("操作数不对: %d", len(ops))
+	}
+	if ops[0].OperationID != "demo-replay:v2:upsert:card:card-1" {
+		t.Fatalf("牌事件操作标识不对: %s", ops[0].OperationID)
+	}
+	if ops[1].OperationID != "demo-replay:v2:upsert:substitution:sub-1" {
+		t.Fatalf("换人操作标识不对: %s", ops[1].OperationID)
+	}
+	if ops[3].Action != "retract" || ops[3].TargetKey != "card-1" {
+		t.Fatalf("撤回目标键不对: %+v", ops[3])
 	}
 }
 

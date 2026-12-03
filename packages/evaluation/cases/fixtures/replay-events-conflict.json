@@ -1,0 +1,13 @@
+{
+  "match_external_id": "demo-001",
+  "source_id": "demo-replay",
+  "source_version": "replay-events-conflict-v1",
+  "speed": 60,
+  "events": [
+    {
+      "at_minute": 55,
+      "slot": "card_event",
+      "payload": { "team": "home", "minute": 5, "player": "张三", "card": "red", "event_key": "card-1" }
+    }
+  ]
+}
