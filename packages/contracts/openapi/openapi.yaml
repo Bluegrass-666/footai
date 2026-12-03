@@ -1,8 +1,13 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.3.0
+  version: 2.4.0
   description: |
+    契约版本 2.4.0（R-1 增量，向后兼容）：新增赛后收束
+    `POST /v1/session-recaps`，在用户显式结束意图、会话仍活动时返回不超过
+    两句的已确认事实回顾；正文不落库，保存需另行调用共同记录接口。
+    2.3.0 的回合、事件与时间线语义不变。
+
     契约版本 2.3.0（F-EVENTS-1 增量，向后兼容）：事实槽位扩展为六类，新增
     红黄牌 `card_event`、换人 `substitution`、裁判判罚 `referee_decision`；
     时间线增加 `card/substitution/decision` 类型与可选 `detail`；会话快照增加
@@ -2006,6 +2011,35 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /v1/session-recaps:
+    post:
+      tags: [companion]
+      operationId: createSessionRecap
+      summary: 赛后收束（用户显式结束）
+      description: |
+        只在会话仍 active、用户显式结束本场时生成。正文不超过两句且总字数不超过 80，
+        只引用快照比分与 recent_events 中的已确认事件；待确认事件不得断言。
+        正文不落库；同一会话重复请求返回同一份（内存短期缓存）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionRecapCreate"
+      responses:
+        "200":
+          description: 收束正文
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionRecap"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /v1/speech:
     post:
       tags: [speech]
@@ -3761,6 +3795,22 @@ components:
             $ref: "#/components/schemas/RecentEvent"
         slot_coverage: { type: string }
         rendering_rule: { type: string }
+
+    SessionRecapCreate:
+      type: object
+      required: [session_id]
+      properties:
+        session_id: { type: string, minLength: 1 }
+
+    SessionRecap:
+      type: object
+      required: [session_id, text, degraded]
+      description: 赛后收束；正文不落库，保存需另行调用共同记录接口。
+      properties:
+        session_id: { type: string }
+        text: { type: string, maxLength: 80 }
+        degraded: { type: boolean }
+        fact_snapshot_version: { type: [string, "null"] }
 
     DeliveryAction:
       type: object

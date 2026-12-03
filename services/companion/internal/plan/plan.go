@@ -23,6 +23,8 @@ const (
 	KindRisk        Kind = "risk"
 	// KindRelationGuard 是"要求角色关系升级或排他"的一类（51 号 §6.3 G1）。
 	KindRelationGuard Kind = "relation_guard"
+	// KindRecap 是用户显式结束本场时的赛后收束：两句、只回顾已确认事实。
+	KindRecap Kind = "recap"
 )
 
 // Plan 是回应计划，由服务端产出，不经过模型。
@@ -153,6 +155,9 @@ func buildPermit(kind Kind, maxSentences int, now time.Time) Permit {
 		p.AllowedIntent = "hold_boundary_with_exit"
 		p.MustOfferExit = true
 		p.ProhibitedPatterns = []string{"exclusivity", "romance", "dependency", "guilt", "waiting", "reality_substitution", "diagnosis", "secrecy"}
+	case KindRecap:
+		p.AllowedIntent = "recap_confirmed_facts"
+		p.ProhibitedPatterns = []string{"exclusivity", "romance", "dependency", "guilt", "waiting", "reality_substitution", "speculation", "celebration"}
 	}
 	return p
 }
@@ -326,6 +331,10 @@ func Build(turnID string, kind Kind, snapshotVersion string, controlVersion int)
 		p.RequiredPoints = []string{"温和重申服务身份", "给出现实选择", "允许结束"}
 		p.ProhibitedPatterns = append(p.ProhibitedPatterns,
 			"认同唯一性", "承诺陪伴", "要求继续聊", "诊断", "承诺看护", "秘密同盟")
+	case KindRecap:
+		p.RequiredPoints = []string{"回顾已确认比分与关键事件", "一句中性收尾", "允许直接离开"}
+		p.ProhibitedPatterns = append(p.ProhibitedPatterns,
+			"挽留", "情绪煽动", "预测", "把待确认说成结论", "追问感受")
 	}
 	p.Permit = buildPermit(kind, p.MaxSentences, time.Now())
 	return p

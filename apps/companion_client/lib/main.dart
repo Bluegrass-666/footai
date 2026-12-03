@@ -27,6 +27,8 @@ import 'match_room/fact_header.dart';
 import 'match_room/presentation_picker.dart';
 import 'match_room/room_shell.dart';
 import 'identity/ai_identity_notice.dart';
+import 'match_room/recap_api.dart';
+import 'match_room/recap_dialog.dart';
 import 'match_room/snapshot_store.dart';
 import 'match_room/timeline_panel.dart';
 import 'presentation/mode_switch.dart';
@@ -1287,12 +1289,57 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     return '$hh:$mm';
   }
 
+  /// 本场结束的固定降级收束；不编造事件。
+  String _fallbackRecap() {
+    final home = _snapshot?.scoreHome;
+    final away = _snapshot?.scoreAway;
+    if (home != null && away != null) {
+      return '本场结束了。比分 $home:$away。';
+    }
+    return '本场结束了。';
+  }
+
   Future<void> _endSession() async {
     if (_busy || _session.ended) return;
     setState(() {
       _busy = true;
       _status = null;
     });
+    try {
+      // 赛后收束只在个人显示出现；共享显示直接结束，不展示私人总结。
+      if (_session.displayMode == 'personal') {
+        setState(() => _status = '正在整理本场…');
+        String text;
+        try {
+          final recap = await fetchRecap(_session.id, baseUrl: kCompanionBase);
+          text = recap.text;
+        } catch (_) {
+          text = _fallbackRecap();
+        }
+        if (!mounted) return;
+        setState(() => _status = null);
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => RecapDialog(
+            text: text,
+            onSave: () => saveRecap(
+              widget.match.id,
+              sessionId: _session.id,
+              text: text,
+              gatewayBase: kGatewayBase,
+            ),
+          ),
+        );
+        if (!mounted) return;
+      }
+      await _endSessionRemote();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _endSessionRemote() async {
     try {
       final response = await http
           .post(
@@ -1314,8 +1361,6 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       setState(() => _status = '暂时无法结束，请稍后再试。');
     } catch (_) {
       setState(() => _status = '暂时无法结束，请稍后再试。');
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 

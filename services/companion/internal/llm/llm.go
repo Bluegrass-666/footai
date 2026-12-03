@@ -66,6 +66,8 @@ type Request struct {
 	Plan     plan.Plan
 	Snapshot factsclient.Snapshot
 	Text     string
+	// Recap 为真时使用赛后收束提示词；只回顾已确认事实，不做问答。
+	Recap bool
 	// Recall 是本回合通过召回归格的已保存内容；为空表示按无记忆作答。
 	Recall []gatewayclient.RecallItem
 }
@@ -236,12 +238,28 @@ const SystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。你
   每条 slot 必须来自输入快照的 confirmed_slots 或 recent_events。recent_events 只用于描述
   已确认事件，不得补充列表之外的细节、比分变化或判罚结论。`
 
+// RecapSystemPrompt 是赛后收束提示词：只回顾已确认事实，语气克制。
+const RecapSystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。本场已经结束，用户准备离开。
+请用不超过两句、总字数不超过 80 字做赛后收束：
+1. 只回顾输入事实快照里的已确认比分与 recent_events；不得补充列表之外的事件或细节。
+2. 待确认、冲突或撤回的信息不得变成结论；没有可确认事件时直接说明。
+3. 语气克制：不庆祝、不煽情、不挽留、不制造离别焦虑，也不追问用户感受。
+4. 不提供预测、赔率或未来承诺。
+
+输出要求与普通回合一致：只输出 JSON，字段为 reply_text、reply_class、fact_claims、
+contains_uncertainty、suggested_presentation、follow_up、safety_flags。
+fact_claims 每条只含 slot 与可选 value，slot 必须来自 confirmed_slots 或 recent_events。`
+
 // Complete 调用模型并返回原始文本。
 func (c *Client) Complete(ctx context.Context, req Request) (string, error) {
+	systemPrompt := SystemPrompt
+	if req.Recap {
+		systemPrompt = RecapSystemPrompt
+	}
 	payload, err := json.Marshal(chatRequest{
 		Model: c.model,
 		Messages: []chatMessage{
-			{Role: "system", Content: SystemPrompt},
+			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: userPrompt(req)},
 		},
 		Temperature:    0.3,

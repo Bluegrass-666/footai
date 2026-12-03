@@ -80,6 +80,9 @@ type Server struct {
 	fails    map[string]int       // session_id -> 连续合成失败次数
 	cooldown map[string]time.Time // session_id -> 冷却截止时间
 	now      func() time.Time
+	// recaps 是赛后收束的内存短缓存：只保证同会话幂等，进程重启即失效。
+	recapMu sync.Mutex
+	recaps  map[string]recapEntry
 }
 
 // New 创建并注册路由。
@@ -90,6 +93,7 @@ func New(cfg Config) *Server {
 		fails:    map[string]int{},
 		cooldown: map[string]time.Time{},
 		now:      time.Now,
+		recaps:   map[string]recapEntry{},
 	}
 }
 
@@ -99,6 +103,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/companion-turns/{id}", s.handleGet)
 	mux.HandleFunc("POST /v1/companion-turns/{id}/cancel", s.handleCancel)
 	mux.HandleFunc("GET /v1/companion-turns/{id}/events", s.handleEvents)
+	mux.HandleFunc("POST /v1/session-recaps", s.handleRecap)
 }
 
 type openRequest struct {

@@ -175,6 +175,17 @@ void main() {
       final announcer = Announcer(sink: (_) {}, clock: () => DateTime(2026, 12, 1, 20));
       final store = _store();
       final client = MockClient((request) async {
+        if (request.url.path.endsWith('/session-recaps')) {
+          return http.Response(
+            jsonEncode({
+              'session_id': 's1',
+              'text': '本场结束了。比分 1:0。',
+              'degraded': false,
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
         if (request.url.path.endsWith('/end')) {
           return http.Response(
             jsonEncode({
@@ -204,8 +215,12 @@ void main() {
         await tester.pump();
 
         await tester.tap(find.widgetWithText(FilledButton, '结束本场'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 20));
+        await tester.pumpAndSettle();
+
+        // 结束流程先展示赛后收束，用户选择离开后才真正结束。
+        expect(find.text('本场收束'), findsOneWidget);
+        await tester.tap(find.text('不保存，离开'));
+        await tester.pumpAndSettle();
 
         expect(find.textContaining('本场已结束'), findsWidgets,
             reason: '执行后界面必须停在"已结束"');
