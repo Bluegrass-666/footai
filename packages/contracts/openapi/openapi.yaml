@@ -1,8 +1,19 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.12.0
+  version: 2.15.0
   description: |
+    契约版本 2.15.0（我的主队，向后兼容）：会话控制与会话视图增加可选的
+    `supported_side`（home / away / none），表示本场用户支持的球队；
+    只在本场生效，不写用户资料；缺省表示不修改，none 表示清除。
+
+    契约版本 2.14.0（默认角色，向后兼容）：舞台配置的默认角色由 `rabbit` 改为
+    `lixiaozhi`；兔子保留为可切换角色与加载失败时的备用画面。字段与枚举不变。
+
+    契约版本 2.13.0（舞台角色增量，向后兼容）：舞台配置新增 `characters`
+    （可选角色清单）与 `character_id`（本场当前角色），写入未知 id 返回 `400`。
+    清单由服务端下发，客户端不硬编码；角色只在本场生效，不写用户资料。
+
     契约版本 2.12.0（阶段事件增量，向后兼容）：新增可累加槽位 `period_event`
     （`phase=half_time|stoppage`，带 `half` 与 `minute`），用于「进入中场休息」
     「进入补时阶段」；主动提醒类别增加 `stage`。不改动互斥的 `match_stage`。
@@ -2536,10 +2547,11 @@ paths:
     patch:
       tags: [sessions]
       operationId: updateStageVisibility
-      summary: 切换本场可见性
+      summary: 切换本场可见性或角色
       description: |
-        只接受 hidden / static / compact。带 expected_version 校验，旧版本返回 409。
-        共享显示与会话结束后写入被拒。可见性不写入偏好、许可或关系状态。
+        只接受 hidden / static / compact 与角色清单内的 character_id；两者可分开或一起写。
+        带 expected_version 校验，旧版本返回 409；未知 character_id 返回 400。
+        共享显示与会话结束后写入被拒。可见性与角色不写入偏好、许可或关系状态。
       parameters:
         - $ref: "#/components/parameters/SessionPath"
         - $ref: "#/components/parameters/SessionHeader"
@@ -2951,13 +2963,21 @@ components:
         reason: { type: string }
     StageConfig:
       type: object
-      description: 本场舞台可见性。关闭状态由会话边界派生，不落库。
+      description: 本场舞台配置。关闭状态由会话边界派生，不落库。
       required: [session_id, visibility, state, version]
       properties:
         session_id: { type: string }
         visibility:
           type: string
           enum: [hidden, static, compact, closed]
+        characters:
+          type: array
+          description: 服务端下发的可选角色清单；至少包含默认角色 `lixiaozhi`。客户端不得硬编码。
+          items:
+            $ref: "#/components/schemas/StageCharacter"
+        character_id:
+          type: string
+          description: 本场当前角色；新会话默认 `lixiaozhi`。只在本场生效，不写用户资料。
         state:
           type: string
           enum: [baseline, awaiting, user_turn, quiet, closing, degraded]
@@ -2979,12 +2999,25 @@ components:
           description: 舞台降级层级。D0 正常，D3 隐藏；只向更保守方向自动前进。
     StageVisibilityUpdate:
       type: object
-      required: [visibility]
+      description: 舞台写入。`visibility` 与 `character_id` 至少给一个；共用同一个 `version`。
       properties:
         visibility:
           type: string
           enum: [hidden, static, compact]
+        character_id:
+          type: string
+          description: 可选角色 id；必须在 `characters` 清单内，未知 id 返回 `400 bad_request`。
         expected_version: { type: integer, minimum: 1 }
+    StageCharacter:
+      type: object
+      description: 可切换的舞台角色；资源路径相对于客户端静态资源根目录。
+      required: [character_id, name, resource]
+      properties:
+        character_id: { type: string }
+        name: { type: string, description: 界面与读屏使用的显示名。 }
+        resource:
+          type: string
+          description: Live2D 模型文件相对路径，例如 rabbit/rabbit_768_16step.model3.json。
     BoundaryFeedbackCreate:
       type: object
       description: 用户对一次越界表达的报告。不带自由文本，避免把投诉变成语料。
@@ -3419,6 +3452,12 @@ components:
           type: string
           enum: [strict, balanced, fast]
           description: 防剧透档位。默认 strict；非法值返回 400 invalid_spoiler_mode。
+        supported_side:
+          type: string
+          enum: [home, away, none]
+          description: |
+            本场「我的主队」：home / away 设定，none 清除；缺省表示不修改。
+            只在本场生效，不写用户资料，不参与事实判定。
         expected_version: { type: integer, minimum: 1 }
       anyOf:
         - required: [quiet]
@@ -3427,6 +3466,7 @@ components:
         - required: [allow_proactive]
         - required: [proactive_kinds]
         - required: [spoiler_mode]
+        - required: [supported_side]
     EnvironmentUpdate:
       type: object
       properties:
@@ -3484,6 +3524,10 @@ components:
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
+        supported_side:
+          type: [string, "null"]
+          enum: [home, away, null]
+          description: 本场「我的主队」；未选为 null，随会话结束或删除失效。
         control_version: { type: integer, minimum: 1 }
         started_at: { type: string, format: date-time }
         ended_at:

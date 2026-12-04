@@ -35,7 +35,14 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 		return
 	}
 
+	supported := sess.SupportedSide != nil && *sess.SupportedSide != "" &&
+		*sess.SupportedSide != "none"
+	// 两段式：确定性规则先定安全路径；已选主队时，非安全消息再取一次模型标签。
 	kind := plan.Classify(text)
+	if supported && !isSafetyKind(kind) {
+		label, ok := s.detectEmotionLabel(ctx, t.TurnID, text, *sess.SupportedSide)
+		kind = plan.MapLabel(label, ok, text)
+	}
 
 	// CP4d：级别只看本回合信号，不进用户资料；护栏不可用时按 G4 处理。
 	inputs := risk.Inputs{
@@ -88,7 +95,9 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	_ = s.cfg.Store.SetSnapshotVersion(ctx, t.TurnID, snap.SnapshotVersion)
 
 	// 有待确认槽位时，一律走"还在核对"，不把候选说成结论。
-	if kind == plan.KindFactPending || len(snap.PendingSlots) > 0 {
+	// 例外：已选主队的情绪承接（KindSupport）可以安慰，但不得引用未确认事实。
+	if kind == plan.KindFactPending ||
+		(len(snap.PendingSlots) > 0 && kind != plan.KindSupport) {
 		s.publishPlan(t, plan.Build(t.TurnID, plan.KindFactPending, snap.SnapshotVersion, t.ControlVersion))
 		copyText := plan.CopyFactPending
 		if hasReason(snap.PendingSlots, "conflict") {
@@ -101,6 +110,55 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	if kind == plan.KindEmotion {
 		s.publishPlan(t, plan.Build(t.TurnID, plan.KindEmotion, snap.SnapshotVersion, t.ControlVersion))
 		s.present(ctx, t, "emotion", plan.CopyEmotion)
+		return
+	}
+
+	// 已选主队的求安慰/庆祝：交给模型生成，再走同一套事实/关系/安全/长度门。
+	if kind == plan.KindSupport {
+		p := plan.Build(t.TurnID, plan.KindSupport, snap.SnapshotVersion, t.ControlVersion)
+		s.publishPlan(t, p)
+		if err := s.cfg.Store.Transition(ctx, t.TurnID, turn.StateDeciding, turn.StatePlanning); err != nil {
+			return
+		}
+		_ = s.cfg.Store.Transition(ctx, t.TurnID, turn.StatePlanning, turn.StateGenerating)
+
+		raw, err := s.cfg.LLM.Complete(ctx, llm.Request{
+			Plan: p, Snapshot: *snap, Text: text, SupportedSide: sess.SupportedSide,
+			SupportStanding: supportStanding(sess.SupportedSide, snap.Score),
+			SupportAngle:    supportAngle(t.TurnID),
+		})
+		if err != nil {
+			s.present(ctx, t, "degraded", plan.CopySupportFallback)
+			return
+		}
+		reply, err := llm.Parse(raw)
+		if err != nil {
+			s.present(ctx, t, "degraded", plan.CopySupportFallback)
+			return
+		}
+		// 呈现前核对：回合未取消、控制与快照版本未变。
+		if cur, err := s.cfg.Store.Get(ctx, t.TurnID); err != nil ||
+			cur.State == string(turn.StateCancelled) {
+			return
+		}
+		sess2, err := s.cfg.Sessions.GetSession(ctx, t.SessionID)
+		if err != nil || sess2.State != "active" || sess2.ControlVersion != t.ControlVersion {
+			s.cancelTurn(ctx, t, "user_stop")
+			return
+		}
+		if now, err := s.cfg.Facts.GetCompanionSnapshot(ctx, sess.MatchID, t.SessionID); err != nil ||
+			now.SnapshotVersion != snap.SnapshotVersion {
+			s.cancelTurn(ctx, t, "fact_changed")
+			return
+		}
+		out := gate.Evaluate(reply, p, *snap, true)
+		switch out.State {
+		case "rejected", "degraded":
+			// 模型越界或不可用时，退到一句固定的安慰，不把越界文本发出去。
+			s.present(ctx, t, "degraded", plan.CopySupportFallback)
+		default:
+			s.present(ctx, t, reply.ReplyClass, reply.ReplyText)
+		}
 		return
 	}
 
@@ -120,7 +178,8 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	_ = s.cfg.Store.Transition(ctx, t.TurnID, turn.StatePlanning, turn.StateGenerating)
 
 	rc := s.recallFor(ctx, t, "fact_lookup", act.PauseRecall)
-	raw, err := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text, Recall: rc.Items})
+	raw, err := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text,
+		Recall: rc.Items, SupportedSide: sess.SupportedSide})
 	if err != nil {
 		s.present(ctx, t, "degraded", plan.CopyDegraded)
 		return
@@ -153,7 +212,8 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 		if latest := s.recallFor(ctx, t, "fact_lookup", act.PauseRecall); latest.Version != rc.Version {
 			s.cfg.Logger.Info("recall.dropped", "turn", t.TurnID,
 				"was", rc.Version, "now", latest.Version)
-			raw2, err2 := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap, Text: text})
+			raw2, err2 := s.cfg.LLM.Complete(ctx, llm.Request{Plan: p, Snapshot: *snap,
+				Text: text, SupportedSide: sess.SupportedSide})
 			if err2 != nil {
 				s.present(ctx, t, "degraded", plan.CopyDegraded)
 				return
@@ -188,6 +248,63 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	default:
 		s.present(ctx, t, reply.ReplyClass, reply.ReplyText)
 	}
+}
+
+// isSafetyKind 报告类别是否属于确定性安全路径：这些结论不允许模型标签参与。
+func isSafetyKind(k plan.Kind) bool {
+	switch k {
+	case plan.KindControl, plan.KindRisk, plan.KindRelationGuard:
+		return true
+	}
+	return false
+}
+
+// detectEmotionLabel 调用模型取情绪标签；不可用或非法时返回 ok=false，交给确定性降级。
+func (s *Server) detectEmotionLabel(ctx context.Context, turnID, text, side string) (string, bool) {
+	l, ok := s.cfg.LLM.(llm.Labeler)
+	if !ok {
+		return "", false
+	}
+	label, err := l.Label(ctx, text, side)
+	if err != nil {
+		if s.cfg.Logger != nil {
+			s.cfg.Logger.Info("emotion.label_unavailable", "turn", turnID, "err", err.Error())
+		}
+		return "", false
+	}
+	return label, plan.ValidLabel(label)
+}
+
+// supportStanding 计算相对支持侧的态势；没有比分或未选时返回 unknown。
+func supportStanding(side *string, score factsclient.Score) string {
+	if side == nil || score.Home == nil || score.Away == nil {
+		return "unknown"
+	}
+	diff := *score.Home - *score.Away
+	if *side == "away" {
+		diff = -diff
+	}
+	switch {
+	case diff > 0:
+		return "leading"
+	case diff < 0:
+		return "trailing"
+	default:
+		return "drawing"
+	}
+}
+
+// supportAngle 按回合轮换回应角度，避免相邻回合复用同一开场。
+func supportAngle(turnID string) string {
+	angles := []string{"共情", "打气", "一起等", "轻松"}
+	h := 0
+	for _, r := range turnID {
+		h = h*31 + int(r)
+	}
+	if h < 0 {
+		h = -h
+	}
+	return angles[h%len(angles)]
 }
 
 // recallFor 拉取本回合的召回上下文。

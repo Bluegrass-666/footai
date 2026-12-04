@@ -70,6 +70,74 @@ type Request struct {
 	Recap bool
 	// Recall 是本回合通过召回归格的已保存内容；为空表示按无记忆作答。
 	Recall []gatewayclient.RecallItem
+	// SupportedSide 是本场「我的主队」：home/away；未选为 nil。
+	SupportedSide *string
+	// SupportStanding 是相对支持侧的态势：leading/trailing/drawing/unknown。
+	SupportStanding string
+	// SupportAngle 是服务端轮换的回应角度，用于避免复用开场句式。
+	SupportAngle string
+}
+
+// Labeler 是情绪标签器的能力；生成器不实现时按不可用处理。
+type Labeler interface {
+	Label(ctx context.Context, text, supportedSide string) (string, error)
+}
+
+const labelSystemPrompt = `你是情绪标签器，只输出 JSON：{"label":"celebration|comfort|fact_query|other"}。
+celebration = 兴奋、庆祝、夸这球；comfort = 紧张、害怕、担心输、求安慰；
+fact_query = 在问比赛事实（比分、红黄牌、换人等）；other = 其它。
+只输出这个 JSON，不要解释。`
+
+// Label 调用一次小模型取情绪标签；超时或非法一律按不可用返回错误。
+func (c *Client) Label(ctx context.Context, text, supportedSide string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	defer cancel()
+	payload, err := json.Marshal(chatRequest{
+		Model: c.model,
+		Messages: []chatMessage{
+			{Role: "system", Content: labelSystemPrompt},
+			{Role: "user", Content: fmt.Sprintf("支持侧：%s\n用户输入：%s", supportedSide, text)},
+		},
+		Temperature:    0,
+		MaxTokens:      16,
+		ResponseFormat: &respFormat{Type: "json_object"},
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
+	}
+	var out chatResponse
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 64<<10)).Decode(&out); err != nil {
+		return "", err
+	}
+	if len(out.Choices) == 0 {
+		return "", fmt.Errorf("%w: 空响应", ErrUnavailable)
+	}
+	var label struct {
+		Label string `json:"label"`
+	}
+	if err := json.Unmarshal([]byte(out.Choices[0].Message.Content), &label); err != nil {
+		return "", err
+	}
+	if !plan.ValidLabel(label.Label) {
+		return "", fmt.Errorf("非法标签 %q", label.Label)
+	}
+	return label.Label, nil
 }
 
 // Completer 是生成器的接口。返回原始文本，由调用方解析。
@@ -278,7 +346,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (string, error) {
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: userPrompt(req)},
 		},
-		Temperature:    0.3,
+		Temperature:    temperatureFor(req),
 		MaxTokens:      220,
 		ResponseFormat: &respFormat{Type: "json_object"},
 	})
@@ -311,6 +379,14 @@ func (c *Client) Complete(ctx context.Context, req Request) (string, error) {
 	return out.Choices[0].Message.Content, nil
 }
 
+// temperatureFor 让情绪承接有更多措辞变化；事实查询保持低温度。
+func temperatureFor(req Request) float64 {
+	if req.Plan.Kind == plan.KindSupport {
+		return 0.95
+	}
+	return 0.3
+}
+
 func userPrompt(req Request) string {
 	snap, err := json.Marshal(req.Snapshot)
 	if err != nil {
@@ -320,8 +396,33 @@ func userPrompt(req Request) string {
 	if err != nil {
 		pl = []byte("{}")
 	}
+	// 情绪承接不把快照交给模型：避免它引用未确认或不该说的数字。
+	if req.Plan.Kind == plan.KindSupport {
+		standing := req.SupportStanding
+		if standing == "" {
+			standing = "unknown"
+		}
+		angle := req.SupportAngle
+		if angle == "" {
+			angle = "共情"
+		}
+		return fmt.Sprintf(
+			"用户输入：%s\n\n回应计划：%s\n\n本场态势（相对用户支持的球队）：%s"+
+				"（leading=领先，trailing=落后，drawing=平局，unknown=未知）。\n\n只输出 JSON。"+
+				"要求：只写一句中文，15–20 个字；先接住用户当下的情绪（%s 的角度）；"+
+				"不引用比分或任何未确认的事实；不承诺尚未发生的结果；"+
+				"不要复用常见开场句式（例如「你的兴奋我接下了」），换一种说法。",
+			req.Text, string(pl), standing, angle)
+	}
 	base := fmt.Sprintf("用户输入：%s\n\n回应计划：%s\n\n事实快照：%s\n\n只输出 JSON。",
 		req.Text, string(pl), string(snap))
+	if req.SupportedSide != nil && *req.SupportedSide != "" && *req.SupportedSide != "none" {
+		base += fmt.Sprintf(
+			"\n\n本场用户支持：%s。可以偏袒该队（该队得分时分享喜悦，对方得分时鼓励），"+
+				"但事实（队名、比分、得分方）必须与事实快照一致，不得改写；"+
+				"不得断言尚未发生的结果，不得贬低对方球队或球迷。",
+			*req.SupportedSide)
+	}
 	if len(req.Recall) == 0 {
 		return base
 	}

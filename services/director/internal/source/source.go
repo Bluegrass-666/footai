@@ -50,6 +50,8 @@ type Session struct {
 	SpoilerMode       string    `json:"spoiler_mode"`
 	ControlVersion    int       `json:"control_version"`
 	LastSeenAt        time.Time `json:"last_seen_at"`
+	// SupportedSide 是本场「我的主队」：home/away；未选为 nil。
+	SupportedSide *string `json:"supported_side"`
 }
 
 // Snapshot 是判定需要的公开事实字段子集。

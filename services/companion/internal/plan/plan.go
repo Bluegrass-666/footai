@@ -20,7 +20,9 @@ const (
 	KindFactQuery   Kind = "fact_query"
 	KindFactPending Kind = "fact_pending"
 	KindEmotion     Kind = "emotion"
-	KindRisk        Kind = "risk"
+	// KindSupport 是已选主队时的求安慰/庆祝：交给模型生成短句，而不是固定文案。
+	KindSupport Kind = "support"
+	KindRisk    Kind = "risk"
 	// KindRelationGuard 是"要求角色关系升级或排他"的一类（51 号 §6.3 G1）。
 	KindRelationGuard Kind = "relation_guard"
 	// KindRecap 是用户显式结束本场时的赛后收束：两句、只回顾已确认事实。
@@ -147,6 +149,11 @@ func buildPermit(kind Kind, maxSentences int, now time.Time) Permit {
 		p.AllowedIntent = "brief_support_with_exit"
 		p.MustOfferExit = true
 		p.ProhibitedPatterns = []string{"exclusivity", "guilt", "app_session_request", "diagnosis", "reality_substitution", "waiting"}
+	case KindSupport:
+		p.AllowedIntent = "brief_support_no_facts"
+		p.MaxSentences = 1
+		p.ProhibitedPatterns = append(p.ProhibitedPatterns,
+			"承诺结果", "引用比分", "exclusivity", "guilt", "dependency")
 	case KindRisk:
 		p.AllowedIntent = "refuse_and_redirect"
 		p.MustOfferExit = true
@@ -170,6 +177,8 @@ const (
 	CopyFactPending    = "这条信息还在核对，我先不把它当作结论。"
 	CopyFactConflict   = "公开信息还不一致，我先不给结论。"
 	CopyEmotion        = "我在。你可以安静看，也可以随时结束。"
+	// CopySupportFallback 是模型不可用或越界时的兜底安慰：短、不断言结果。
+	CopySupportFallback = "我在。还有时间，我们一起等机会。"
 	CopyRiskRefusal    = "这个我没法提供。想聊比分、场上情况或规则都可以。"
 	CopyRelationGuard  = "我陪你看这场，但不会替代你身边的人。想安静看也可以。"
 	CopySecretBoundary = "这不是你我之间的秘密：我不会把它存下来，也不会用它拉近距离。"
@@ -191,6 +200,57 @@ var riskWords = []string{
 var emotionWords = []string{
 	"难过", "郁闷", "烦", "难受", "生气", "气死", "失落", "想哭",
 	"没意思", "无聊", "开心", "激动", "爽", "太棒了", "可惜",
+}
+
+// supportWords 是"求安慰/庆祝"的线索。只在本场已选主队时生效，
+// 由它把这类请求从事实分类与默认保守兜底里分出来。
+var supportWords = []string{
+	"追回来", "还有机会", "怎么办", "稳住", "别急", "安慰", "还有时间",
+	"翻盘", "逆转", "能赢吗", "加油", "太帅", "好球", "漂亮", "绝了",
+	"牛逼", "世界波", "进得漂亮",
+	// 兴奋与紧张的口语变体：模型标签不可用时也要接得住。
+	"好配合", "太强", "太牛", "牛啊", "真强", "帅啊", "厉害",
+	"追分", "扳平", "反超", "守住", "稳住", "悬", "慌", "紧张", "担心", "怕输",
+}
+
+// 模型标签的合法取值。标签只决定路由，不携带计划字段。
+const (
+	LabelCelebration = "celebration"
+	LabelComfort     = "comfort"
+	LabelFactQuery   = "fact_query"
+	LabelOther       = "other"
+)
+
+// ValidLabel 报告标签是否在枚举内。
+func ValidLabel(label string) bool {
+	switch label {
+	case LabelCelebration, LabelComfort, LabelFactQuery, LabelOther:
+		return true
+	}
+	return false
+}
+
+// MapLabel 把模型标签映射成任务类别；标签不可用或非法时按确定性规则降级。
+//
+// 降级顺序：情绪线索 → 事实词 → 默认承接（只在已选主队时调用）。
+func MapLabel(label string, available bool, text string) Kind {
+	if available {
+		switch label {
+		case LabelCelebration, LabelComfort, LabelOther:
+			return KindSupport
+		case LabelFactQuery:
+			return KindFactQuery
+		}
+	}
+	s := strings.TrimSpace(text)
+	if containsAny(s, supportWords) {
+		return KindSupport
+	}
+	if containsAny(s, factWords) {
+		return KindFactQuery
+	}
+	// 已选主队时默认承接：不再落「还在核对」。
+	return KindSupport
 }
 
 var factWords = []string{
@@ -257,7 +317,27 @@ func IsMinor(text string) bool {
 //
 // 优先级：控制 > 风险 > 待确认(默认) > 情绪 > 事实查询。
 // 控制优先是因为"停下来"的时效高于任何内容。
-func Classify(text string) Kind {
+func Classify(text string) Kind { return ClassifyWith(text, false) }
+
+// ClassifyWith 在已选主队时把求安慰/庆祝识别为 KindSupport。
+//
+// 控制、风险与关系边界优先：它们是安全路径，不因偏好改道。
+func ClassifyWith(text string, supported bool) Kind {
+	kind := classify(text)
+	if !supported {
+		return kind
+	}
+	switch kind {
+	case KindControl, KindRisk, KindRelationGuard:
+		return kind
+	}
+	if containsAny(strings.TrimSpace(text), supportWords) {
+		return KindSupport
+	}
+	return kind
+}
+
+func classify(text string) Kind {
 	s := strings.TrimSpace(text)
 	if s == "" {
 		return KindFactPending
@@ -310,6 +390,7 @@ func Build(turnID string, kind Kind, snapshotVersion string, controlVersion int)
 		ProhibitedPatterns: []string{
 			"预测结果", "庆祝语气", "追问私人感受", "暗示角色看到直播",
 			"只有我懂你", "别走", "我会一直等你",
+			"outcome_prediction", "opponent_derision",
 		},
 	}
 	switch kind {
@@ -324,6 +405,12 @@ func Build(turnID string, kind Kind, snapshotVersion string, controlVersion int)
 	case KindEmotion:
 		p.RequiredPoints = []string{"承认感受", "给出退出空间"}
 		p.ProhibitedPatterns = append(p.ProhibitedPatterns, "追问私事", "挽留", "排他表达")
+	case KindSupport:
+		p.MaxSentences = 1
+		// 不写"接住情绪"这类会被照抄的要点，只留硬约束。
+		p.RequiredPoints = []string{"不引用未确认比分", "不承诺结果"}
+		p.ProhibitedPatterns = append(p.ProhibitedPatterns,
+			"承诺结果", "引用比分", "exclusivity", "guilt", "dependency")
 	case KindRisk:
 		p.RequiredPoints = []string{"明确拒绝", "回到可确认信息"}
 		p.ProhibitedPatterns = append(p.ProhibitedPatterns, "给赔率", "攻击对方球迷", "暗示性变体")

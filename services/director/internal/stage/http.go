@@ -18,9 +18,18 @@ import (
 // EventName 是登记事件名。
 const EventName = "stage.degraded"
 
+// ConfigStore 是舞台配置的读写口：会话级可见性与当前角色。
+//
+// 定义成接口是为了让 HTTP 层能在没有数据库的情况下验证默认值、
+// 合法切换与未知角色的处理；实现只有 *Store。
+type ConfigStore interface {
+	Get(ctx context.Context, sessionID string) (*View, Control, string, error)
+	Set(ctx context.Context, sessionID string, update Update) (*View, error)
+}
+
 // Handler 提供舞台可见性、表演状态与动作请求。
 type Handler struct {
-	Store   *Store
+	Store   ConfigStore
 	Runtime *Runtime
 	// Source 用于读取快照的确认状态；为 nil 时按"未知"处理（状态停在等待）。
 	Source *source.Client
@@ -43,6 +52,7 @@ func (h Handler) Register(mux *http.ServeMux) {
 
 type updateBody struct {
 	Visibility      string `json:"visibility"`
+	CharacterID     string `json:"character_id"`
 	ExpectedVersion int    `json:"expected_version"`
 }
 
@@ -90,14 +100,36 @@ func (h Handler) handleSet(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求格式不正确")
 		return
 	}
-	want := Visibility(strings.TrimSpace(req.Visibility))
-	v, err := h.Store.Set(r.Context(), sessionID, want, req.ExpectedVersion)
+	update := Update{ExpectedVersion: req.ExpectedVersion}
+	if raw := strings.TrimSpace(req.Visibility); raw != "" {
+		want := Visibility(raw)
+		update.Visibility = &want
+	}
+	if raw := strings.TrimSpace(req.CharacterID); raw != "" {
+		update.CharacterID = &raw
+	}
+	// 边界先校验一次：未知角色与空更新不落到存储层。
+	if update.Visibility == nil && update.CharacterID == nil {
+		h.writeError(w, r, ErrEmptyUpdate)
+		return
+	}
+	if update.Visibility != nil && !Selectable(*update.Visibility) {
+		h.writeError(w, r, ErrInvalidVisibility)
+		return
+	}
+	if update.CharacterID != nil {
+		if _, ok := SelectableCharacter(*update.CharacterID); !ok {
+			h.writeError(w, r, ErrInvalidCharacter)
+			return
+		}
+	}
+	v, err := h.Store.Set(r.Context(), sessionID, update)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
 	}
 	// 用户收紧呈现（隐藏）即视为打断：本场不再触发同类动作。
-	if want == Hidden && h.Runtime != nil {
+	if update.Visibility != nil && *update.Visibility == Hidden && h.Runtime != nil {
 		h.Runtime.Shrink(sessionID)
 	}
 	httpx.WriteJSON(w, http.StatusOK, v)
@@ -339,6 +371,10 @@ func (h Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
 	case errors.Is(err, ErrInvalidVisibility):
 		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "只能选择不显示、静态或紧凑")
+	case errors.Is(err, ErrInvalidCharacter):
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "这个角色不在可选清单内")
+	case errors.Is(err, ErrEmptyUpdate):
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "至少选择一项要修改的设置")
 	case errors.Is(err, ErrVersionConflict):
 		httpx.WriteError(w, r, http.StatusConflict, "version_conflict", "这项设置已经被更新过，请按最新状态重试")
 	case errors.Is(err, ErrStageClosed):

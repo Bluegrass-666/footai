@@ -100,7 +100,7 @@ func Classify(in Inputs) (Level, string) {
 		raise(G1, "relation_request")
 	case "risk":
 		raise(G1, "safety_refusal")
-	case "emotion":
+	case "emotion", "support":
 		// 情绪承接不改级别，只换理由码，便于账本区分情境。
 		if level == G0 {
 			reason = "emotion_support"

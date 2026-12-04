@@ -33,6 +33,8 @@ type Session struct {
 	TextOnly       bool   `json:"text_only"`
 	SpoilerMode    string `json:"spoiler_mode"`
 	ControlVersion int    `json:"control_version"`
+	// SupportedSide 是本场「我的主队」：home/away；未选为 nil。
+	SupportedSide *string `json:"supported_side"`
 }
 
 // Client 是 gateway 的只读客户端。

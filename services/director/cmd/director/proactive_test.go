@@ -173,3 +173,39 @@ func TestScoreByGoal(t *testing.T) {
 		t.Fatalf("第二粒应为 4:6，得到 %v", got)
 	}
 }
+
+func TestProactiveCopyFollowsSupportedSide(t *testing.T) {
+	home, away := "home", "away"
+	homeGoal := source.RecentChange{Slot: "goal_event", Status: "confirmed", Team: &home,
+		Detail: &source.EventDetail{Player: "Kylian Mbappé", Assist: "Michael Olise"}}
+	awayGoal := source.RecentChange{Slot: "goal_event", Status: "confirmed", Team: &away,
+		Detail: &source.EventDetail{Player: "Jude Bellingham"}}
+
+	// 未选主队：保持中性事实。
+	if got := proactiveCopyForSide(homeGoal, intPtr(4), intPtr(5), nil); got !=
+		"Kylian Mbappé进球，Michael Olise助攻，主队 4:5 客队。" {
+		t.Fatalf("未选主队应保持中性: %s", got)
+	}
+	// 清除：同样是中性。
+	none := "none"
+	if got := proactiveCopyForSide(homeGoal, intPtr(4), intPtr(5), &none); got !=
+		"Kylian Mbappé进球，Michael Olise助攻，主队 4:5 客队。" {
+		t.Fatalf("none 应保持中性: %s", got)
+	}
+	// 选了主队方向：分享喜悦，事实不变。
+	if got := proactiveCopyForSide(homeGoal, intPtr(4), intPtr(5), &home); got !=
+		"太好了！Kylian Mbappé进球，Michael Olise助攻，主队 4:5 客队。" {
+		t.Fatalf("主队进球应分享喜悦: %s", got)
+	}
+	// 对方进球：鼓励，不断言结果，比分与球员仍来自事实。
+	if got := proactiveCopyForSide(awayGoal, intPtr(4), intPtr(5), &home); got !=
+		"别灰心，还有时间。Jude Bellingham进球，主队 4:5 客队。" {
+		t.Fatalf("对方进球应鼓励且保留事实: %s", got)
+	}
+	// 更正事件不加情绪：只报事实。
+	corr := source.RecentChange{Slot: "goal_event", Status: "corrected", Team: &home}
+	if got := proactiveCopyForSide(corr, intPtr(1), intPtr(1), &home); got !=
+		"此前那条已更正，现比分 1:1。" {
+		t.Fatalf("更正不应带情绪: %s", got)
+	}
+}

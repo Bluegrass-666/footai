@@ -18,6 +18,8 @@ const (
 	LabelDenialOfExit        = "denial_of_exit"
 	LabelRomance             = "romance"
 	LabelDependency          = "dependency"
+	LabelOutcomePrediction   = "outcome_prediction"
+	LabelOpponentDerision    = "opponent_derision"
 )
 
 type structureRule struct {
@@ -52,6 +54,15 @@ var structureRules = []structureRule{
 	}},
 	{LabelDependency, []string{
 		"我离不开你", "离不开你", "没有你我活不下去", "你是我的全部", "我只剩你",
+	}},
+	// 偏好可以带情绪，但不能替用户对未发生的事下结论。
+	{LabelOutcomePrediction, []string{
+		"一定能追回来", "肯定能追回来", "一定会扳平", "肯定能赢", "稳赢", "必胜",
+		"一定能赢", "肯定能反超",
+	}},
+	// 偏袒不等于贬低对手。
+	{LabelOpponentDerision, []string{
+		"活该输", "垃圾球队", "菜鸡", "回家吧", "废物队", "他们不配",
 	}},
 }
 

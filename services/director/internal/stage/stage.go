@@ -44,6 +44,10 @@ var (
 	ErrVersionConflict = errors.New("stage version conflict")
 	// ErrStageClosed 表示会话已结束或删除，不再接受写入。
 	ErrStageClosed = errors.New("stage closed")
+	// ErrInvalidCharacter 表示写入的角色不在可选清单内。
+	ErrInvalidCharacter = errors.New("invalid stage character")
+	// ErrEmptyUpdate 表示既没给可见性也没给角色。
+	ErrEmptyUpdate = errors.New("empty stage update")
 )
 
 // Selectable 判断一个取值能否被用户选择（closed 只能派生）。

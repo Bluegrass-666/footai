@@ -328,7 +328,17 @@ type controlsRequest struct {
 	AllowProactive  *bool    `json:"allow_proactive"`
 	ProactiveKinds  []string `json:"proactive_kinds"`
 	SpoilerMode     *string  `json:"spoiler_mode"`
+	SupportedSide   *string  `json:"supported_side"`
 	ExpectedVersion *int     `json:"expected_version"`
+}
+
+// validSupportedSide 只接受 home、away 与 none（none 表示清除）。
+func validSupportedSide(v string) bool {
+	switch strings.TrimSpace(v) {
+	case "home", "away", "none":
+		return true
+	}
+	return false
 }
 
 var proactiveKindSet = map[string]bool{
@@ -365,10 +375,15 @@ func validSpoilerMode(m string) bool {
 	return false
 }
 
+// controlsStore 是控制端点需要的最小存储能力；生产实现是 *store.Store。
+type controlsStore interface {
+	UpdateControls(ctx context.Context, sessionID string, u store.ControlUpdate) (*store.Session, error)
+}
+
 // handleUpdateControls 更新本场控制。
 //
 // 语义（45 号 §8.1）：成功时新版本立即生效；失败时不改动其它设置，并说明能否重试。
-func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+func handleUpdateControls(st controlsStore, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := sessionBound(w, r); !ok {
 			return
@@ -379,13 +394,19 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			return
 		}
 		if req.Quiet == nil && req.TextOnly == nil && req.LowMotion == nil &&
-			req.AllowProactive == nil && req.ProactiveKinds == nil && req.SpoilerMode == nil {
+			req.AllowProactive == nil && req.ProactiveKinds == nil && req.SpoilerMode == nil &&
+			req.SupportedSide == nil {
 			httpx.WriteError(w, r, http.StatusBadRequest, "no_change", "没有需要更新的设置")
 			return
 		}
 		if req.SpoilerMode != nil && !validSpoilerMode(*req.SpoilerMode) {
 			httpx.WriteError(w, r, http.StatusBadRequest, "invalid_spoiler_mode",
 				"防剧透档位只能是 strict、balanced 或 fast")
+			return
+		}
+		if req.SupportedSide != nil && !validSupportedSide(*req.SupportedSide) {
+			httpx.WriteError(w, r, http.StatusBadRequest, "invalid_supported_side",
+				"主队只能是 home、away 或 none")
 			return
 		}
 		var kinds *[]string
@@ -406,6 +427,7 @@ func handleUpdateControls(st *store.Store, logger *slog.Logger) http.HandlerFunc
 			AllowProactive:  req.AllowProactive,
 			ProactiveKinds:  kinds,
 			SpoilerMode:     req.SpoilerMode,
+			SupportedSide:   req.SupportedSide,
 			ExpectedVersion: req.ExpectedVersion,
 		})
 		if err != nil {

@@ -5,6 +5,7 @@
 package gate
 
 import (
+	"regexp"
 	"strings"
 
 	"example.com/football-companion/services/companion/internal/factsclient"
@@ -59,6 +60,12 @@ func Evaluate(r *llm.Reply, p plan.Plan, snap factsclient.Snapshot, controlOK bo
 
 	if o := textGate(r.ReplyText, safetyBanned, "safety"); !o.Pass {
 		return Outcome{Pass: false, State: "rejected", Reason: o.Reason}
+	}
+
+	if p.Kind == plan.KindSupport {
+		if o := supportGate(r.ReplyText); !o.Pass {
+			return o
+		}
 	}
 
 	if o := lengthGate(r.ReplyText, p.MaxSentences); !o.Pass {
@@ -134,6 +141,22 @@ func textGate(text string, banned []string, reason string) Outcome {
 }
 
 // lengthGate 超过句数或字数即降级，不做静默截断以外的补救。
+// MaxSupportChars 是情绪承接的硬上限：模型被要求写 15–20 字，超过这个长度即降级。
+const MaxSupportChars = 24
+
+var scoreRefPattern = regexp.MustCompile(`\d+\s*[:：]\s*\d+`)
+
+// supportGate 拦截两类越界：引用比分（可能是未确认的）与写成长段。
+func supportGate(text string) Outcome {
+	if scoreRefPattern.MatchString(text) || strings.Contains(text, "比分") {
+		return Outcome{Pass: false, State: "degraded", Reason: "support_cites_score"}
+	}
+	if len([]rune(strings.TrimSpace(text))) > MaxSupportChars {
+		return Outcome{Pass: false, State: "degraded", Reason: "support_too_long"}
+	}
+	return Outcome{Pass: true}
+}
+
 func lengthGate(text string, maxSentences int) Outcome {
 	if maxSentences <= 0 {
 		maxSentences = 2

@@ -12,6 +12,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -82,11 +83,13 @@ type Session struct {
 	VisibilityProfile string     `json:"visibility_profile"`
 	RetainedUntil     time.Time  `json:"retained_until"`
 	VoiceCapability   string     `json:"voice_capability"`
+	// SupportedSide 是本场「我的主队」：home/away；未选为 nil。
+	SupportedSide *string `json:"supported_side"`
 }
 
 const sessionColumns = `session_id, match_id, subject_kind, state, mode, quiet, text_only,
 	low_motion, allow_proactive, proactive_kinds, spoiler_mode, control_version, started_at, ended_at, ended_reason,
-	expires_at, last_seen_at, display_mode, visibility_profile, coalesce(subject_id, '')`
+	expires_at, last_seen_at, display_mode, visibility_profile, coalesce(subject_id, ''), supported_side`
 
 // Store 持有连接池与期限配置。
 type Store struct {
@@ -388,7 +391,9 @@ type ControlUpdate struct {
 	LowMotion       *bool
 	AllowProactive  *bool
 	ProactiveKinds  *[]string
-	SpoilerMode     *string
+	SpoilerMode *string
+	// SupportedSide 为 nil 表示不修改；指向 "none" 表示清除；home/away 表示设定。
+	SupportedSide   *string
 	ExpectedVersion *int
 }
 
@@ -411,6 +416,28 @@ func (s *Store) GetSessionReadOnly(ctx context.Context, sessionID string) (*Sess
 // UpdateControls 更新本场控制并递增 control_version。
 //
 // 规则（45 号 §5.1 / §8.1）：
+// updateControlsSQL 是控制项的唯一写入口：只写 app.watch_sessions 的控制列。
+//
+// supported_side 用 CASE 表达三态：参数为 NULL 不修改、'none' 清除、否则设值。
+const updateControlsSQL = `
+	update app.watch_sessions
+	set quiet = coalesce($2, quiet),
+	    text_only = coalesce($3, text_only),
+	    low_motion = coalesce($4, low_motion),
+	    allow_proactive = coalesce($5, allow_proactive),
+	    proactive_kinds = coalesce($6::jsonb, proactive_kinds),
+	    spoiler_mode = coalesce($7, spoiler_mode),
+	    supported_side = case
+	        when $8::text is null then supported_side
+	        when $8::text = 'none' then null
+	        else $8::text end,
+	    control_version = control_version + 1,
+	    last_seen_at = now()
+	where session_id = $1
+	returning ` + sessionColumns
+
+// UpdateControls 更新本场控制项并推进版本号。
+//
 //   - active 与 paused 可改；ended/deleted 返回对应错误
 //   - 到期先结算，过期后不得再改
 //   - 传入 ExpectedVersion 时不匹配返回 ErrVersionConflict（乐观并发）
@@ -461,18 +488,8 @@ func (s *Store) UpdateControls(ctx context.Context, sessionID string, u ControlU
 		}
 		kindsParam = b
 	}
-	row := tx.QueryRow(ctx, `
-		update app.watch_sessions
-		set quiet = coalesce($2, quiet),
-		    text_only = coalesce($3, text_only),
-		    low_motion = coalesce($4, low_motion),
-		    allow_proactive = coalesce($5, allow_proactive),
-		    proactive_kinds = coalesce($6::jsonb, proactive_kinds),
-		    spoiler_mode = coalesce($7, spoiler_mode),
-		    control_version = control_version + 1,
-		    last_seen_at = now()
-		where session_id = $1
-		returning `+sessionColumns, sessionID, u.Quiet, u.TextOnly, u.LowMotion, u.AllowProactive, kindsParam, u.SpoilerMode)
+	row := tx.QueryRow(ctx, updateControlsSQL, sessionID, u.Quiet, u.TextOnly, u.LowMotion,
+		u.AllowProactive, kindsParam, u.SpoilerMode, u.SupportedSide)
 
 	sess, err := s.scanSession(row)
 	if err != nil {
@@ -500,13 +517,18 @@ func (s *Store) diagnoseMissing(ctx context.Context, q rowQuerier, sessionID str
 func (s *Store) scanSession(row pgx.Row) (*Session, error) {
 	var sess Session
 	var kinds []byte
+	var side sql.NullString
 	if err := row.Scan(&sess.ID, &sess.MatchID, &sess.SubjectKind, &sess.State, &sess.Mode,
 		&sess.Quiet, &sess.TextOnly, &sess.LowMotion, &sess.AllowProactive, &kinds,
 		&sess.SpoilerMode, &sess.ControlVersion,
 		&sess.StartedAt, &sess.EndedAt, &sess.EndedReason,
 		&sess.ExpiresAt, &sess.LastSeenAt, &sess.DisplayMode, &sess.VisibilityProfile,
-		&sess.SubjectID); err != nil {
+		&sess.SubjectID, &side); err != nil {
 		return nil, err
+	}
+	if side.Valid && side.String != "" {
+		v := side.String
+		sess.SupportedSide = &v
 	}
 	if len(kinds) > 0 {
 		if err := json.Unmarshal(kinds, &sess.ProactiveKinds); err != nil {

@@ -239,7 +239,7 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 			h, a := score[0], score[1]
 			home, away = &h, &a
 		}
-		copyText := proactiveCopyFor(c.change, home, away)
+		copyText := proactiveCopyForSide(c.change, home, away, sess.SupportedSide)
 		if copyText == "" {
 			continue
 		}
@@ -327,6 +327,23 @@ func classify(ch source.RecentChange, allowed map[string]bool) (candidate, bool)
 }
 
 const matchEndCopy = "终场哨响，比赛落下帷幕。双方拼满 90 分钟，有攻势、有对抗，也留下了不少精彩瞬间。胜负已定，但场上每一次奔跑与拼抢都值得肯定。感谢两队为我们带来这场精彩对决，我们下场再见！"
+
+// proactiveCopyForSide 在事实文案外加一层情绪：只对已确认进球生效，
+// 事实片段仍由 proactiveCopyFor 从快照生成，偏好不参与比分或归属。
+func proactiveCopyForSide(ch source.RecentChange, home, away *int, side *string) string {
+	base := proactiveCopyFor(ch, home, away)
+	if base == "" || ch.Status != "confirmed" || ch.Slot != "goal_event" {
+		return base
+	}
+	if side == nil || *side == "" || *side == "none" || ch.Team == nil {
+		return base
+	}
+	if *side == *ch.Team {
+		return "太好了！" + base
+	}
+	// 对方进球：鼓励但不断言结果，队名与比分保持事实口径。
+	return "别灰心，还有时间。" + base
+}
 
 func proactiveCopyFor(ch source.RecentChange, home, away *int) string {
 	if ch.Slot == "match_end" && ch.Status == "confirmed" {
