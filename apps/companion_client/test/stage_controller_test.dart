@@ -80,6 +80,8 @@ void main() {
     expect(await c.setVisibility(StageVisibility.closed), StageResult.cancelled);
   });
 
+  group('更换角色', characterTests);
+
   group('表演计划', planTests);
 
   test('会话结束后本场关闭', () async {
@@ -89,6 +91,94 @@ void main() {
     c.disposeSession();
     expect(c.visibility, StageVisibility.closed);
     expect(c.showsCharacter, false);
+  });
+}
+
+const _characters = [
+  StageCharacter(id: 'rabbit', name: '兔子', resource: 'rabbit/r.model3.json'),
+  StageCharacter(
+      id: 'lixiaozhi', name: '荔小枝', resource: 'lixiaozhi/l.model3.json'),
+];
+
+StageController characterController(MockClient client) => StageController(
+      sessionId: 's-1',
+      baseUrl: 'http://director.test',
+      client: client,
+      initial: const StageConfig(
+        sessionId: 's-1',
+        visibility: StageVisibility.static_,
+        version: 2,
+        characters: _characters,
+        characterId: 'rabbit',
+      ),
+    );
+
+void characterTests() {
+  test('切换成功时采用服务端回执并带上版本', () async {
+    Map<String, dynamic>? body;
+    final c = characterController(MockClient((req) async {
+      body = jsonDecode(req.body) as Map<String, dynamic>;
+      return http.Response(
+          jsonEncode({
+            'session_id': 's-1',
+            'visibility': 'static',
+            'version': 3,
+            'characters': [
+              {'character_id': 'rabbit', 'name': '兔子', 'resource': 'rabbit/r.model3.json'},
+              {'character_id': 'lixiaozhi', 'name': '荔小枝', 'resource': 'lixiaozhi/l.model3.json'},
+            ],
+            'character_id': 'lixiaozhi',
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+    }));
+    expect(await c.selectCharacter('lixiaozhi'), StageResult.applied);
+    expect(c.config.characterId, 'lixiaozhi');
+    expect(c.config.version, 3);
+    expect(body?['character_id'], 'lixiaozhi');
+    expect(body?['expected_version'], 2);
+    expect(body?.containsKey('visibility'), isFalse);
+  });
+
+  test('版本冲突时保持原角色并返回 ignoredStale', () async {
+    final c = characterController(MockClient((req) async {
+      return http.Response('{"code":"version_conflict"}', 409);
+    }));
+    expect(await c.selectCharacter('lixiaozhi'), StageResult.ignoredStale);
+    expect(c.config.characterId, 'rabbit');
+  });
+
+  test('断网时回到原角色并返回 failed，不重试', () async {
+    var calls = 0;
+    final c = characterController(MockClient((req) async {
+      calls++;
+      throw http.ClientException('offline');
+    }));
+    expect(await c.selectCharacter('lixiaozhi'), StageResult.failed);
+    expect(c.config.characterId, 'rabbit');
+    expect(calls, 1);
+  });
+
+  test('清单外的角色不发请求', () async {
+    final c = characterController(MockClient((req) async {
+      fail('不应发出请求');
+    }));
+    expect(await c.selectCharacter('ghost'), StageResult.cancelled);
+    expect(c.config.characterId, 'rabbit');
+  });
+
+  test('从服务端配置解析角色清单与当前角色', () {
+    final cfg = StageConfig.fromJson({
+      'session_id': 's-1',
+      'visibility': 'compact',
+      'version': 4,
+      'characters': [
+        {'character_id': 'rabbit', 'name': '兔子', 'resource': 'rabbit/r.model3.json'},
+      ],
+      'character_id': 'rabbit',
+    });
+    expect(cfg.characters.single.name, '兔子');
+    expect(cfg.currentCharacter.resource, 'rabbit/r.model3.json');
   });
 }
 

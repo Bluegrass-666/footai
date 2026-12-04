@@ -14,9 +14,13 @@ class Live2DPortrait extends StatefulWidget {
   const Live2DPortrait({
     super.key,
     required this.modelPath,
+    this.onLoadFailed,
   });
 
   final String modelPath;
+
+  /// 模型加载失败或超时；由调用方决定回退到哪个画面。
+  final VoidCallback? onLoadFailed;
 
   @override
   State<Live2DPortrait> createState() => _Live2DPortraitState();
@@ -26,15 +30,30 @@ class _Live2DPortraitState extends State<Live2DPortrait> {
   @override
   void initState() {
     super.initState();
+    impl.setLive2DStatusHandler(_onStatus);
     impl.registerLive2DView(modelPath: widget.modelPath);
     ttsSpeaking.addListener(_onSpeaking);
     _onSpeaking();
+  }
+
+  @override
+  void didUpdateWidget(Live2DPortrait oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.modelPath != widget.modelPath) {
+      impl.setLive2DModel(widget.modelPath);
+    }
+  }
+
+  void _onStatus(String status, String? message) {
+    if (status != 'error' || !mounted) return;
+    widget.onLoadFailed?.call();
   }
 
   void _onSpeaking() => impl.setLive2DSpeaking(ttsSpeaking.value);
 
   @override
   void dispose() {
+    impl.setLive2DStatusHandler(null);
     ttsSpeaking.removeListener(_onSpeaking);
     ttsSpeaking.value = false;
     super.dispose();
@@ -42,9 +61,20 @@ class _Live2DPortraitState extends State<Live2DPortrait> {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: const Color(0xFFF3F7F1),
-      child: impl.buildLive2DView(),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // 底色兜底：背景图未加载完成时仍是安静的浅色，不闪黑。
+        const ColoredBox(color: Color(0xFFF3F7F1)),
+        Image.asset(
+          'assets/stage/skyline_pitch.jpg',
+          fit: BoxFit.cover,
+          // 画面下方是草地：优先露草皮，人物脚下有落点。
+          alignment: const Alignment(0, 0.35),
+          excludeFromSemantics: true,
+        ),
+        impl.buildLive2DView(),
+      ],
     );
   }
 }

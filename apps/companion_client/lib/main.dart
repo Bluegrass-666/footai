@@ -26,8 +26,11 @@ import 'match_room/proactive_client.dart';
 import 'match_room/recap_api.dart';
 import 'match_room/recap_dialog.dart';
 import 'match_room/snapshot_store.dart';
+import 'presentation/football_art.dart';
+import 'presentation/pitch_backdrop.dart';
 import 'presentation/presentation_mode.dart';
 import 'realtime/realtime_client.dart';
+import 'stage/character_stage.dart';
 import 'stage/stage_controller.dart';
 import 'stage/stage_models.dart';
 import 'stage/live2d_stage.dart';
@@ -473,24 +476,55 @@ class _ResumePageState extends State<ResumePage> {
 
 /// 顶部环境横幅：任何页面都不得隐藏"这不是真实赛事环境"。
 class EnvBanner extends StatelessWidget {
-  const EnvBanner({super.key});
+  const EnvBanner({super.key, this.onDark = false});
+
+  /// 深色底（比赛列表的绿茵背景）上用的配色。
+  final bool onDark;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFEEF0F4),
-        borderRadius: BorderRadius.circular(8),
+        color: onDark ? const Color(0x1FFFFFFF) : const Color(0xFFEEF0F4),
+        borderRadius: BorderRadius.circular(999),
+        border: onDark ? Border.all(color: const Color(0x33FFFFFF)) : null,
       ),
       child: Text(
         '本机开发环境 · 演示数据，无真实赛事',
         textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(fontWeight: FontWeight.w600),
+        style: theme.textTheme.bodySmall?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: onDark ? const Color(0xCCFFFFFF) : null,
+        ),
       ),
     );
   }
+}
+
+/// 进入本场时提交的控制项。未选主队时不提交该字段（保持未选）。
+Map<String, dynamic> entryControlsBody({
+  required String entryMode,
+  String? supportedSide,
+  required String voiceCapability,
+  required int expectedVersion,
+}) {
+  final kinds = entryMode == 'compact'
+      ? ['goal', 'key_decision', 'substitution', 'card', 'correction', 'stage']
+      : ['goal', 'key_decision', 'correction', 'stage'];
+  return {
+    'allow_proactive': true,
+    'proactive_kinds': kinds,
+    'quiet': entryMode == 'quiet',
+    // 默认打开声音；部署不支持声音时保持仅文字。
+    if (voiceCapability != 'off') 'text_only': false,
+    // 防剧透开关已从界面移除：口径固定为 fast（已确认的事件都提醒）。
+    // 候选与未确认事实仍由服务端拦截，不受这个取值影响。
+    'spoiler_mode': 'fast',
+    'supported_side': ?supportedSide,
+    'expected_version': expectedVersion,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -498,7 +532,10 @@ class EnvBanner extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class MatchListPage extends StatefulWidget {
-  const MatchListPage({super.key});
+  const MatchListPage({super.key, this.loader});
+
+  /// 测试注入的比赛列表加载器；生产环境为空，走 facts 接口。
+  final Future<List<MatchInfo>> Function()? loader;
 
   @override
   State<MatchListPage> createState() => _MatchListPageState();
@@ -510,8 +547,10 @@ class _MatchListPageState extends State<MatchListPage> {
   @override
   void initState() {
     super.initState();
-    _future = _load();
+    _future = _fetch();
   }
+
+  Future<List<MatchInfo>> _fetch() => widget.loader?.call() ?? _load();
 
   Future<List<MatchInfo>> _load() async {
     final response = await http
@@ -529,89 +568,200 @@ class _MatchListPageState extends State<MatchListPage> {
 
   void _retry() {
     setState(() {
-      _future = _load();
+      _future = _fetch();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const EnvBanner(),
-                  const SizedBox(height: 12),
-                  const AiIdentityNotice(compact: true),
-                  const SizedBox(height: 24),
-                  Text('选择一场比赛', style: theme.textTheme.titleLarge),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: FutureBuilder<List<MatchInfo>>(
-                      future: _future,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState != ConnectionState.done) {
-                          return const Center(child: Text('正在载入比赛…'));
-                        }
-                        if (snapshot.hasError) {
-                          return Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Text(
-                                '暂时无法载入比赛。这是本机开发环境，服务可能未启动。',
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 12),
-                              OutlinedButton(
-                                onPressed: _retry,
-                                child: const Text('重新载入'),
-                              ),
-                            ],
-                          );
-                        }
-                        final matches = snapshot.data ?? const <MatchInfo>[];
-                        if (matches.isEmpty) {
-                          return const Center(child: Text('当前没有可进入的比赛。'));
-                        }
-                        return ListView.separated(
-                          itemCount: matches.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (context, index) {
-                            final m = matches[index];
-                            return Card(
-                              child: ListTile(
-                                isThreeLine: true,
-                                title: Text(m.title),
-                                subtitle: Text(
-                                  '状态：${m.statusLabel} · ${m.kickoffLabel}\n${m.updatedLabel}',
+      backgroundColor: const Color(0xFF08130C),
+      body: PitchBackdrop(
+        child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const EnvBanner(onDark: true),
+                      const SizedBox(height: 12),
+                      const AiIdentityNotice(
+                        compact: true,
+                        color: Color(0xB3FFFFFF),
+                      ),
+                      const SizedBox(height: 28),
+                      const Text(
+                        '选择一场比赛',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 30,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        '选一场，按你的节奏看。',
+                        style: TextStyle(
+                          color: Color(0x99FFFFFF),
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Expanded(
+                        child: FutureBuilder<List<MatchInfo>>(
+                          future: _future,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState !=
+                                ConnectionState.done) {
+                              return const Center(
+                                child: Text(
+                                  '正在载入比赛…',
+                                  style: TextStyle(color: Color(0xB3FFFFFF)),
                                 ),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => MatchEntryPage(match: m),
+                              );
+                            }
+                            if (snapshot.hasError) {
+                              return Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Text(
+                                    '暂时无法载入比赛。这是本机开发环境，服务可能未启动。',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: Color(0xB3FFFFFF)),
                                   ),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton(
+                                    onPressed: _retry,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: Colors.white,
+                                      side: const BorderSide(
+                                          color: Color(0x66FFFFFF)),
+                                    ),
+                                    child: const Text('重新载入'),
+                                  ),
+                                ],
+                              );
+                            }
+                            final matches =
+                                snapshot.data ?? const <MatchInfo>[];
+                            if (matches.isEmpty) {
+                              return const Center(
+                                child: Text(
+                                  '当前没有可进入的比赛。',
+                                  style: TextStyle(color: Color(0xB3FFFFFF)),
                                 ),
-                              ),
+                              );
+                            }
+                            return ListView.separated(
+                              itemCount: matches.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (context, index) =>
+                                  _MatchCard(match: matches[index]),
                             );
                           },
-                        );
-                      },
-                    ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ),
+    );
+  }
+}
+
+/// 列表里的一场比赛：半透明卡片压在草皮上，状态用色点区分。
+class _MatchCard extends StatelessWidget {
+  const _MatchCard({required this.match});
+
+  final MatchInfo match;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => MatchEntryPage(match: match)),
+        ),
+        child: Ink(
+          padding: const EdgeInsets.fromLTRB(18, 16, 10, 16),
+          decoration: BoxDecoration(
+            color: const Color(0x1FFFFFFF),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0x2EFFFFFF)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      match.title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: _statusColor(match.status),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          match.statusLabel,
+                          style: const TextStyle(
+                            color: Color(0xB3FFFFFF),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${match.kickoffLabel} · ${match.updatedLabel}',
+                      style: const TextStyle(
+                        color: Color(0x8AFFFFFF),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: Color(0x8AFFFFFF)),
+            ],
+          ),
+        ),
       ),
     );
+  }
+}
+
+Color _statusColor(String status) {
+  switch (status) {
+    case 'live':
+      return const Color(0xFFFF6B5E);
+    case 'scheduled':
+      return const Color(0xFFFFC857);
+    default:
+      return const Color(0x66FFFFFF);
   }
 }
 
@@ -636,8 +786,8 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
   /// 两档陪看方式；默认紧凑。
   String _entryMode = 'compact';
 
-  /// 只提醒已经看到的事件；默认关（允许提醒）。
-  bool _protectSeen = false;
+  /// 我的主队：home / away；null 表示未选（不提交）。
+  String? _supportedSide;
 
   @override
   void initState() {
@@ -670,9 +820,6 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
           jsonDecode(response.body) as Map<String, dynamic>,
         );
         // 选择陪看方式本身就是授权：写入类别、安静与防剧透口径。
-        final kinds = _entryMode == 'compact'
-            ? ['goal', 'key_decision', 'substitution', 'card', 'correction', 'stage']
-            : ['goal', 'key_decision', 'correction', 'stage'];
         final patch = await http
             .patch(
               Uri.parse(
@@ -682,15 +829,12 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                 'Content-Type': 'application/json',
                 'X-Watch-Session': session.id,
               },
-              body: jsonEncode({
-                'allow_proactive': true,
-                'proactive_kinds': kinds,
-                'quiet': _entryMode == 'quiet',
-                // 默认打开声音；部署不支持声音时保持仅文字。
-                if (session.voiceCapability != 'off') 'text_only': false,
-                'spoiler_mode': _protectSeen ? 'strict' : 'fast',
-                'expected_version': session.controlVersion,
-              }),
+              body: jsonEncode(entryControlsBody(
+                entryMode: _entryMode,
+                supportedSide: _supportedSide,
+                voiceCapability: session.voiceCapability,
+                expectedVersion: session.controlVersion,
+              )),
             )
             .timeout(const Duration(seconds: 5));
         if (patch.statusCode != 200) {
@@ -721,90 +865,372 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final m = widget.match;
+    final homeStyle = _teamStyleFor(m.home, isHome: true);
+    final awayStyle = _teamStyleFor(m.away, isHome: false);
+
     return Scaffold(
-      appBar: AppBar(title: const Text('进入前确认')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+      backgroundColor: const Color(0xFF08130C),
+      body: PitchBackdrop(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
+                child: Row(
                   children: [
-                    Text(m.title, style: theme.textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    Text('比赛状态：${m.statusLabel}'),
-                    Text('事实状态：${_snapshot?.display ?? '暂无可用状态'}'),
-                    const SizedBox(height: 12),
-                    const AiIdentityNotice(),
-                    const Divider(height: 32),
-                    Text('选择陪看方式', style: theme.textTheme.titleMedium),
-                    RadioGroup<String>(
-                      groupValue: _entryMode,
-                      onChanged: (v) {
-                        if (!_busy && v != null) {
-                          setState(() => _entryMode = v);
-                        }
-                      },
-                      child: Column(
-                        children: [
-                          RadioListTile<String>(
-                            contentPadding: EdgeInsets.zero,
-                            value: 'quiet',
-                            title: const Text('安静陪看'),
-                            subtitle: const Text('不主动聊天、不出声；只提醒进球和判罚'),
-                          ),
-                          RadioListTile<String>(
-                            contentPadding: EdgeInsets.zero,
-                            value: 'compact',
-                            title: const Text('紧凑陪看'),
-                            subtitle: const Text('安静的全部提醒，再加换人'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _protectSeen,
-                      onChanged: _busy
-                          ? null
-                          : (v) => setState(() => _protectSeen = v),
-                      title: const Text('只提醒我已经看到的'),
-                      subtitle: const Text('打开后，没看到的事件不会被主动提醒。'),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text('随时可以结束本场，结束不会被追问原因。'),
-                    const SizedBox(height: 8),
-                    const Text('本场有明确期限：长时间无互动或到达上限后会结束，不会重放内容。'),
-                    const SizedBox(height: 16),
-                    if (_status != null) ...[
-                      Text(_status!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                    ],
-                    SizedBox(
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: _busy ? null : _enter,
-                        child: const Text('进入陪看'),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextButton(
+                    IconButton(
+                      tooltip: '返回',
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('返回比赛列表'),
+                      icon: const Icon(Icons.arrow_back, color: Colors.white),
+                    ),
+                    const Text(
+                      '进入前确认',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            m.title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              height: 1.25,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _HeroCard(
+                            match: m,
+                            snapshot: _snapshot,
+                            homeStyle: homeStyle,
+                            awayStyle: awayStyle,
+                            supportedSide: _supportedSide,
+                            onToggleSide: (side) => setState(() =>
+                                _supportedSide =
+                                    _supportedSide == side ? null : side),
+                          ),
+                          const SizedBox(height: 16),
+                          const AiIdentityNotice(onDark: true),
+                          const SizedBox(height: 22),
+                          const Text(
+                            '选择陪看方式',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Theme(
+                            data: Theme.of(context).copyWith(
+                              radioTheme: RadioThemeData(
+                                fillColor: WidgetStateProperty.resolveWith(
+                                  (states) => states
+                                          .contains(WidgetState.selected)
+                                      ? Colors.white
+                                      : const Color(0x66FFFFFF),
+                                ),
+                              ),
+                            ),
+                            child: RadioGroup<String>(
+                              groupValue: _entryMode,
+                              onChanged: (v) {
+                                if (!_busy && v != null) {
+                                  setState(() => _entryMode = v);
+                                }
+                              },
+                              child: Column(
+                                children: [
+                                  RadioListTile<String>(
+                                    contentPadding: EdgeInsets.zero,
+                                    value: 'quiet',
+                                    title: const Text(
+                                      '安静陪看',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: const Text(
+                                      '不主动聊天、不出声；只提醒进球和判罚',
+                                      style: TextStyle(
+                                          color: Color(0x99FFFFFF)),
+                                    ),
+                                  ),
+                                  RadioListTile<String>(
+                                    contentPadding: EdgeInsets.zero,
+                                    value: 'compact',
+                                    title: const Text(
+                                      '紧凑陪看',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    subtitle: const Text(
+                                      '安静的全部提醒，再加换人',
+                                      style: TextStyle(
+                                          color: Color(0x99FFFFFF)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            '随时可以结束本场。',
+                            style: TextStyle(
+                              color: Color(0x99FFFFFF),
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          if (_status != null) ...[
+                            Text(
+                              _status!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Color(0xB3FFFFFF)),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          SizedBox(
+                            height: 50,
+                            child: ElevatedButton(
+                              onPressed: _busy ? null : _enter,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: const Color(0xFF0B1F14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                textStyle: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              child: const Text('进入陪看'),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xB3FFFFFF),
+                            ),
+                            child: const Text('返回比赛列表'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// 两队球衣与奖杯：标题下方的视觉主体。
+class _HeroCard extends StatelessWidget {
+  const _HeroCard({
+    required this.match,
+    required this.snapshot,
+    required this.homeStyle,
+    required this.awayStyle,
+    required this.supportedSide,
+    required this.onToggleSide,
+  });
+
+  final MatchInfo match;
+  final SnapshotInfo? snapshot;
+  final _TeamStyle homeStyle;
+  final _TeamStyle awayStyle;
+  final String? supportedSide;
+  final ValueChanged<String> onToggleSide;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x26FFFFFF), Color(0x0DFFFFFF)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0x33FFFFFF)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _TeamBadge(
+                  name: match.home,
+                  number: '10',
+                  style: homeStyle,
+                  supported: supportedSide == 'home',
+                  onTap: () => onToggleSide('home'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const TrophyGlyph(size: 46),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0x33000000),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'VS',
+                        style: TextStyle(
+                          color: Color(0x8AFFFFFF),
+                          fontSize: 11,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _TeamBadge(
+                  name: match.away,
+                  number: '7',
+                  style: awayStyle,
+                  supported: supportedSide == 'away',
+                  onTap: () => onToggleSide('away'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Container(height: 1, color: const Color(0x1FFFFFFF)),
+          const SizedBox(height: 12),
+          Text(
+            '比赛状态：${match.statusLabel}',
+            style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 13),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '事实状态：${snapshot?.display ?? '暂无可用状态'}',
+            style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TeamBadge extends StatelessWidget {
+  const _TeamBadge({
+    required this.name,
+    required this.number,
+    required this.style,
+    required this.supported,
+    required this.onTap,
+  });
+
+  final String name;
+  final String number;
+  final _TeamStyle style;
+  final bool supported;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        JerseyGlyph(
+          width: 62,
+          color: style.jersey,
+          numberColor: style.number,
+          number: number,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          name,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        // 送花标定主队：图形 + 文字都能表达状态，读屏用同一个标签。
+        Semantics(
+          button: true,
+          selected: supported,
+          label: supported ? '取消「$name」作为我的主队' : '把「$name」设为主队',
+          excludeSemantics: true,
+          onTap: onTap,
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            // 玫瑰本身就是按钮：选中态靠实心/描边区分，文字只留给读屏。
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: RoseGlyph(size: 40, selected: supported),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TeamStyle {
+  const _TeamStyle(this.jersey, this.number);
+
+  final Color jersey;
+  final Color number;
+}
+
+/// 队色只用于球衣示意，不包含任何俱乐部或球员标识。
+_TeamStyle _teamStyleFor(String team, {required bool isHome}) {
+  switch (team) {
+    case '法国':
+      return const _TeamStyle(Color(0xFF1B3A8C), Colors.white);
+    case '英格兰':
+      return const _TeamStyle(Color(0xFFF2F2F2), Color(0xFFC8102E));
+    case '测试主队':
+      return const _TeamStyle(Color(0xFF2E7D5B), Colors.white);
+    case '测试客队':
+      return const _TeamStyle(Color(0xFF3B4A6B), Colors.white);
+    default:
+      return isHome
+          ? const _TeamStyle(Color(0xFF2E7D5B), Colors.white)
+          : const _TeamStyle(Color(0xFFF2F2F2), Color(0xFF0B1F14));
   }
 }
 
@@ -822,6 +1248,7 @@ class RoomPage extends StatefulWidget {
     this.snapshotStore,
     this.capabilityPlatform,
     this.announcer,
+    this.stageController,
   });
 
   final MatchInfo match;
@@ -841,6 +1268,9 @@ class RoomPage extends StatefulWidget {
 
   /// CP6d：测试注入的播报器；生产环境由房间页建一个接到语义服务的。
   final Announcer? announcer;
+
+  /// 测试注入的舞台控制器；生产环境为空，由房间页按本场会话创建。
+  final StageController? stageController;
 
   @override
   State<RoomPage> createState() => _RoomPageState();
@@ -965,6 +1395,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
 
   /// PR-1：主动提醒轮询与展示。只展示服务端模板文案，不触发声音。
   Timer? _proactiveTimer;
+  // 终场结语播完 10 秒后把左上角状态改成「已结束」。
+  bool _matchEndedShown = false;
+  Timer? _matchEndTimer;
   final List<_BubbleItem> _bubbleQueue = [];
   String? _bubbleText;
   bool _bubbleBusy = false;
@@ -979,11 +1412,12 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   );
 
   /// CP5a：舞台可见性。首次进入默认静态；隐藏本地先生效。
-  late final StageController _stage = StageController(
-    sessionId: _session.id,
-    baseUrl: kDirectorBase,
-    initial: StageConfig.fallback(_session.id),
-  );
+  late final StageController _stage = widget.stageController ??
+      StageController(
+        sessionId: _session.id,
+        baseUrl: kDirectorBase,
+        initial: StageConfig.fallback(_session.id),
+      );
 
   void _onStageChanged() {
     if (mounted) setState(() {});
@@ -1063,6 +1497,13 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
           // 不出声时也给这一条留出阅读时间，不闪一下就换。
           await Future<void>.delayed(const Duration(seconds: 3));
         }
+        // 结语播完再等 10 秒，才把左上角从「进行中」改成「已结束」。
+        if (!_matchEndedShown && isFinalWhistleCopy(item.copy)) {
+          _matchEndTimer?.cancel();
+          _matchEndTimer = Timer(const Duration(seconds: 10), () {
+            if (mounted) setState(() => _matchEndedShown = true);
+          });
+        }
       }
     } finally {
       _bubbleBusy = false;
@@ -1072,6 +1513,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _proactiveTimer?.cancel();
+    _matchEndTimer?.cancel();
     _stage.removeListener(_onStageChanged);
     if (_session.ended) _stage.disposeSession();
     _stage.dispose();
@@ -1326,6 +1768,16 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                     },
               child: const Text('结束本场'),
             ),
+            if (_canSwitchCharacter) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_showCharacterPicker());
+                },
+                child: const Text('更换角色'),
+              ),
+            ],
             const SizedBox(height: 8),
             TextButton(
               onPressed: () {
@@ -1354,6 +1806,41 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 角色入口只在有画面时出现：隐藏或结束后没有画面可换。
+  bool get _canSwitchCharacter {
+    final vis = _effectiveStage;
+    return !_session.ended &&
+        (vis == StageVisibility.static_ || vis == StageVisibility.compact) &&
+        _stage.config.characters.isNotEmpty;
+  }
+
+  /// 更换角色：以文字列出清单与当前选中项，切换后立即生效。
+  Future<void> _showCharacterPicker() async {
+    final config = _stage.config;
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('更换角色'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final c in config.characters)
+              ListTile(
+                title: Text(c.name),
+                selected: c.id == config.characterId,
+                trailing:
+                    c.id == config.characterId ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.of(ctx).pop(c.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await _stage.selectCharacter(picked);
+  }
+
   /// 舞台占位：由级别与模式决定可见性和能否渲染 Live2D。
   Widget _stageWidget() {
     final visibility = _level.showsStage
@@ -1365,8 +1852,14 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
             visibility == StageVisibility.compact) &&
         degradation != 'D3';
     if (canRenderLive2D) {
-      return const Live2DPortrait(
-        modelPath: 'rabbit/rabbit_768_16step.model3.json',
+      final config = _stage.config;
+      return CharacterStage(
+        characterId: config.characterId,
+        characters: config.characters,
+        portraitBuilder: (modelPath, onFailed) => Live2DPortrait(
+          modelPath: modelPath,
+          onLoadFailed: onFailed,
+        ),
       );
     }
     return StagePlaceholder(
@@ -1448,9 +1941,12 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                           away: m.away,
                           homeScore: _snapshot?.scoreHome,
                           awayScore: _snapshot?.scoreAway,
-                          statusLabel: m.statusLabel,
+                          statusLabel:
+                              _matchEndedShown ? '已结束' : m.statusLabel,
+                          speaker: _stage.config.currentCharacter.name,
                           bubble: _bubbleText ??
-                              '嗨，我是球球。第一次一起看球，先看着。',
+                              '嗨，我是${_stage.config.currentCharacter.name}。'
+                                  '第一次一起看球，先看着。',
                           stage: _stageWidget(),
                           ended: _session.ended,
                         ),
@@ -1607,6 +2103,7 @@ class _HeroStage extends StatelessWidget {
     required this.homeScore,
     required this.awayScore,
     required this.statusLabel,
+    required this.speaker,
     required this.bubble,
     required this.stage,
     required this.ended,
@@ -1617,6 +2114,9 @@ class _HeroStage extends StatelessWidget {
   final int? homeScore;
   final int? awayScore;
   final String statusLabel;
+
+  /// 气泡上方显示的角色名：取本场当前角色，不写死。
+  final String speaker;
   final String bubble;
   final Widget stage;
   final bool ended;
@@ -1697,9 +2197,10 @@ class _HeroStage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      '球球',
-                      style: TextStyle(color: Color(0x99FFFFFF), fontSize: 11),
+                    Text(
+                      speaker,
+                      style: const TextStyle(
+                          color: Color(0x99FFFFFF), fontSize: 11),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -1722,6 +2223,9 @@ class _HeroStage extends StatelessWidget {
     );
   }
 }
+
+/// 终场结语的识别标记：服务端结语以「终场哨响」开头。
+bool isFinalWhistleCopy(String copy) => copy.trimLeft().startsWith('终场哨响');
 
 /// 待展示的一条事件气泡；版本在入队时固定，避免会话切换后串版本。
 class _BubbleItem {

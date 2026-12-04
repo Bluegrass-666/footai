@@ -68,10 +68,11 @@ flutter:
       fonts:
         - asset: assets/fonts/NotoSansSC-VF.ttf
 
-  # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  # 舞台背景：角色身后的画面，随包分发，不依赖外部图床。
+  assets:
+    - assets/stage/skyline_pitch.jpg
+    - assets/stage/pitch_wide.jpg
+    - assets/voice/mic_button.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

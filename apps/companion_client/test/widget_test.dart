@@ -1,5 +1,6 @@
 // S3 垂直切片的验收测试：只证明「房间页把关键信息与控制放到位」。
 // 不做联网测试——网络路径由后端 curl 验收覆盖。
+import 'package:companion_client/voice/mic_glyph.dart';
 import 'package:companion_client/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,7 +36,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('结束本场'), findsOneWidget);
     expect(find.textContaining('想问什么'), findsOneWidget);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(find.byType(MicGlyph), findsOneWidget);
   });
 
   testWidgets('房间页：已结束时显示结束态且结束按钮不可再点', (tester) async {

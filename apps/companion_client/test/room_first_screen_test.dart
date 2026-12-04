@@ -2,6 +2,7 @@
 //
 // 来源：docs/acceptance/CP6-web-macos-chrome-20261129.md、-safari-20261129.md
 // 场景对应 openspec/changes/fix-room-first-screen-and-focus/ 的 1.1–1.3。
+import 'package:companion_client/voice/mic_glyph.dart';
 import 'package:companion_client/capabilities/capability_platform.dart';
 import 'package:companion_client/capabilities/capability_probe.dart';
 import 'package:companion_client/main.dart';
@@ -75,7 +76,7 @@ void main() {
       await _pump(tester, size: Size(1280, height));
 
       expect(find.textContaining('想问什么'), findsOneWidget);
-      expect(find.byIcon(Icons.mic), findsOneWidget);
+      expect(find.byType(MicGlyph), findsOneWidget);
     await tester.tap(find.byTooltip('本场操作'));
     await tester.pumpAndSettle();
       expect(find.text('结束本场'), findsOneWidget);

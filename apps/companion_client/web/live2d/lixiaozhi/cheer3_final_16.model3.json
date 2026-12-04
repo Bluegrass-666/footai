@@ -1,0 +1,73 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "cheer3_final_16.moc3",
+		"Textures": [
+			"cheer3_final_16.4096/texture_00.png",
+			"cheer3_final_16.4096/texture_01.png",
+			"cheer3_final_16.4096/texture_02.png",
+			"cheer3_final_16.4096/texture_03.png",
+			"cheer3_final_16.4096/texture_04.png",
+			"cheer3_final_16.4096/texture_05.png"
+		],
+		"Physics": "cheer3_final_16.physics3.json",
+		"DisplayInfo": "cheer3_final_16.cdi3.json",
+		"Expressions": [
+			{
+				"Name": "微笑",
+				"File": "cheer3_final_16.smile.exp3.json"
+			},
+			{
+				"Name": "悲伤",
+				"File": "cheer3_final_16.sad.exp3.json"
+			},
+			{
+				"Name": "生气",
+				"File": "cheer3_final_16.angry.exp3.json"
+			},
+			{
+				"Name": "惊讶",
+				"File": "cheer3_final_16.surprised.exp3.json"
+			}
+		],
+		"Motions": {
+			"Idle": [
+				{
+					"File": "cheer3_final_16.idle.motion3.json"
+				}
+			],
+			"Blink": [
+				{
+					"File": "cheer3_final_16.blink.motion3.json"
+				}
+			],
+			"Nod": [
+				{
+					"File": "cheer3_final_16.nod.motion3.json"
+				}
+			],
+			"Shake": [
+				{
+					"File": "cheer3_final_16.shake.motion3.json"
+				}
+			]
+		}
+	},
+	"Groups": [
+		{
+			"Target": "Parameter",
+			"Name": "EyeBlink",
+			"Ids": [
+				"ParamEyeLOpen",
+				"ParamEyeROpen"
+			]
+		},
+		{
+			"Target": "Parameter",
+			"Name": "LipSync",
+			"Ids": [
+				"ParamMouthOpenY"
+			]
+		}
+	]
+}

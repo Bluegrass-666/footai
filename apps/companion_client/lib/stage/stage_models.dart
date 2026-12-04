@@ -38,6 +38,39 @@ enum StageVisibility {
   }
 }
 
+/// 一个可切换的舞台角色。
+///
+/// 清单由服务端下发，客户端不硬编码可选角色；这里的 fallback 只用于
+/// 服务端不可达时先画出默认角色，不进入可选清单。
+@immutable
+class StageCharacter {
+  const StageCharacter({
+    required this.id,
+    required this.name,
+    required this.resource,
+  });
+
+  final String id;
+  final String name;
+  final String resource;
+
+  /// 服务端不可达或未下发清单时先画出的默认角色；不加入可选清单。
+  static const StageCharacter fallback = StageCharacter(
+    id: 'lixiaozhi',
+    name: '荔小枝',
+    resource: 'lixiaozhi/cheer3_final_16.model3.json',
+  );
+
+  /// 加载失败时的备用角色：体积最小，作为最后的可渲染画面。
+  static const String backupId = 'rabbit';
+
+  factory StageCharacter.fromJson(Map<String, dynamic> json) => StageCharacter(
+        id: (json['character_id'] as String?) ?? '',
+        name: (json['name'] as String?) ?? '',
+        resource: (json['resource'] as String?) ?? '',
+      );
+}
+
 /// 服务端返回的舞台配置。
 @immutable
 class StageConfig {
@@ -49,11 +82,45 @@ class StageConfig {
     this.degradation = 'D0',
     this.derivedFromSession = 'self',
     this.degradedReason,
+    this.characters = const [StageCharacter.fallback],
+    this.characterId = 'lixiaozhi',
   });
 
   final String sessionId;
   final StageVisibility visibility;
   final int version;
+
+  /// 服务端下发的可选角色清单。
+  final List<StageCharacter> characters;
+
+  /// 本场当前角色 id。
+  final String characterId;
+
+  /// 当前应渲染的角色；清单里没有时回到第一个可渲染项。
+  StageCharacter get currentCharacter {
+    for (final c in characters) {
+      if (c.id == characterId) return c;
+    }
+    return characters.isNotEmpty ? characters.first : StageCharacter.fallback;
+  }
+
+  StageConfig copyWith({
+    StageVisibility? visibility,
+    int? version,
+    List<StageCharacter>? characters,
+    String? characterId,
+  }) =>
+      StageConfig(
+        sessionId: sessionId,
+        visibility: visibility ?? this.visibility,
+        version: version ?? this.version,
+        state: state,
+        degradation: degradation,
+        derivedFromSession: derivedFromSession,
+        degradedReason: degradedReason,
+        characters: characters ?? this.characters,
+        characterId: characterId ?? this.characterId,
+      );
 
   /// 表演状态。reaction/focus 在动作门放行前不会出现。
   final String state;
@@ -73,15 +140,28 @@ class StageConfig {
         version: 0,
       );
 
-  factory StageConfig.fromJson(Map<String, dynamic> json) => StageConfig(
-        sessionId: (json['session_id'] as String?) ?? '',
-        visibility: StageVisibility.fromWire(json['visibility'] as String?),
-        version: (json['version'] as num?)?.toInt() ?? 0,
-        state: (json['state'] as String?) ?? 'baseline',
-        degradation: (json['degradation'] as String?) ?? 'D0',
-        derivedFromSession: (json['derived_from_session'] as String?) ?? 'self',
-        degradedReason: json['degraded_reason'] as String?,
-      );
+  factory StageConfig.fromJson(Map<String, dynamic> json) {
+    final rawCharacters = json['characters'];
+    final parsed = rawCharacters is List
+        ? rawCharacters
+            .whereType<Map<String, dynamic>>()
+            .map(StageCharacter.fromJson)
+            .where((c) => c.id.isNotEmpty && c.resource.isNotEmpty)
+            .toList()
+        : const <StageCharacter>[];
+    return StageConfig(
+      sessionId: (json['session_id'] as String?) ?? '',
+      visibility: StageVisibility.fromWire(json['visibility'] as String?),
+      version: (json['version'] as num?)?.toInt() ?? 0,
+      state: (json['state'] as String?) ?? 'baseline',
+      degradation: (json['degradation'] as String?) ?? 'D0',
+      derivedFromSession: (json['derived_from_session'] as String?) ?? 'self',
+      degradedReason: json['degraded_reason'] as String?,
+      characters:
+          parsed.isEmpty ? const [StageCharacter.fallback] : parsed,
+      characterId: (json['character_id'] as String?) ?? 'lixiaozhi',
+    );
+  }
 }
 
 /// 舞台接口的返回值，与 52 §5.5 的约定一致。

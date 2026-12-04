@@ -1,6 +1,7 @@
 // CP6b：房间页的同步状态呈现（w6、w8、w10 的界面部分）。
 //
 // 注入同步器并给固定响应，不走网络、不等计时器。
+import 'package:companion_client/voice/mic_glyph.dart';
 import 'package:companion_client/main.dart';
 import 'package:companion_client/match_room/snapshot_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,7 +60,7 @@ void main() {
     );
 
     expect(find.textContaining('本场已经结束'), findsWidgets);
-    expect(find.byIcon(Icons.mic), findsNothing);
+    expect(find.byType(MicGlyph), findsNothing);
     await tester.tap(find.byTooltip('本场操作'));
     await tester.pumpAndSettle();
     final button =
@@ -75,7 +76,7 @@ void main() {
     await _pumpRoom(tester, store: store);
 
     expect(find.textContaining('想问什么'), findsOneWidget);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(find.byType(MicGlyph), findsOneWidget);
 
     await _unmount(tester);
   });

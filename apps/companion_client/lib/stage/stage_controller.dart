@@ -84,6 +84,53 @@ class StageController extends ChangeNotifier {
     return _report(want);
   }
 
+  /// 切换本场角色：本地先显示，再按版本上报。
+  ///
+  /// 只在本场生效；失败保持原角色，不反复重试，等下一次读取收敛。
+  Future<StageResult> selectCharacter(String id) async {
+    if (id == _config.characterId) return StageResult.applied;
+    if (!_config.characters.any((c) => c.id == id)) {
+      return StageResult.cancelled;
+    }
+    final previous = _config;
+    _config = _config.copyWith(characterId: id);
+    notifyListeners();
+    try {
+      final response = await _client
+          .patch(
+            Uri.parse('$baseUrl/v1/watch-sessions/$sessionId/stage'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'character_id': id,
+              if (previous.version > 0) 'expected_version': previous.version,
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final next = StageConfig.fromJson(
+            jsonDecode(response.body) as Map<String, dynamic>);
+        // 只采用角色相关字段：可见性以本地已生效的选择为准。
+        _config = _config.copyWith(
+          version: next.version,
+          characters: next.characters,
+          characterId: next.characterId,
+        );
+        notifyListeners();
+        return StageResult.applied;
+      }
+      _config = previous;
+      notifyListeners();
+      return response.statusCode == 409
+          ? StageResult.ignoredStale
+          : StageResult.failed;
+    } catch (_) {
+      // 断网：回到原角色，文字与结束不受影响，不重试。
+      _config = previous;
+      notifyListeners();
+      return StageResult.failed;
+    }
+  }
+
   /// 隐藏：不再等待任何检查，立即生效。
   Future<StageResult> hideStage() async {
     _localOverride = StageVisibility.hidden;

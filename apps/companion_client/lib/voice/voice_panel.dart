@@ -13,6 +13,7 @@ import 'package:companion_client/capabilities/capability_probe.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'capture.dart';
+import 'mic_glyph.dart';
 import 'voice_api.dart';
 import 'voice_turn.dart';
 
@@ -323,17 +324,7 @@ class _VoicePanelState extends State<VoicePanel> {
                   _releaseWhileStarting = true;
                 }
               },
-              child: Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: listening
-                      ? const Color(0xFFB3261E)
-                      : const Color(0xFFE5422B),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.mic, color: Colors.white, size: 30),
-              ),
+              child: MicGlyph(size: 64, dimmed: listening),
             ),
           ),
         ),

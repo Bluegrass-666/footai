@@ -1,6 +1,7 @@
 // CP6c：分步入口与降级的界面判定（w11–w15 的界面部分）。
 //
 // 注入假能力平台与假同步器：不联网、不等计时器、不发权限请求。
+import 'package:companion_client/voice/mic_glyph.dart';
 import 'package:companion_client/capabilities/capability_platform.dart';
 import 'package:companion_client/capabilities/capability_probe.dart';
 import 'package:companion_client/main.dart';
@@ -108,8 +109,8 @@ void main() {
     final platform = _FakePlatform(mic: CapabilityState.notSupported);
     await _pumpRoom(tester, store: store, platform: platform);
 
-    await tester.ensureVisible(find.byIcon(Icons.mic));
-    await tester.tap(find.byIcon(Icons.mic));
+    await tester.ensureVisible(find.byType(MicGlyph));
+    await tester.tap(find.byType(MicGlyph));
     await tester.pump();
     await tester.pump();
 

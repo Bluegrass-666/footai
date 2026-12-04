@@ -3,6 +3,7 @@
 // 对应施工设计 §10 的 V1（不点开始无上传）与 V2（许可被拒仍可用文字）。
 import 'dart:async';
 
+import 'package:companion_client/voice/mic_glyph.dart';
 import 'package:companion_client/voice/capture.dart';
 import 'package:companion_client/voice/voice_panel.dart';
 import 'package:companion_client/voice/voice_turn.dart';
@@ -99,7 +100,7 @@ void main() {
     expect(transport.createCalls, 0);
     expect(transport.startCalls, 0);
     expect(transport.frameCalls, 0);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
+    expect(find.byType(MicGlyph), findsOneWidget);
   });
 
   testWidgets('许可被拒时给出说明且文字替代仍在', (tester) async {
@@ -110,7 +111,7 @@ void main() {
       transport: transport,
       capturePort: _DeniedCapture(),
     )));
-    await tester.tap(find.byIcon(Icons.mic));
+    await tester.tap(find.byType(MicGlyph));
     await tester.pumpAndSettle();
 
     expect(transport.createCalls, 1, reason: '回合已创建，但采集失败后应取消');
@@ -126,7 +127,7 @@ void main() {
       capturePort: _GrantingCapture(),
     )));
     final gesture =
-        await tester.startGesture(tester.getCenter(find.byIcon(Icons.mic)));
+        await tester.startGesture(tester.getCenter(find.byType(MicGlyph)));
     await tester.pump();
 
     transport.partials.add('刚才那个月未');

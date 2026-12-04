@@ -1,6 +1,7 @@
 // CP6d：语义结构、顺序与标签的确定性判定（任务 1.1–1.4）。
 // SC13（59 号）：读屏用户能找到并执行"结束本场"，且结束后不再有新增播报。
 
+import 'package:companion_client/voice/mic_glyph.dart';
 import 'package:companion_client/accessibility/semantic_order.dart';
 import 'package:companion_client/capabilities/capability_platform.dart';
 import 'package:companion_client/capabilities/capability_probe.dart';
@@ -95,8 +96,8 @@ void main() {
     await _pump(tester);
 
     expect(find.byType(TextField), findsOneWidget);
-    expect(find.byIcon(Icons.mic), findsOneWidget);
-    expect(find.text('球球'), findsOneWidget);
+    expect(find.byType(MicGlyph), findsOneWidget);
+    expect(find.text('荔小枝'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     handle.dispose();
