@@ -178,7 +178,8 @@ func timelineEventFrom(e ledger.Entry, status string) TimelineEvent {
 
 	switch e.Slot {
 	case ledger.SlotGoalEvent, ledger.SlotCardEvent,
-		ledger.SlotSubstitution, ledger.SlotRefereeDecision:
+		ledger.SlotSubstitution, ledger.SlotRefereeDecision,
+		ledger.SlotPeriodEvent:
 		var p struct {
 			EventKey string `json:"event_key"`
 		}

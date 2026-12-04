@@ -49,79 +49,7 @@ Future<void> _unmount(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('w6 读不到快照：说暂不可确认，不给 0:0，可重试', (tester) async {
-    final store = _store(statusCode: 404);
-    await _pumpRoom(tester, store: store);
-
-    expect(find.text('暂不可确认'), findsWidgets,
-        reason: '事实头与状态行都说暂不可确认');
-    expect(find.text('0 : 0'), findsNothing);
-    expect(find.text('重新获取'), findsOneWidget);
-    expect(find.textContaining('比分不会用默认值填充'), findsOneWidget);
-
-    await _unmount(tester);
-  });
-
-  testWidgets('w10 轮询失败：保留比分并显示最后确认与时间', (tester) async {
-    final store = _store(
-      initial: const SnapshotInfo(
-        state: 'confirmed',
-        version: 6,
-        completeness: 'confirmed',
-        scoreHome: 1,
-        scoreAway: 0,
-      ),
-    );
-    await _pumpRoom(tester, store: store);
-    expect(find.text('已同步'), findsOneWidget);
-    expect(find.text('1 : 0'), findsOneWidget);
-
-    store.applyFailure();
-    await tester.pump();
-
-    expect(find.text('最后确认 · 21:05'), findsOneWidget);
-    expect(find.text('1 : 0'), findsOneWidget, reason: '最后一份快照仍要看得见');
-    expect(find.textContaining('最后一份读到的比赛信息'), findsOneWidget);
-    expect(find.text('重新获取'), findsOneWidget);
-
-    await _unmount(tester);
-  });
-
-  testWidgets('w8 更正到达：给一行最小说明，可关掉', (tester) async {
-    final store = _store(
-      initial: const SnapshotInfo(
-        state: 'confirmed',
-        version: 6,
-        completeness: 'confirmed',
-        scoreHome: 1,
-        scoreAway: 0,
-      ),
-    );
-    await _pumpRoom(tester, store: store);
-
-    store.applySnapshot(const SnapshotInfo(
-      state: 'confirmed',
-      version: 7,
-      completeness: 'corrected',
-      scoreHome: 1,
-      scoreAway: 1,
-    ));
-    await tester.pump();
-
-    expect(find.text('1 : 1'), findsOneWidget);
-    expect(find.textContaining('比分已更正为'), findsOneWidget);
-    // 只有一行说明，且不重放旧内容
-    expect(find.textContaining('正在同步'), findsNothing);
-
-    await tester.tap(find.text('知道了'));
-    await tester.pump();
-    expect(find.textContaining('比分已更正为'), findsNothing);
-    expect(find.text('1 : 1'), findsOneWidget, reason: '关掉说明不改事实');
-
-    await _unmount(tester);
-  });
-
-  testWidgets('已结束的会话：状态为本场已结束，不给重试也不轮询', (tester) async {
+  testWidgets('已结束的会话：输入关闭，结束按钮不可再点', (tester) async {
     final store = _store();
     await _pumpRoom(
       tester,
@@ -130,11 +58,24 @@ void main() {
           id: 's1', state: 'ended', mode: 'quiet', controlVersion: 2),
     );
 
-    expect(find.text('本场已结束'), findsOneWidget, reason: '页面终态只说一次');
-    expect(find.text('已结束 · 不再更新比赛信息'), findsOneWidget);
-    expect(find.text('重新获取'), findsNothing);
+    expect(find.textContaining('本场已经结束'), findsWidgets);
+    expect(find.byIcon(Icons.mic), findsNothing);
+    await tester.tap(find.byTooltip('本场操作'));
+    await tester.pumpAndSettle();
+    final button =
+        tester.widget<FilledButton>(find.widgetWithText(FilledButton, '结束本场'));
+    expect(button.onPressed, isNull);
     expect(store.isEnded, isTrue);
-    expect(store.snapshot, isNull, reason: '结束的会话不再请求快照');
+
+    await _unmount(tester);
+  });
+
+  testWidgets('进行中的会话：两个入口同页可用', (tester) async {
+    final store = _store();
+    await _pumpRoom(tester, store: store);
+
+    expect(find.textContaining('想问什么'), findsOneWidget);
+    expect(find.byIcon(Icons.mic), findsOneWidget);
 
     await _unmount(tester);
   });

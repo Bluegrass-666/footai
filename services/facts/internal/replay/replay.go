@@ -1,7 +1,7 @@
 // Package replay 解析合成事实流脚本，并转换为账本候选批次。
 //
 // 合同（openspec: fact-stream-ingestion）：
-//   - 只接受 match_stage / goal_event / match_end 与 upsert / correct / retract；
+//   - 只接受已登记的六个事件槽位与 match_stage / match_end，以及 upsert / correct / retract；
 //   - 只产出候选，确认与投影由既有账本规则决定；
 //   - 操作标识由来源、脚本版本、动作与事件稳定键组成，重排或重复投递不产生第二条。
 //
@@ -60,6 +60,7 @@ var allowedSlots = map[ledger.Slot]bool{
 	ledger.SlotCardEvent:       true,
 	ledger.SlotSubstitution:    true,
 	ledger.SlotRefereeDecision: true,
+	ledger.SlotPeriodEvent:     true,
 }
 
 var allowedActions = map[string]bool{
@@ -158,7 +159,8 @@ func Parse(raw []byte) (*Script, []Operation, error) {
 func stableKey(slot ledger.Slot, payload json.RawMessage) (string, error) {
 	switch slot {
 	case ledger.SlotGoalEvent, ledger.SlotCardEvent,
-		ledger.SlotSubstitution, ledger.SlotRefereeDecision:
+		ledger.SlotSubstitution, ledger.SlotRefereeDecision,
+		ledger.SlotPeriodEvent:
 		var p struct {
 			EventKey string `json:"event_key"`
 		}

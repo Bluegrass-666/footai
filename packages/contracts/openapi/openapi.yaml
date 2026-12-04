@@ -1,8 +1,20 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.9.0
+  version: 2.12.0
   description: |
+    契约版本 2.12.0（阶段事件增量，向后兼容）：新增可累加槽位 `period_event`
+    （`phase=half_time|stoppage`，带 `half` 与 `minute`），用于「进入中场休息」
+    「进入补时阶段」；主动提醒类别增加 `stage`。不改动互斥的 `match_stage`。
+    2.11.0 的进球播报语义不变。
+
+    契约版本 2.11.0（进球播报增量，向后兼容）：快照 `recent_changes` 的事件详情
+    增加 `assist`，与 `player` 一起来自已确认的进球载荷；主动提醒的进球文案
+    在有球员时播报进球者与助攻者。2.10.0 的其余语义不变。
+
+    契约版本 2.10.0（UX-2 增量，向后兼容）：主动提醒类别增加 `card`（黄牌/两黄），
+    紧凑模式覆盖每一个新事件；2.9.0 的其余语义不变。
+
     契约版本 2.9.0（UX-1 增量，向后兼容）：主动提醒类别增加 `substitution`；
     安静不再作为服务端主动抑制条件（由用户类别控制）。2.8.0 的收束语义不变。
 
@@ -3191,10 +3203,10 @@ components:
         event_key: { type: string }
         slot:
           type: string
-          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision, period_event]
         kind:
           type: string
-          enum: [goal, stage, end, card, substitution, decision]
+          enum: [goal, stage, end, card, substitution, decision, period]
         detail:
           $ref: "#/components/schemas/EventDetail"
         status:
@@ -3217,7 +3229,7 @@ components:
       properties:
         slot:
           type: string
-          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision, period_event]
         reason: { type: string }
         position: { type: integer, minimum: 1 }
 
@@ -3229,6 +3241,17 @@ components:
           type: string
           enum: [yellow, second_yellow, red]
         player: { type: string }
+        assist:
+          type: string
+          description: 助攻者；仅进球事件有值，来自已确认载荷，缺失时不补。
+        phase:
+          type: string
+          enum: [half_time, stoppage]
+          description: 阶段事件类型；仅 period_event 有值。
+        half:
+          type: integer
+          enum: [1, 2]
+          description: 阶段事件所属半场；仅 period_event 有值。
         player_in: { type: string }
         player_out: { type: string }
         decision:
@@ -3245,10 +3268,10 @@ components:
         event_key: { type: string }
         slot:
           type: string
-          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision, period_event]
         kind:
           type: string
-          enum: [goal, stage, end, card, substitution, decision]
+          enum: [goal, stage, end, card, substitution, decision, period]
         status:
           type: string
           enum: [confirmed, corrected]
@@ -3271,10 +3294,10 @@ components:
         event_key: { type: string }
         slot:
           type: string
-          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+          enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision, period_event]
         kind:
           type: string
-          enum: [goal, stage, end, card, substitution, decision]
+          enum: [goal, stage, end, card, substitution, decision, period]
         status:
           type: string
           enum: [confirmed, corrected, retracted]
@@ -3295,7 +3318,7 @@ components:
         match_id: { type: string }
         slot:
           type: string
-          enum: [match_stage, goal_event, match_end]
+          enum: [match_stage, goal_event, match_end, period_event]
         status:
           type: string
           enum: [collecting, waiting, resolved, abandoned]
@@ -3391,7 +3414,7 @@ components:
           description: 允许的主动提醒类别子集；默认 ["goal"]。
           items:
             type: string
-            enum: [goal, key_decision, substitution, correction]
+            enum: [goal, key_decision, substitution, card, correction, stage]
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
@@ -3457,7 +3480,7 @@ components:
           type: array
           items:
             type: string
-            enum: [goal, key_decision, substitution, correction]
+            enum: [goal, key_decision, substitution, card, correction, stage]
         spoiler_mode:
           type: string
           enum: [strict, balanced, fast]
@@ -3910,7 +3933,7 @@ components:
             properties:
               slot:
                 type: string
-                enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+                enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision, period_event]
               position: { type: integer, minimum: 1 }
               summary: { type: string }
               minute: { type: [integer, "null"] }
@@ -3922,7 +3945,7 @@ components:
             properties:
               slot:
                 type: string
-                enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision]
+                enum: [match_stage, goal_event, match_end, card_event, substitution, referee_decision, period_event]
               reason:
                 type: string
                 enum: [conflict, pending, ineligible]

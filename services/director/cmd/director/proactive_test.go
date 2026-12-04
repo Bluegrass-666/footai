@@ -39,6 +39,21 @@ func TestProactiveCopy(t *testing.T) {
 		t.Fatalf("进球文案不对: %s", got)
 	}
 
+	scorer := source.RecentChange{Slot: "goal_event", Status: "confirmed",
+		Detail: &source.EventDetail{Player: "Kylian Mbappé"}}
+	if got := proactiveCopyFor(scorer, intPtr(4), intPtr(5)); got != "Kylian Mbappé进球，主队 4:5 客队。" {
+		t.Fatalf("带球员的进球文案不对: %s", got)
+	}
+
+	assisted := source.RecentChange{Slot: "goal_event", Status: "confirmed",
+		Detail: &source.EventDetail{Player: "Kylian Mbappé", Assist: "Michael Olise"}}
+	if got := proactiveCopyFor(assisted, intPtr(4), intPtr(5)); got != "Kylian Mbappé进球，Michael Olise助攻，主队 4:5 客队。" {
+		t.Fatalf("带助攻的进球文案不对: %s", got)
+	}
+	if got := proactiveCopyFor(assisted, nil, nil); got != "进球确认了，比分还在核对。" {
+		t.Fatalf("缺比分时不应猜: %s", got)
+	}
+
 	redTeam := "home"
 	red := source.RecentChange{Slot: "card_event", Status: "confirmed",
 		Team: &redTeam, Detail: &source.EventDetail{Card: "red"}}
@@ -52,9 +67,26 @@ func TestProactiveCopy(t *testing.T) {
 		t.Fatalf("点球文案不对: %s", got)
 	}
 
+	half := source.RecentChange{Slot: "period_event", Status: "confirmed",
+		Detail: &source.EventDetail{Phase: "half_time", Half: 1}}
+	if got := proactiveCopyFor(half, nil, nil); got != "上半场结束，进入中场休息。" {
+		t.Fatalf("中场休息文案不对: %s", got)
+	}
+
+	stop2 := source.RecentChange{Slot: "period_event", Status: "confirmed",
+		Detail: &source.EventDetail{Phase: "stoppage", Half: 2}}
+	if got := proactiveCopyFor(stop2, nil, nil); got != "下半场进入补时阶段。" {
+		t.Fatalf("补时文案不对: %s", got)
+	}
+
 	corr := source.RecentChange{Slot: "goal_event", Status: "corrected"}
 	if got := proactiveCopyFor(corr, intPtr(1), intPtr(1)); got != "此前那条已更正，现比分 1:1。" {
 		t.Fatalf("更正文案不对: %s", got)
+	}
+
+	end := source.RecentChange{Slot: "match_end", Status: "confirmed"}
+	if got := proactiveCopyFor(end, intPtr(4), intPtr(6)); got != matchEndCopy {
+		t.Fatalf("终场结语不对: %s", got)
 	}
 
 	ret := source.RecentChange{Slot: "goal_event", Status: "retracted"}
@@ -64,10 +96,10 @@ func TestProactiveCopy(t *testing.T) {
 }
 
 func TestClassifyKeyEvents(t *testing.T) {
-	all := map[string]bool{"goal": true, "key_decision": true, "substitution": true, "correction": true}
+	all := map[string]bool{"goal": true, "key_decision": true, "substitution": true, "card": true, "correction": true, "stage": true}
 
 	goal := source.RecentChange{EventKey: "g", Slot: "goal_event", Status: "confirmed"}
-	if c, ok := classify(goal, all); !ok || c.category != "goal" || c.priority != 4 {
+	if c, ok := classify(goal, all); !ok || c.category != "goal" || c.priority != 5 {
 		t.Fatalf("进球分类不对: %+v %v", c, ok)
 	}
 
@@ -78,9 +110,12 @@ func TestClassifyKeyEvents(t *testing.T) {
 	}
 
 	yellow := source.RecentChange{EventKey: "y", Slot: "card_event", Status: "confirmed",
-		Detail: &source.EventDetail{Card: "yellow"}}
-	if _, ok := classify(yellow, all); ok {
-		t.Fatal("黄牌不应触发")
+		Detail: &source.EventDetail{Card: "yellow", Player: "张三"}}
+	if c, ok := classify(yellow, all); !ok || c.category != "card" || c.priority != 3 {
+		t.Fatalf("黄牌应归入 card: %+v %v", c, ok)
+	}
+	if _, ok := classify(yellow, map[string]bool{"goal": true}); ok {
+		t.Fatal("未授权 card 不应触发")
 	}
 
 	pen := source.RecentChange{EventKey: "p", Slot: "referee_decision", Status: "confirmed",
@@ -98,11 +133,43 @@ func TestClassifyKeyEvents(t *testing.T) {
 		t.Fatal("未授权 substitution 不应触发")
 	}
 
+	end := source.RecentChange{EventKey: "end:finished", Slot: "match_end", Status: "confirmed"}
+	if c, ok := classify(end, all); !ok || c.category != "stage" || c.priority != 0 {
+		t.Fatalf("终场应归入 stage 且排最后: %+v %v", c, ok)
+	}
+
+	period := source.RecentChange{EventKey: "p", Slot: "period_event", Status: "confirmed",
+		Detail: &source.EventDetail{Phase: "half_time", Half: 1}}
+	if c, ok := classify(period, all); !ok || c.category != "stage" || c.priority != 6 {
+		t.Fatalf("阶段事件分类不对: %+v %v", c, ok)
+	}
+	if _, ok := classify(period, map[string]bool{"goal": true}); ok {
+		t.Fatal("未授权 stage 不应触发")
+	}
+
 	corr := source.RecentChange{EventKey: "g", Slot: "goal_event", Status: "corrected"}
 	if c, ok := classify(corr, all); !ok || c.category != "correction" {
 		t.Fatalf("更正分类不对: %+v %v", c, ok)
 	}
 	if _, ok := classify(corr, map[string]bool{"goal": true}); ok {
 		t.Fatal("未授权 correction 不应触发")
+	}
+}
+
+func TestScoreByGoal(t *testing.T) {
+	home, away := "home", "away"
+	cands := []candidate{
+		{category: "goal", change: source.RecentChange{EventKey: "goal:g9", Status: "confirmed",
+			Team: &home, Position: 40}},
+		{category: "goal", change: source.RecentChange{EventKey: "goal:g10", Status: "confirmed",
+			Team: &away, Position: 41}},
+	}
+	h, a := 4, 6
+	scores := scoreByGoal(cands, &h, &a)
+	if got := scores["goal:g9"]; got != [2]int{4, 5} {
+		t.Fatalf("第一粒应为 4:5，得到 %v", got)
+	}
+	if got := scores["goal:g10"]; got != [2]int{4, 6} {
+		t.Fatalf("第二粒应为 4:6，得到 %v", got)
 	}
 }

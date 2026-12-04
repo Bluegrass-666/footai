@@ -59,7 +59,8 @@ func TestProjectIgnoresNonGoalEvents(t *testing.T) {
 }
 
 func TestSlotClassification(t *testing.T) {
-	additive := []Slot{SlotGoalEvent, SlotCardEvent, SlotSubstitution, SlotRefereeDecision}
+	additive := []Slot{SlotGoalEvent, SlotCardEvent, SlotSubstitution, SlotRefereeDecision,
+		SlotPeriodEvent}
 	for _, s := range additive {
 		if !IsAdditiveSlot(s) {
 			t.Fatalf("%s 应为可累加事件", s)
@@ -71,7 +72,24 @@ func TestSlotClassification(t *testing.T) {
 		}
 	}
 	if Kind(SlotCardEvent) != "card" || Kind(SlotSubstitution) != "substitution" ||
-		Kind(SlotRefereeDecision) != "decision" {
+		Kind(SlotRefereeDecision) != "decision" || Kind(SlotPeriodEvent) != "period" {
 		t.Fatal("kind 映射不符合契约")
+	}
+}
+
+func TestValidatePeriodPayload(t *testing.T) {
+	ok := json.RawMessage(`{"phase":"stoppage","half":2,"minute":90,"event_key":"p1"}`)
+	if err := ValidatePayload(SlotPeriodEvent, ok); err != nil {
+		t.Fatalf("合法阶段事件被拒绝: %v", err)
+	}
+	for _, bad := range []string{
+		`{"phase":"halftime","half":1,"minute":45,"event_key":"p1"}`,
+		`{"phase":"stoppage","half":3,"minute":90,"event_key":"p1"}`,
+		`{"phase":"stoppage","half":1,"minute":-1,"event_key":"p1"}`,
+		`{"phase":"half_time","half":1,"minute":45}`,
+	} {
+		if err := ValidatePayload(SlotPeriodEvent, json.RawMessage(bad)); err == nil {
+			t.Fatalf("非法阶段事件应被拒绝: %s", bad)
+		}
 	}
 }

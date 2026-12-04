@@ -21,13 +21,15 @@ const (
 	SlotCardEvent       Slot = "card_event"
 	SlotSubstitution    Slot = "substitution"
 	SlotRefereeDecision Slot = "referee_decision"
+	SlotPeriodEvent     Slot = "period_event"
 )
 
 // IsAdditiveSlot 报告槽位是否为可累加事件：不同 event_key 并存，
 // 同键同内容去重，同键矛盾进冲突。状态槽位（阶段、终场）返回 false。
 func IsAdditiveSlot(s Slot) bool {
 	switch s {
-	case SlotGoalEvent, SlotCardEvent, SlotSubstitution, SlotRefereeDecision:
+	case SlotGoalEvent, SlotCardEvent, SlotSubstitution, SlotRefereeDecision,
+		SlotPeriodEvent:
 		return true
 	default:
 		return false
@@ -49,6 +51,8 @@ func Kind(s Slot) string {
 		return "substitution"
 	case SlotRefereeDecision:
 		return "decision"
+	case SlotPeriodEvent:
+		return "period"
 	default:
 		return "event"
 	}
@@ -88,12 +92,22 @@ type GoalPayload struct {
 	Team     string `json:"team"`
 	Minute   int    `json:"minute"`
 	Player   string `json:"player,omitempty"`
+	Assist   string `json:"assist,omitempty"`
 	EventKey string `json:"event_key"`
 }
 
 // StagePayload 是比赛阶段载荷。
 type StagePayload struct {
 	Stage string `json:"stage"`
+}
+
+// PeriodPayload 是比赛阶段提示事件：中场休息与补时。
+// 与 match_stage 不同，它是可累加事件，不改变比赛状态。
+type PeriodPayload struct {
+	Phase    string `json:"phase"` // half_time | stoppage
+	Half     int    `json:"half"`  // 1 | 2
+	Minute   int    `json:"minute"`
+	EventKey string `json:"event_key"`
 }
 
 // EndPayload 是终场/取消载荷。
@@ -154,6 +168,24 @@ func ValidatePayload(slot Slot, raw json.RawMessage) error {
 		}
 		if p.EventKey == "" {
 			return fmt.Errorf("进球缺少 event_key")
+		}
+		return nil
+	case SlotPeriodEvent:
+		var p PeriodPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return fmt.Errorf("阶段事件载荷非法: %w", err)
+		}
+		if p.Phase != "half_time" && p.Phase != "stoppage" {
+			return fmt.Errorf("阶段事件取值未知: %s", p.Phase)
+		}
+		if p.Half != 1 && p.Half != 2 {
+			return fmt.Errorf("阶段事件半场必须是 1 或 2")
+		}
+		if p.Minute < 0 || p.Minute > 130 {
+			return fmt.Errorf("阶段事件分钟超出范围")
+		}
+		if p.EventKey == "" {
+			return fmt.Errorf("阶段事件缺少 event_key")
 		}
 		return nil
 	case SlotMatchStage:

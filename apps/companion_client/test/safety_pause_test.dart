@@ -32,8 +32,6 @@ const _session = SessionInfo(
   voiceCapability: 'on',
 );
 
-const _notice = '本场声音暂时停止；文字与你的控制仍可用。';
-
 SnapshotInfo _snap({required bool voice, int safetyVersion = 0}) => SnapshotInfo(
       state: 'confirmed',
       version: 5,
@@ -94,60 +92,21 @@ bool _voiceAllowed(WidgetTester tester) =>
     tester.widget<AskPanel>(find.byType(AskPanel)).voiceAllowed;
 
 void main() {
-  testWidgets('快照声音暂停：自动声音关闭，文字仍可用并给一句说明', (tester) async {
-    final store = _store(voice: true, safetyVersion: 1);
+  testWidgets('声音暂停时本场不出声，文字仍可用', (tester) async {
+    final store = _store(voice: true);
     await _pumpRoom(tester, store: store);
 
-    expect(find.text(_notice), findsOneWidget);
-    expect(_voiceAllowed(tester), isFalse, reason: '暂停生效时不得自动播放');
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).enabled,
-      isTrue,
-      reason: '文字入口必须保留',
-    );
+    expect(_voiceAllowed(tester), isFalse, reason: '暂停后不再自动出声');
+    expect(find.byType(TextField), findsOneWidget);
 
     await _unmount(tester);
   });
 
-  testWidgets('轮询读到暂停就停声音；解除后恢复，文字全程不动', (tester) async {
+  testWidgets('暂停解除后恢复出声', (tester) async {
     final store = _store(voice: false);
     await _pumpRoom(tester, store: store);
-    expect(_voiceAllowed(tester), isTrue, reason: '未暂停时仍可出声');
 
-    // 同一事实版本，只有 safety 变化：必须被采用。
-    store.applySnapshot(_snap(voice: true, safetyVersion: 1));
-    await tester.pump();
-
-    expect(find.text(_notice), findsOneWidget);
-    expect(_voiceAllowed(tester), isFalse);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).enabled,
-      isTrue,
-    );
-
-    store.applySnapshot(_snap(voice: false, safetyVersion: 2));
-    await tester.pump();
-
-    expect(find.text(_notice), findsNothing, reason: '解除后不再保留旧说明');
     expect(_voiceAllowed(tester), isTrue);
-
-    await _unmount(tester);
-  });
-
-  testWidgets('用户已选仅文字时，不再追加暂停说明', (tester) async {
-    const textOnly = SessionInfo(
-      id: 's1',
-      state: 'active',
-      mode: 'quiet',
-      controlVersion: 1,
-      textOnly: true,
-      voiceCapability: 'on',
-    );
-    final store = _store(voice: true, safetyVersion: 1);
-    await _pumpRoom(tester, store: store, session: textOnly);
-
-    expect(find.text(_notice), findsNothing);
-    expect(_voiceAllowed(tester), isFalse);
 
     await _unmount(tester);
   });

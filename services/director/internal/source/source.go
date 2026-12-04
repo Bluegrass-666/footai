@@ -152,6 +152,9 @@ type RecentChange struct {
 type EventDetail struct {
 	Card      string `json:"card"`
 	Player    string `json:"player"`
+	Assist    string `json:"assist"`
+	Phase     string `json:"phase"`
+	Half      int    `json:"half"`
 	PlayerIn  string `json:"player_in"`
 	PlayerOut string `json:"player_out"`
 	Decision  string `json:"decision"`

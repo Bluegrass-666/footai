@@ -17,6 +17,7 @@ import 'audio_player.dart';
 import 'measure.dart';
 import 'playback_reporter.dart';
 import '../stage/live2d_state.dart';
+import '../voice/voice_panel.dart';
 
 /// 文字提问面板。
 class AskPanel extends StatefulWidget {
@@ -101,6 +102,12 @@ class AskPanelState extends State<AskPanel> {
   bool _speaking = false;
   final List<_SpeechSegment> _queue = <_SpeechSegment>[];
 
+  /// 主动提醒的播报队列：按顺序播，但下一段在当前段播放时就开始合成，
+  /// 保证每个新事件都被念到，段与段之间不留合成等待。
+  final List<_SystemSpeechJob> _systemJobs = <_SystemSpeechJob>[];
+  bool _systemSpeaking = false;
+  Completer<void>? _systemSpeechDone;
+
   /// 本次回答之后可以关掉的已保存内容；来源说明由服务端给出。
   List<RecallItem> _recallItems = const [];
   String _recallNote = '';
@@ -153,6 +160,8 @@ class AskPanelState extends State<AskPanel> {
   @override
   void dispose() {
     _player.stop();
+    final systemDone = _systemSpeechDone;
+    if (systemDone != null && !systemDone.isCompleted) systemDone.complete();
     _timeoutTimer?.cancel();
     _voiceWaitTimer?.cancel();
     _eventsSub?.cancel();
@@ -226,6 +235,12 @@ class AskPanelState extends State<AskPanel> {
   /// 本地静音并作废本回合剩余音频；播放中时上报 stopped。
   void _revokeAudio(String reason) {
     _player.stop();
+    final systemDone = _systemSpeechDone;
+    if (systemDone != null && !systemDone.isCompleted) systemDone.complete();
+    for (final job in _systemJobs) {
+      if (job.done != null && !job.done!.isCompleted) job.done!.complete();
+    }
+    _systemJobs.clear();
     _queue.clear();
     _speaking = false;
     _audioRevoked = true;
@@ -243,7 +258,111 @@ class AskPanelState extends State<AskPanel> {
   }
 
   /// 播报一段系统模板文案（主动提醒）。失败只返回 false，不影响文字。
+  ///
+  /// 多条提醒按到达顺序排队，一条播完再播下一条：同一分钟内出现进球、
+  /// 换人等事件时，每条都要被念出来，不能互相打断。
   Future<bool> speakSystemText(
+    String text, {
+    required String turnId,
+    required int controlVersion,
+    required int factVersion,
+  }) {
+    final chunks = _speechChunks(text);
+    if (chunks.isEmpty) return Future<bool>.value(false);
+    final done = Completer<void>();
+    for (var i = 0; i < chunks.length; i++) {
+      _systemJobs.add(_SystemSpeechJob(
+        chunks[i],
+        '$turnId-$i',
+        controlVersion,
+        factVersion,
+        i == chunks.length - 1 ? done : null,
+      ));
+    }
+    unawaited(_pumpSystemSpeech());
+    return done.future.then((_) => true);
+  }
+
+  /// 单条队列：当前段在播时，下一段已在合成，跨事件也无合成等待。
+  Future<void> _pumpSystemSpeech() async {
+    if (_systemSpeaking) return;
+    _systemSpeaking = true;
+    try {
+      Future<String?>? pending;
+      while (_systemJobs.isNotEmpty && !_audioRevoked) {
+        final job = _systemJobs.first;
+        pending ??= _postSystemSpeech(
+          job.text,
+          turnId: job.turnId,
+          controlVersion: job.controlVersion,
+          factVersion: job.factVersion,
+        );
+        final speechId = await pending;
+        _systemJobs.removeAt(0);
+        pending = _systemJobs.isEmpty
+            ? null
+            : _postSystemSpeech(
+                _systemJobs.first.text,
+                turnId: _systemJobs.first.turnId,
+                controlVersion: _systemJobs.first.controlVersion,
+                factVersion: _systemJobs.first.factVersion,
+              );
+        if (speechId != null && !_audioRevoked) {
+          await _playSystemAudio(speechId);
+        }
+        if (job.done != null && !job.done!.isCompleted) job.done!.complete();
+      }
+    } finally {
+      _systemSpeaking = false;
+    }
+  }
+
+  /// 把长文案切成短句：单条合成的时长上限有限，长结语一次合成会被拒绝。
+  /// 只在句末标点断开，不改变原文；短句合并到约 26 字，避免碎成一地。
+  static List<String> _speechChunks(String text, {int maxChars = 26}) {
+    final sentences = <String>[];
+    final buf = StringBuffer();
+    const stops = '。！？；!?;';
+    for (final rune in text.runes) {
+      final ch = String.fromCharCode(rune);
+      buf.write(ch);
+      if (stops.contains(ch)) {
+        final s = buf.toString().trim();
+        if (s.isNotEmpty) sentences.add(s);
+        buf.clear();
+      }
+    }
+    final tail = buf.toString().trim();
+    if (tail.isNotEmpty) sentences.add(tail);
+
+    final chunks = <String>[];
+    var current = '';
+    for (final s in sentences) {
+      if (current.isEmpty) {
+        current = s;
+      } else if ((current + s).runes.length <= maxChars) {
+        current += s;
+      } else {
+        chunks.add(current);
+        current = s;
+      }
+    }
+    if (current.isNotEmpty) chunks.add(current);
+
+    // 没有标点的超长句再按字数硬切，保证每条都在合成上限内。
+    final out = <String>[];
+    for (final chunk in chunks) {
+      final runes = chunk.runes.toList();
+      for (var i = 0; i < runes.length; i += maxChars) {
+        final end = (i + maxChars < runes.length) ? i + maxChars : runes.length;
+        out.add(String.fromCharCodes(runes.sublist(i, end)));
+      }
+    }
+    return out;
+  }
+
+  /// 只负责合成，返回语音包 id；失败返回 null，由调用方跳过这一段。
+  Future<String?> _postSystemSpeech(
     String text, {
     required String turnId,
     required int controlVersion,
@@ -266,18 +385,34 @@ class AskPanelState extends State<AskPanel> {
               'lang': 'zh',
             }),
           )
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode != 202) return false;
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 202) return null;
       final body = jsonDecode(response.body) as Map<String, dynamic>;
       final speechId = body['speech_id'] as String?;
-      if (speechId == null || speechId.isEmpty) return false;
+      if (speechId == null || speechId.isEmpty) return null;
+      return speechId;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 播完一段；30 秒兜底，避免单段异常卡住整个队列。
+  Future<void> _playSystemAudio(String speechId) async {
+    final done = Completer<void>();
+    _systemSpeechDone = done;
+    void settle() {
+      if (!done.isCompleted) done.complete();
+    }
+
+    try {
       await _player.play(
         speechAudioUrl(speechId, widget.sessionId),
-        onError: () {},
+        onEnded: settle,
+        onError: settle,
       );
-      return true;
-    } catch (_) {
-      return false;
+      await done.future.timeout(const Duration(seconds: 30), onTimeout: () {});
+    } finally {
+      _systemSpeechDone = null;
     }
   }
 
@@ -600,36 +735,70 @@ class AskPanelState extends State<AskPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 16),
-        Text('文字提问', style: theme.textTheme.titleSmall),
         const SizedBox(height: 8),
-        TextField(
-          controller: _text,
-          enabled: !_disabled,
-          maxLines: 3,
-          textInputAction: TextInputAction.newline,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            labelText: '想问什么',
-            hintText: '问一句，或采用刚才那段语音',
-          ),
+        ValueListenableBuilder<String>(
+          valueListenable: voiceInputStatus,
+          builder: (context, voiceStatus, _) {
+            final line = voiceStatus.isNotEmpty ? voiceStatus : _status;
+            return Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFE5422B),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
-        const SizedBox(height: 8),
-        if (!_disabled)
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (!_inFlight && !_speaking)
-                FilledButton(onPressed: _send, child: const Text('发送')),
-              if (_inFlight || _speaking)
-                TextButton(onPressed: _stop, child: const Text('停止')),
-            ],
-          ),
-        if (_status.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(_status, style: theme.textTheme.bodySmall),
-        ],
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _text,
+                enabled: !_disabled,
+                maxLines: 1,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _send(),
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  hintText: '想问什么',
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(vertical: 8),
+                ),
+              ),
+            ),
+            if (!_disabled)
+              IconButton(
+                onPressed: _inFlight || _speaking ? _stop : _send,
+                tooltip: _inFlight || _speaking ? '停止' : '发送',
+                icon: Icon(
+                  _inFlight || _speaking
+                      ? Icons.stop
+                      : Icons.keyboard_return,
+                  color: Colors.black,
+                ),
+              ),
+          ],
+        ),
+        Container(
+          height: 2,
+          color: Colors.black,
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+        ),
         if (_answer != null) ...[
           const SizedBox(height: 8),
           Text(_answer!, style: theme.textTheme.bodyLarge),
@@ -699,4 +868,21 @@ class _SpeechSegment {
   final String speechId;
   final int index;
   final int count;
+}
+
+/// 一段待播报的系统文案；版本在入队时固定，避免会话切换后串版本。
+class _SystemSpeechJob {
+  const _SystemSpeechJob(
+    this.text,
+    this.turnId,
+    this.controlVersion,
+    this.factVersion,
+    this.done,
+  );
+
+  final String text;
+  final String turnId;
+  final int controlVersion;
+  final int factVersion;
+  final Completer<void>? done;
 }

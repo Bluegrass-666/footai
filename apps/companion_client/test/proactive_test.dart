@@ -47,12 +47,13 @@ void main() {
         headers: {'content-type': 'application/json; charset=utf-8'},
       );
     });
-    const action = ProactiveAction(
+    final action = ProactiveAction(
       actionId: 'a1',
       state: 'queued',
       intent: 'key_fact',
       controlVersion: 3,
       factVersion: 9,
+      createdAt: DateTime(2026, 12, 3, 16),
       copy: '进球确认了。',
     );
     final ok = await deliverAction('s1', action,

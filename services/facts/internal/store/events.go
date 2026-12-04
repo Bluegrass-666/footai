@@ -12,6 +12,9 @@ import (
 type EventDetail struct {
 	Card      string `json:"card,omitempty"`
 	Player    string `json:"player,omitempty"`
+	Assist    string `json:"assist,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+	Half      int    `json:"half,omitempty"`
 	PlayerIn  string `json:"player_in,omitempty"`
 	PlayerOut string `json:"player_out,omitempty"`
 	Decision  string `json:"decision,omitempty"`
@@ -20,6 +23,15 @@ type EventDetail struct {
 // detailFromPayload 解析事件详情；未知槽位或解析失败返回 nil，不猜测。
 func detailFromPayload(slot ledger.Slot, payload []byte) *EventDetail {
 	switch slot {
+	case ledger.SlotGoalEvent:
+		var p ledger.GoalPayload
+		if json.Unmarshal(payload, &p) != nil {
+			return nil
+		}
+		if p.Player == "" && p.Assist == "" {
+			return nil
+		}
+		return &EventDetail{Player: p.Player, Assist: p.Assist}
 	case ledger.SlotCardEvent:
 		var p ledger.CardPayload
 		if json.Unmarshal(payload, &p) != nil {
@@ -38,6 +50,12 @@ func detailFromPayload(slot ledger.Slot, payload []byte) *EventDetail {
 			return nil
 		}
 		return &EventDetail{Decision: p.Decision}
+	case ledger.SlotPeriodEvent:
+		var p ledger.PeriodPayload
+		if json.Unmarshal(payload, &p) != nil {
+			return nil
+		}
+		return &EventDetail{Phase: p.Phase, Half: p.Half}
 	default:
 		return nil
 	}
@@ -78,6 +96,11 @@ func eventMinuteAndTeam(slot ledger.Slot, payload []byte) (*int, *string) {
 		if json.Unmarshal(payload, &p) == nil {
 			takeMinute(p.Minute)
 			takeTeam(p.Team)
+		}
+	case ledger.SlotPeriodEvent:
+		var p ledger.PeriodPayload
+		if json.Unmarshal(payload, &p) == nil {
+			takeMinute(p.Minute)
 		}
 	}
 	return minute, team

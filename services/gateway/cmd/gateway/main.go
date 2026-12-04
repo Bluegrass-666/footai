@@ -332,7 +332,8 @@ type controlsRequest struct {
 }
 
 var proactiveKindSet = map[string]bool{
-	"goal": true, "key_decision": true, "substitution": true, "correction": true,
+	"goal": true, "key_decision": true, "substitution": true,
+	"card": true, "correction": true, "stage": true,
 }
 
 // validProactiveKinds 校验并去重主动提醒类别；空集合视为非法。

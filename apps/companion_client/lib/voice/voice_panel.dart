@@ -16,6 +16,10 @@ import 'capture.dart';
 import 'voice_api.dart';
 import 'voice_turn.dart';
 
+/// 语音输入状态：供房间输入条显示「正在听 / 没听清」等。
+final ValueNotifier<String> voiceInputStatus = ValueNotifier<String>('');
+
+
 /// 语音面板。
 class VoicePanel extends StatefulWidget {
   const VoicePanel({
@@ -69,8 +73,7 @@ class _VoicePanelState extends State<VoicePanel> {
   VoiceTurnState _state = VoiceTurnState.idle;
   CapabilityState? _capability;
   String _note = '';
-  String _vad = '';
-  String _partial = '';
+  bool _releaseWhileStarting = false;
   StreamSubscription<String>? _partialSub;
   final TextEditingController _text = TextEditingController();
 
@@ -85,6 +88,29 @@ class _VoicePanelState extends State<VoicePanel> {
   void _setNote(String value) {
     if (!mounted) return;
     setState(() => _note = value);
+    voiceInputStatus.value = value;
+  }
+
+  void _syncStatus() {
+    switch (_state) {
+      case VoiceTurnState.requesting:
+      case VoiceTurnState.preparing:
+        voiceInputStatus.value = '正在准备麦克风…';
+      case VoiceTurnState.capturing:
+        voiceInputStatus.value = '正在听…';
+      case VoiceTurnState.sealing:
+        voiceInputStatus.value = '正在整理…';
+      case VoiceTurnState.review:
+        voiceInputStatus.value = '听清了，可以修改后发送';
+      case VoiceTurnState.uncertain:
+        voiceInputStatus.value = '这一段不太确定，可以修改或重说';
+      case VoiceTurnState.failed:
+        voiceInputStatus.value = '这一句没有听清';
+      case VoiceTurnState.cancelled:
+        voiceInputStatus.value = '这一轮已取消';
+      case VoiceTurnState.idle:
+        voiceInputStatus.value = '';
+    }
   }
 
   void _reportCapability(CapabilityState state) {
@@ -100,11 +126,7 @@ class _VoicePanelState extends State<VoicePanel> {
       widget.disabledReason == null && micState != CapabilityState.notSupported;
 
   /// 入口能否用、为什么不能用——用文字说，不靠颜色或图标。
-  String get _capabilityLine {
-    final blocked = widget.disabledReason;
-    if (blocked != null) return blocked;
-    return capabilityCopy(CapabilityKey.microphone, micState);
-  }
+
 
   Future<void> _begin() async {
     final blocked = widget.disabledReason;
@@ -119,7 +141,10 @@ class _VoicePanelState extends State<VoicePanel> {
       if (!mounted) return;
       _reportCapability(probed);
       // 不支持时只更新能力行：同一句话不印两遍。
-      if (probed == CapabilityState.notSupported) return;
+      if (probed == CapabilityState.notSupported) {
+        voiceInputStatus.value = '麦克风不可用，可以继续用文字。';
+        return;
+      }
     }
     if (!_capture.isSupported) {
       _reportCapability(CapabilityState.notSupported);
@@ -128,6 +153,7 @@ class _VoicePanelState extends State<VoicePanel> {
     setState(() {
       _note = '';
       _text.text = '';
+      _releaseWhileStarting = false;
     });
 
     final started = await _controller.begin();
@@ -140,18 +166,20 @@ class _VoicePanelState extends State<VoicePanel> {
 
     // 临时文字只用于显示：订阅来的内容不会推动任何状态转换。
     _partialSub?.cancel();
-    _partialSub = _controller.partials().listen((text) {
-      if (mounted) setState(() => _partial = text);
-    });
+    _partialSub = _controller.partials().listen((_) {});
 
     final result = await _capture.start(
       onFrame: _controller.onFrame,
       onCaptureState: (value) {
         if (!mounted) return;
         setState(() => _state = _controller.state);
+        _syncStatus();
+        if (_state == VoiceTurnState.capturing && _releaseWhileStarting) {
+          _releaseWhileStarting = false;
+          unawaited(_stopAndSeal());
+        }
       },
       onVad: (value) {
-        if (mounted) setState(() => _vad = value);
       },
       onError: (code, message) async {
         if (!mounted) return;
@@ -215,19 +243,7 @@ class _VoicePanelState extends State<VoicePanel> {
     }
   }
 
-  Future<void> _cancel() async {
-    _capture.stop();
-    widget.onAnnouncement?.call(AnnouncementKind.voiceStopped, '已停止接收声音。');
-    _partialSub?.cancel();
-    await _controller.cancel();
-    if (!mounted) return;
-    setState(() {
-      _state = VoiceTurnState.cancelled;
-      _vad = '';
-      _partial = '';
-    });
-    _setNote('这一轮已取消。');
-  }
+
 
   String _messageForCaptureError(String? code, String? fallback) {
     switch (code) {
@@ -243,15 +259,7 @@ class _VoicePanelState extends State<VoicePanel> {
   }
 
   /// 面板副标题：失败时直接显示原因，不叠一句笼统的话。
-  String get _subtitle {
-    if (_state == VoiceTurnState.idle) {
-      return '只在你说完这一段前接收声音。';
-    }
-    if (_state == VoiceTurnState.failed && _note.isNotEmpty) {
-      return _note;
-    }
-    return _messageForState(_state);
-  }
+
 
   String _messageForState(VoiceTurnState state) {
     switch (state) {
@@ -279,78 +287,66 @@ class _VoicePanelState extends State<VoicePanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final busy = _state == VoiceTurnState.requesting ||
-        _state == VoiceTurnState.preparing ||
-        _state == VoiceTurnState.capturing ||
-        _state == VoiceTurnState.sealing;
     final listening = _state == VoiceTurnState.capturing;
     final showText = _state == VoiceTurnState.review || _state == VoiceTurnState.uncertain;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 16),
-        Text('语音输入（可选）', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 4),
-        Text(_subtitle, style: theme.textTheme.bodySmall),
-        if (listening && _vad.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text('采集判断：$_vad', style: theme.textTheme.bodySmall),
-        ],
-        if (listening && _partial.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            '仍在整理：$_partial',
-            style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
-          ),
-          Text(
-            '这段还不算数，停下后再确认。',
-            style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
-          ),
-        ],
-        const SizedBox(height: 4),
-        Text(
-          _capabilityLine,
-          style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            if (_state == VoiceTurnState.idle)
-              // CP6d：读出麦克风当前状态，而不是只说"开始说话"。
-              Semantics(
-                button: true,
-                enabled: _canStart,
-                label: '开始说话',
-                value: _capabilityLine,
-                excludeSemantics: true,
-                child: FilledButton(
-                  onPressed: _canStart ? _begin : null,
-                  child: const Text('开始说话'),
+        const SizedBox(height: 12),
+        Center(
+          child: Semantics(
+            button: true,
+            enabled: _canStart,
+            label: listening ? '松开结束' : '按住说话',
+            excludeSemantics: true,
+            onTap: _state == VoiceTurnState.idle
+                ? (_canStart ? () => unawaited(_begin()) : null)
+                : (listening ? () => unawaited(_stopAndSeal()) : null),
+            child: GestureDetector(
+              onTapDown: (_) {
+                if (_state == VoiceTurnState.idle && _canStart) {
+                  unawaited(_begin());
+                }
+              },
+              onTapUp: (_) {
+                if (_state == VoiceTurnState.capturing) {
+                  unawaited(_stopAndSeal());
+                } else {
+                  _releaseWhileStarting = true;
+                }
+              },
+              onTapCancel: () {
+                if (_state == VoiceTurnState.capturing) {
+                  unawaited(_stopAndSeal());
+                } else {
+                  _releaseWhileStarting = true;
+                }
+              },
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: listening
+                      ? const Color(0xFFB3261E)
+                      : const Color(0xFFE5422B),
+                  shape: BoxShape.circle,
                 ),
+                child: const Icon(Icons.mic, color: Colors.white, size: 30),
               ),
-            if (listening)
-              FilledButton(
-                onPressed: _stopAndSeal,
-                child: const Text('停止并整理'),
-              ),
-            if (busy)
-              TextButton(
-                onPressed: _cancel,
-                child: const Text('取消这一轮'),
-              ),
-            if (_state == VoiceTurnState.review ||
-                _state == VoiceTurnState.uncertain ||
-                _state == VoiceTurnState.failed ||
-                _state == VoiceTurnState.cancelled)
-              TextButton(
-                onPressed: _begin,
-                child: const Text('重说'),
-              ),
-          ],
+            ),
+          ),
         ),
+        if (_state == VoiceTurnState.review ||
+            _state == VoiceTurnState.uncertain ||
+            _state == VoiceTurnState.failed ||
+            _state == VoiceTurnState.cancelled)
+          Center(
+            child: TextButton(
+              onPressed: _begin,
+              child: const Text('重说'),
+            ),
+          ),
         if (showText) ...[
           const SizedBox(height: 8),
           // 采用按钮放在输入框上方：底部有固定操作条，放下面会被挤出可视区
@@ -369,11 +365,6 @@ class _VoicePanelState extends State<VoicePanel> {
               border: OutlineInputBorder(),
               labelText: '识别到的文字（可编辑）',
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '采用后会把这段文字带到上方提问框，发送前仍可修改。',
-            style: theme.textTheme.bodySmall?.copyWith(color: const Color(0xFF626A73)),
           ),
         ],
         if (_note.isNotEmpty &&

@@ -85,6 +85,33 @@ void main() {
     expect(decision.detailLabel, '点球判给');
   });
 
+  test('阶段事件的类型与详情', () {
+    final half = TimelineEvent.fromJson({
+      'event_key': 'period:p2',
+      'slot': 'period_event',
+      'kind': 'period',
+      'status': 'confirmed',
+      'minute': 45,
+      'team': null,
+      'detail': {'phase': 'half_time', 'half': 1},
+      'position': 9,
+    });
+    expect(half.kindLabel, '比赛进程');
+    expect(half.detailLabel, '进入中场休息');
+
+    final stop = TimelineEvent.fromJson({
+      'event_key': 'period:p3',
+      'slot': 'period_event',
+      'kind': 'period',
+      'status': 'confirmed',
+      'minute': 90,
+      'team': null,
+      'detail': {'phase': 'stoppage', 'half': 2},
+      'position': 10,
+    });
+    expect(stop.detailLabel, '下半场进入补时阶段');
+  });
+
   test('状态与分钟文案', () {
     final retracted = TimelineEvent.fromJson(
         _event(1, 12, 'goal', status: 'retracted'));

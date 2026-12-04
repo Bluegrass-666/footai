@@ -123,17 +123,11 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 		return
 	}
 	now := time.Now()
-	if !sess.LastSeenAt.IsZero() && now.Sub(sess.LastSeenAt) < proactiveUserIdle {
-		return
-	}
 	if safety, err := w.src.Safety(ctx, sess.MatchID); err != nil || safety.Proactive {
 		return
 	}
 	snap, err := w.src.CompanionFacts(ctx, sess.MatchID, sessionID)
 	if err != nil {
-		return
-	}
-	if snap.Visibility != "eligible-for-this-session" || snap.State != "confirmed" {
 		return
 	}
 
@@ -153,6 +147,12 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 		w.mu.Unlock()
 		return
 	}
+	// 基线之后再判断可见与完整性：否则第一粒进球确认前，
+	// 快照一直是 waiting，基线永远建立不起来，第一粒进球会被当成历史。
+	if snap.Visibility != "eligible-for-this-session" || snap.State != "confirmed" {
+		w.mu.Unlock()
+		return
+	}
 	fresh := make([]source.RecentChange, 0, len(snap.RecentChanges))
 	for _, ch := range snap.RecentChanges {
 		key := changeKey(ch)
@@ -162,15 +162,9 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 		st.seen[key] = true
 		fresh = append(fresh, ch)
 	}
-	delivered, lastDelivered := st.delivered, st.lastDelivered
 	w.mu.Unlock()
 
 	if len(fresh) == 0 {
-		return
-	}
-	if delivered >= proactiveMax ||
-		(!lastDelivered.IsZero() && now.Sub(lastDelivered) < proactiveMinGap) {
-		w.logger.Info("proactive.suppressed", "session", sessionID, "reason", "quota")
 		return
 	}
 
@@ -195,75 +189,88 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 	if len(cands) == 0 {
 		return
 	}
-	sort.Slice(cands, func(i, j int) bool { return cands[i].priority > cands[j].priority })
-	best := cands[0]
+	// 同一分钟可能有多条事件：按优先级再按账本位置依次播报，不丢事件。
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].priority != cands[j].priority {
+			return cands[i].priority > cands[j].priority
+		}
+		return cands[i].change.Position < cands[j].change.Position
+	})
+
+	goalScores := scoreByGoal(cands, snap.Score.Home, snap.Score.Away)
 
 	factVersion, err := parseFactVersion(snap.SnapshotVersion)
 	if err != nil || factVersion <= 0 {
 		return
 	}
-	reasonCode := "proactive_" + best.category
-	if has, err := w.dst.HasReasonDelivery(ctx, sessionID, best.change.EventKey, reasonCode); err != nil || has {
-		return
-	}
 
-	in := eligibility.Input{
-		SessionID:        sessionID,
-		MatchID:          sess.MatchID,
-		Status:           eligibility.Confirmed,
-		FactVersion:      factVersion,
-		OccurredAt:       now,
-		ConfirmedAt:      now,
-		Mode:             eligibility.Mode(sess.SpoilerMode),
-		ControlVersion:   sess.ControlVersion,
-		State:            eligibility.State(sess.State),
-		Quiet:            false,
-		Frontier:         eligibility.Frontier{Source: eligibility.Unknown},
-		SourceHealthy:    true,
-		Class:            eligibility.ClassKeyFact,
-		ExpiresAt:        now.Add(proactiveTTL),
-		Now:              now,
-		Proactive:        true,
-		ProactiveAllowed: true,
+	for _, c := range cands {
+		reasonCode := "proactive_" + c.category
+		if has, err := w.dst.HasReasonDelivery(ctx, sessionID, c.change.EventKey, reasonCode); err != nil || has {
+			continue
+		}
+		in := eligibility.Input{
+			SessionID:        sessionID,
+			MatchID:          sess.MatchID,
+			Status:           eligibility.Confirmed,
+			FactVersion:      factVersion,
+			OccurredAt:       now,
+			ConfirmedAt:      now,
+			Mode:             eligibility.Mode(sess.SpoilerMode),
+			ControlVersion:   sess.ControlVersion,
+			State:            eligibility.State(sess.State),
+			Quiet:            false,
+			Frontier:         eligibility.Frontier{Source: eligibility.Unknown},
+			SourceHealthy:    true,
+			Class:            eligibility.ClassKeyFact,
+			ExpiresAt:        now.Add(proactiveTTL),
+			Now:              now,
+			Proactive:        true,
+			ProactiveAllowed: true,
+		}
+		res := eligibility.Evaluate(in, eligibility.DefaultConfig())
+		if res.Decision != eligibility.Deliver {
+			w.logger.Info("proactive.suppressed", "session", sessionID,
+				"reason", res.Reason, "mode", sess.SpoilerMode, "event", c.change.EventKey)
+			continue
+		}
+		home, away := snap.Score.Home, snap.Score.Away
+		if score, ok := goalScores[c.change.EventKey]; ok {
+			h, a := score[0], score[1]
+			home, away = &h, &a
+		}
+		copyText := proactiveCopyFor(c.change, home, away)
+		if copyText == "" {
+			continue
+		}
+		eventKey := c.change.EventKey
+		_, _, err = w.dst.Record(ctx, dstore.Record{
+			SessionID:      sessionID,
+			MatchID:        sess.MatchID,
+			FactVersion:    factVersion,
+			ControlVersion: sess.ControlVersion,
+			SpoilerMode:    sess.SpoilerMode,
+			FrontierSource: "unknown",
+			Decision:       "deliver",
+			ReasonCode:     reasonCode,
+			ExpiresAt:      now.Add(proactiveTTL),
+		}, delivery.EnqueueInput{
+			Intent:   delivery.IntentKeyFact,
+			Level:    "F1",
+			Copy:     &copyText,
+			EventKey: &eventKey,
+		})
+		if err != nil {
+			w.logger.Warn("proactive.enqueue_failed", "session", sessionID, "err", err.Error())
+			continue
+		}
+		w.mu.Lock()
+		st.delivered++
+		st.lastDelivered = now
+		w.mu.Unlock()
+		w.logger.Info("proactive.delivered", "session", sessionID,
+			"category", c.category, "event", eventKey, "copy_len", len([]rune(copyText)))
 	}
-	res := eligibility.Evaluate(in, eligibility.DefaultConfig())
-	if res.Decision != eligibility.Deliver {
-		w.logger.Info("proactive.suppressed", "session", sessionID,
-			"reason", res.Reason, "mode", sess.SpoilerMode)
-		return
-	}
-
-	copyText := proactiveCopyFor(best.change, snap.Score.Home, snap.Score.Away)
-	if copyText == "" {
-		return
-	}
-	eventKey := best.change.EventKey
-	_, _, err = w.dst.Record(ctx, dstore.Record{
-		SessionID:      sessionID,
-		MatchID:        sess.MatchID,
-		FactVersion:    factVersion,
-		ControlVersion: sess.ControlVersion,
-		SpoilerMode:    sess.SpoilerMode,
-		FrontierSource: "unknown",
-		Decision:       "deliver",
-		ReasonCode:     reasonCode,
-		ExpiresAt:      now.Add(proactiveTTL),
-	}, delivery.EnqueueInput{
-		Intent:   delivery.IntentKeyFact,
-		Level:    "F1",
-		Copy:     &copyText,
-		EventKey: &eventKey,
-	})
-	if err != nil {
-		w.logger.Warn("proactive.enqueue_failed", "session", sessionID, "err", err.Error())
-		return
-	}
-	w.mu.Lock()
-	st.delivered++
-	st.lastDelivered = now
-	w.mu.Unlock()
-	w.logger.Info("proactive.delivered", "session", sessionID,
-		"category", best.category, "event", eventKey, "copy_len", len([]rune(copyText)))
 }
 
 func changeKey(ch source.RecentChange) string {
@@ -283,28 +290,48 @@ func classify(ch source.RecentChange, allowed map[string]bool) (candidate, bool)
 			if !allowed["goal"] {
 				return candidate{}, false
 			}
-			return candidate{change: ch, category: "goal", priority: 4}, true
+			return candidate{change: ch, category: "goal", priority: 5}, true
 		case "card_event":
-			if ch.Detail != nil && ch.Detail.Card == "red" && allowed["key_decision"] {
-				return candidate{change: ch, category: "key_decision", priority: 3}, true
+			if ch.Detail == nil {
+				break
+			}
+			if ch.Detail.Card == "red" && allowed["key_decision"] {
+				return candidate{change: ch, category: "key_decision", priority: 4}, true
+			}
+			if allowed["card"] {
+				return candidate{change: ch, category: "card", priority: 3}, true
 			}
 		case "referee_decision":
 			if allowed["key_decision"] && ch.Detail != nil {
 				switch ch.Detail.Decision {
 				case "penalty_awarded", "penalty_retracted", "var_review":
-					return candidate{change: ch, category: "key_decision", priority: 3}, true
+					return candidate{change: ch, category: "key_decision", priority: 4}, true
 				}
 			}
 		case "substitution":
 			if allowed["substitution"] {
 				return candidate{change: ch, category: "substitution", priority: 2}, true
 			}
+		case "period_event":
+			if allowed["stage"] {
+				return candidate{change: ch, category: "stage", priority: 6}, true
+			}
+		case "match_end":
+			// 终场结语排在所有事件之后（priority 0）。
+			if allowed["stage"] {
+				return candidate{change: ch, category: "stage", priority: 0}, true
+			}
 		}
 	}
 	return candidate{}, false
 }
 
+const matchEndCopy = "终场哨响，比赛落下帷幕。双方拼满 90 分钟，有攻势、有对抗，也留下了不少精彩瞬间。胜负已定，但场上每一次奔跑与拼抢都值得肯定。感谢两队为我们带来这场精彩对决，我们下场再见！"
+
 func proactiveCopyFor(ch source.RecentChange, home, away *int) string {
+	if ch.Slot == "match_end" && ch.Status == "confirmed" {
+		return matchEndCopy
+	}
 	switch ch.Status {
 	case "corrected":
 		if ch.Slot == "goal_event" && home != nil && away != nil {
@@ -316,13 +343,33 @@ func proactiveCopyFor(ch source.RecentChange, home, away *int) string {
 	}
 	switch ch.Slot {
 	case "goal_event":
+		scorer, assist := "", ""
+		if ch.Detail != nil {
+			scorer, assist = ch.Detail.Player, ch.Detail.Assist
+		}
+		// 有名有姓就说人：球员与助攻都来自已确认事件载荷，不猜、不补。
+		if scorer != "" && home != nil && away != nil {
+			if assist != "" {
+				return fmt.Sprintf("%s进球，%s助攻，主队 %d:%d 客队。",
+					scorer, assist, *home, *away)
+			}
+			return fmt.Sprintf("%s进球，主队 %d:%d 客队。", scorer, *home, *away)
+		}
 		if home != nil && away != nil {
 			return fmt.Sprintf("进球确认了，主队 %d:%d 客队。", *home, *away)
 		}
 		return "进球确认了，比分还在核对。"
 	case "card_event":
-		if ch.Detail != nil && ch.Detail.Card == "red" {
+		if ch.Detail == nil {
+			return ""
+		}
+		switch ch.Detail.Card {
+		case "red":
 			return fmt.Sprintf("%s吃到红牌。", teamLabel(ch.Team))
+		case "yellow":
+			return fmt.Sprintf("%s%s吃到黄牌。", teamLabel(ch.Team), ch.Detail.Player)
+		case "second_yellow":
+			return fmt.Sprintf("%s%s两黄变红。", teamLabel(ch.Team), ch.Detail.Player)
 		}
 	case "referee_decision":
 		if ch.Detail == nil {
@@ -335,6 +382,19 @@ func proactiveCopyFor(ch source.RecentChange, home, away *int) string {
 			return "刚才的点球判罚被撤销了。"
 		case "var_review":
 			return "VAR 正在复核一次判罚。"
+		}
+	case "period_event":
+		if ch.Detail == nil {
+			return ""
+		}
+		switch ch.Detail.Phase {
+		case "half_time":
+			return "上半场结束，进入中场休息。"
+		case "stoppage":
+			if ch.Detail.Half == 2 {
+				return "下半场进入补时阶段。"
+			}
+			return "上半场进入补时阶段。"
 		}
 	case "substitution":
 		if ch.Detail == nil || ch.Detail.PlayerIn == "" || ch.Detail.PlayerOut == "" {
@@ -369,4 +429,34 @@ func scoreIncreased(prevH, prevA, home, away *int) bool {
 
 func parseFactVersion(v string) (int, error) {
 	return strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(v), "fact-v"))
+}
+
+// scoreByGoal 给同一轮的多粒进球还原各自比分。
+// 快照只有最终比分；按位置从后往前减球，得到每粒球打进时的比分。
+func scoreByGoal(cands []candidate, home, away *int) map[string][2]int {
+	out := map[string][2]int{}
+	if home == nil || away == nil {
+		return out
+	}
+	ordered := make([]candidate, 0, len(cands))
+	for _, c := range cands {
+		if c.category == "goal" && c.change.Status == "confirmed" {
+			ordered = append(ordered, c)
+		}
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].change.Position < ordered[j].change.Position
+	})
+	curH, curA := *home, *away
+	for i := len(ordered) - 1; i >= 0; i-- {
+		out[ordered[i].change.EventKey] = [2]int{curH, curA}
+		if ordered[i].change.Team != nil && *ordered[i].change.Team == "away" {
+			if curA > 0 {
+				curA--
+			}
+		} else if curH > 0 {
+			curH--
+		}
+	}
+	return out
 }

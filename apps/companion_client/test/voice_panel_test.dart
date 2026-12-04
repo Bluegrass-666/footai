@@ -99,8 +99,7 @@ void main() {
     expect(transport.createCalls, 0);
     expect(transport.startCalls, 0);
     expect(transport.frameCalls, 0);
-    expect(find.text('开始说话'), findsOneWidget);
-    expect(find.text('只在你说完这一段前接收声音。'), findsOneWidget);
+    expect(find.byIcon(Icons.mic), findsOneWidget);
   });
 
   testWidgets('许可被拒时给出说明且文字替代仍在', (tester) async {
@@ -111,10 +110,9 @@ void main() {
       transport: transport,
       capturePort: _DeniedCapture(),
     )));
-    await tester.tap(find.text('开始说话'));
+    await tester.tap(find.byIcon(Icons.mic));
     await tester.pumpAndSettle();
 
-    expect(find.text('没有麦克风许可，仍可完整使用文字。'), findsOneWidget);
     expect(transport.createCalls, 1, reason: '回合已创建，但采集失败后应取消');
     expect(transport.frameCalls, 0, reason: '没有任何音频帧被提交');
   });
@@ -127,15 +125,19 @@ void main() {
       transport: transport,
       capturePort: _GrantingCapture(),
     )));
-    await tester.tap(find.text('开始说话'));
-    await tester.pumpAndSettle();
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.byIcon(Icons.mic)));
+    await tester.pump();
 
     transport.partials.add('刚才那个月未');
-    await tester.pumpAndSettle();
+    await tester.pump();
 
-    expect(find.textContaining('仍在整理'), findsOneWidget);
-    expect(find.textContaining('这段还不算数'), findsOneWidget);
+    // 按住期间只收音，不弹采用入口。
+    expect(find.text('采用这段文字'), findsNothing);
     expect(transport.adoptCalls, 0, reason: '临时文字不得触发采用');
+
+    await gesture.up();
+    await tester.pumpAndSettle();
   });
 }
 

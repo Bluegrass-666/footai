@@ -176,7 +176,7 @@ void main() {
     addTearDown(api.close);
     await tester.pumpWidget(_wrap(_panel(api)));
 
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
 
     expect(find.text('先写一句再发。'), findsOneWidget);
@@ -189,7 +189,7 @@ void main() {
     await tester.pumpWidget(_wrap(_panel(api)));
 
     await tester.enterText(find.byType(TextField), '刚才那个球越位了吗');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
 
@@ -219,7 +219,7 @@ void main() {
     await tester.pumpWidget(_wrap(_panel(api)));
 
     await tester.enterText(find.byType(TextField), '还能问吗');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
 
@@ -237,8 +237,8 @@ void main() {
     expect(field.enabled, isFalse);
 
     // 结束后不再提供发送/停止动作，整块面板只剩说明文字。
-    expect(find.text('发送'), findsNothing);
-    expect(find.text('停止'), findsNothing);
+    expect(find.byTooltip('发送'), findsNothing);
+    expect(find.byTooltip('停止'), findsNothing);
     expect(find.text('本场已经结束，问答已停止。'), findsOneWidget);
     expect(api.openCalls, 0);
   });
@@ -258,7 +258,7 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller!.text, '刚才那个球越位了吗');
 
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     expect(api.sourceVoiceTurnIds, <String?>['vt_adopted']);
@@ -289,7 +289,7 @@ void _audioTests() {
         voiceAllowed: true, player: AudioPlayer(sink: sink))));
 
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
 
@@ -315,7 +315,7 @@ void _audioTests() {
     expect(find.text('正在说话'), findsOneWidget);
 
     final before = sink.stops;
-    await tester.tap(find.text('停止'));
+    await tester.tap(find.byTooltip('停止'));
     await tester.pump();
     expect(sink.stops, greaterThan(before), reason: '停止应先本地静音');
   });
@@ -328,7 +328,7 @@ void _audioTests() {
         voiceAllowed: true, player: AudioPlayer(sink: sink))));
 
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
 
@@ -356,7 +356,7 @@ void _audioTests() {
 
     expect(find.text('正在说话'), findsNothing, reason: '失败后不能停在播放中');
     expect(find.textContaining('这段声音没能播放'), findsOneWidget);
-    expect(find.text('发送'), findsOneWidget, reason: '输入入口恢复');
+    expect(find.byTooltip('发送'), findsOneWidget, reason: '输入入口恢复');
     expect(sink.played, hasLength(1), reason: '失败后不再尝试本轮剩余音频');
   });
 
@@ -367,7 +367,7 @@ void _audioTests() {
     await tester.pumpWidget(_wrap(_panel(api, player: AudioPlayer(sink: sink))));
 
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
 
@@ -388,7 +388,7 @@ void _queueTests() {
         voiceAllowed: true, player: AudioPlayer(sink: sink))));
 
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
 
@@ -422,7 +422,7 @@ void _queueTests() {
         voiceAllowed: true, player: AudioPlayer(sink: sink))));
 
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{'text': '这场一比零，主队领先。'});
@@ -433,7 +433,7 @@ void _queueTests() {
     api.emit('audio.ready', <String, dynamic>{'speech_id': 'sp-1', 'segment_index': 1, 'segment_count': 2});
     await tester.pump();
 
-    await tester.tap(find.text('停止'));
+    await tester.tap(find.byTooltip('停止'));
     await tester.pump();
     expect(sink.played.length, 1, reason: '停止后队列应清空');
   });
@@ -449,7 +449,7 @@ void _voiceOffTests() {
     await tester.pumpWidget(_wrap(_panel(api, voiceAllowed: true, player: player)));
 
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{'text': '这场一比零，主队领先。'});
@@ -484,7 +484,7 @@ void _playbackReportTests() {
         reporter: reporter,
         controlVersion: 2)));
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{
@@ -527,7 +527,7 @@ void _playbackReportTests() {
         reporter: reporter,
         controlVersion: 2)));
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{
@@ -579,7 +579,7 @@ void _playbackReportTests() {
     sink.startPlaying();
     await tester.pump();
 
-    await tester.tap(find.text('停止'));
+    await tester.tap(find.byTooltip('停止'));
     await tester.pump();
     await tester.pump();
 
@@ -594,7 +594,7 @@ void _playbackReportTests() {
     sink.startPlaying();
     await tester.pump();
 
-    await tester.tap(find.text('停止'));
+    await tester.tap(find.byTooltip('停止'));
     await tester.pump();
     expect(sink.played.length, 1);
 
@@ -636,7 +636,7 @@ void _playbackReportTests() {
         reporter: reporter,
         controlVersion: 2)));
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{
@@ -663,7 +663,7 @@ void _playbackReportTests() {
         reporter: reporter,
         controlVersion: 2)));
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{
@@ -692,7 +692,7 @@ void _playbackReportTests() {
         reporter: reporter,
         controlVersion: 2)));
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{
@@ -774,7 +774,7 @@ void _voiceInUseTests() {
         reporter: reporter,
         controlVersion: 2)));
     await tester.enterText(find.byType(TextField), '现在比分多少');
-    await tester.tap(find.text('发送'));
+    await tester.tap(find.byTooltip('发送'));
     await tester.pump();
     await tester.pump();
     api.emit('reply.ready', <String, dynamic>{

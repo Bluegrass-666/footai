@@ -16,6 +16,7 @@ class ProactiveAction {
     required this.intent,
     required this.controlVersion,
     required this.factVersion,
+    required this.createdAt,
     this.copy,
   });
 
@@ -24,6 +25,7 @@ class ProactiveAction {
   final String intent;
   final int controlVersion;
   final int factVersion;
+  final DateTime createdAt;
   final String? copy;
 
   factory ProactiveAction.fromJson(Map<String, dynamic> json) {
@@ -33,6 +35,9 @@ class ProactiveAction {
       intent: (json['intent'] as String?) ?? '',
       controlVersion: (json['control_version'] as num?)?.toInt() ?? 0,
       factVersion: (json['fact_version'] as num?)?.toInt() ?? 0,
+      createdAt:
+          DateTime.tryParse((json['created_at'] as String?) ?? '') ??
+              DateTime.fromMillisecondsSinceEpoch(0),
       copy: json['copy'] as String?,
     );
   }

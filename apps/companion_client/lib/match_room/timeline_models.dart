@@ -14,6 +14,8 @@ class TimelineDetail {
     this.playerIn,
     this.playerOut,
     this.decision,
+    this.phase,
+    this.half,
   });
 
   final String? card;
@@ -21,6 +23,8 @@ class TimelineDetail {
   final String? playerIn;
   final String? playerOut;
   final String? decision;
+  final String? phase;
+  final int? half;
 
   factory TimelineDetail.fromJson(Map<String, dynamic> json) {
     return TimelineDetail(
@@ -29,6 +33,8 @@ class TimelineDetail {
       playerIn: json['player_in'] as String?,
       playerOut: json['player_out'] as String?,
       decision: json['decision'] as String?,
+      phase: json['phase'] as String?,
+      half: (json['half'] as num?)?.toInt(),
     );
   }
 
@@ -114,6 +120,8 @@ class TimelineEvent {
         return '换人';
       case 'decision':
         return '判罚';
+      case 'period':
+        return '比赛进程';
       default:
         return '事件';
     }
@@ -136,6 +144,15 @@ class TimelineEvent {
         return parts.join(' / ');
       case 'decision':
         return d.decisionLabel ?? '';
+      case 'period':
+        switch (d.phase) {
+          case 'half_time':
+            return '进入中场休息';
+          case 'stoppage':
+            return d.half == 2 ? '下半场进入补时阶段' : '上半场进入补时阶段';
+          default:
+            return '';
+        }
       default:
         return '';
     }

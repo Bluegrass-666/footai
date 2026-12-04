@@ -7,6 +7,8 @@
 - 比赛：2026-07-18，Hard Rock Stadium，迈阿密
 - 比分：法国 4–6 英格兰
 - 进球：Rice 3′、Konsa 18′、Saka 37′/45+1′/87′(点)、Bellingham 90+8′；Mbappé 48′/66′、Barcola 54′、Dembélé 90+6′
+- 助攻：Konsa←Rice、Saka 37′←Rashford、Saka 45+1′←Eze、Mbappé←Olise（两球）、
+  Barcola←Mbappé、Dembélé←Upamecano、Bellingham←Saka；Rice 3′ 与 Saka 点球无助攻
 - 点球：Gusto 犯规 Spence，Saka 87′
 - 换人：法国 46′ 四换 + 90+1′ Koundé；英格兰 46′ Watkins、79′ Bellingham/Anderson、83′ James、90+3′ Chalobah
 - 红黄牌：赛报记为 0
@@ -14,7 +16,7 @@
 ## 文件
 
 - `seed.sql`：场次、来源 `wc2026-report`、场次映射；可重复执行
-- `events.json`：21 条事件（10 进球、10 换人、1 点球），供 `replay-stream`
+- `events.json`：25 条事件（10 进球、10 换人、1 点球、2 补时、1 中场、1 终场），供 `replay-stream`
 
 ## 本地运行
 

@@ -10,8 +10,8 @@ import '../stage/stage_models.dart';
 /// 呈现模式。
 enum PresentationMode {
   textFirst('text_first', '文字优先', '只保留事实、文字与控制；不显示角色'),
-  quiet('quiet', '安静陪看', '不主动聊天、不出声；只提醒进球和判罚'),
-  compact('compact', '紧凑陪看', '安静的全部提醒，再加换人'),
+  quiet('quiet', '安静陪看', '不主动聊天、不出声；只提醒进球、判罚和比赛阶段'),
+  compact('compact', '紧凑陪看', '安静的全部提醒，再加换人和比赛阶段'),
   stage('stage', '舞台陪看', '本版等同紧凑；更丰富的表现后续版本出现');
 
   const PresentationMode(this.wire, this.label, this.description);
