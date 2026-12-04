@@ -47,19 +47,24 @@
 - **WHEN** 冲突中的候选被撤回
 - **THEN** 不产生比分变化，簇状态更新
 
-### Requirement: 会话范围的快照 MUST 只暴露三个槽位且不泄露候选内容
+### Requirement: 会话范围的快照 MUST 受槽位白名单约束且不泄露候选内容
 
-面向陪看运行时的只读快照 MUST 只投影 `match_stage`、`goal_event`、`match_end` 三个槽位。已确认槽位 MAY 带最小摘要；候选或冲突槽位 MUST 只给槽位名与原因，MUST NOT 给候选内容、来源细节或倾向性描述，以免模型通过旁路猜出事件。MUST NOT 因请求方要求而放宽。
+面向陪看运行时的只读快照 MUST 只投影 `match_stage`、`goal_event`、`match_end`、`card_event`、`substitution`、`referee_decision` 六类。已确认事件 MUST 以有界 `recent_events` 提供（最近 20 条，按分钟倒序）；候选或冲突 MUST 只给槽位名与原因，MUST NOT 给候选内容、来源细节或倾向性描述。MUST NOT 因请求方要求而放宽或返回历史版本。
 
-#### Scenario: 冲突中的进球
+#### Scenario: 冲突中的判罚
 
-- **WHEN** `goal_event` 槽位存在 open 冲突簇，运行时请求快照
-- **THEN** 响应在待确认列表里只给出槽位名与 `reason=conflict`，不含任何比分变化或事件描述
+- **WHEN** `referee_decision` 槽位存在 open 冲突簇
+- **THEN** 待确认列表只给出槽位名与 `reason=conflict`，事件列表不出现该判罚
 
 #### Scenario: 严格防剧透
 
 - **WHEN** 会话处于严格防剧透档位且该事件对本会话不可见
-- **THEN** 该槽位不出现在已确认列表，也不出现在待确认列表，响应只说明当前无法展示
+- **THEN** 该事件不出现在已确认列表或事件列表，响应只说明当前无法展示
+
+#### Scenario: 有界事件列表
+
+- **WHEN** 已确认事件超过 20 条
+- **THEN** `recent_events` 只返回最近 20 条，按分钟倒序，不含候选或冲突内容
 
 #### Scenario: 请求更早的版本
 
@@ -79,3 +84,22 @@
 
 - **WHEN** 同一时刻分别请求既有 `/snapshot` 与运行时快照
 - **THEN** 两者的 `version` 一致，已确认比分一致
+
+### Requirement: 运行时快照 MUST 提供有界变更列表
+
+面向陪看运行时的快照 MUST 增加有界 `recent_changes`（最多 20 条），包含已确认、已更正与已撤回事件的 `event_key`、`slot`、`kind`、`status`、比赛分钟、队伍、最小详情与账本位置。变更列表 MUST NOT 包含候选载荷、来源细节或倾向性描述；MUST NOT 因请求方要求返回历史版本。
+
+#### Scenario: 更正与撤回可见
+
+- **WHEN** 某进球先确认后被更正，或某事件被撤回
+- **THEN** `recent_changes` 中该 `event_key` 的状态为 corrected 或 retracted，详情仍可读
+
+#### Scenario: 有界
+
+- **WHEN** 变更超过 20 条
+- **THEN** 只返回最近 20 条，按账本位置倒序
+
+#### Scenario: 不含候选
+
+- **WHEN** 某槽位存在冲突或待确认
+- **THEN** 变更列表不出现该候选，只保留在待确认列表
