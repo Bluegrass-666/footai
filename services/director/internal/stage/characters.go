@@ -24,13 +24,12 @@ const BackupCharacterID = "rabbit"
 
 // CharacterCatalog 是角色目录，随二进制发布；新增角色只需加资源目录与一条目录项。
 //
-// 荔小枝为用户原创 Live2D 资产（Cubism 5 导出），已进仓并核对文件名；
-// 黑小松尚未制作，保留占位但不下发。新增角色时把 Ready 改为 true，
-// 并确认 Resource 与 web/live2d/ 下的实际文件名一致。
+// 荔小枝为用户原创 Live2D 资产（Cubism 5 导出），已进仓并核对文件名。
+// 新增角色时把 Ready 改为 true，并确认 Resource 与 web/live2d/ 下的实际文件名一致；
+// Ready 为 false 的目录项只在本地占位，不下发。
 var CharacterCatalog = []Character{
 	{ID: "lixiaozhi", Name: "荔小枝", Resource: "lixiaozhi/cheer3_final_16.model3.json", Ready: true},
 	{ID: "rabbit", Name: "兔子", Resource: "rabbit/rabbit_768_16step.model3.json", Ready: true},
-	{ID: "heixiaosong", Name: "黑小松", Resource: "heixiaosong/heixiaosong.model3.json", Ready: false},
 }
 
 // Characters 返回当前对外下发的角色清单（只含资源已就绪的角色）。

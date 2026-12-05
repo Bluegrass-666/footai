@@ -33,7 +33,6 @@ func TestResolveCharacter(t *testing.T) {
 	}{
 		{"正常选中", DefaultCharacterID, Static, DefaultCharacterID},
 		{"未知 id 回默认", "ghost", Static, DefaultCharacterID},
-		{"未制作角色回默认", "heixiaosong", Compact, DefaultCharacterID},
 		{"已进仓角色保留", "lixiaozhi", Compact, "lixiaozhi"},
 		{"删除后不再读取", DefaultCharacterID, Closed, DefaultCharacterID},
 	}

@@ -3,7 +3,7 @@ package stage
 import "testing"
 
 func TestLookupCharacter(t *testing.T) {
-	for _, id := range []string{"rabbit", "lixiaozhi", "heixiaosong"} {
+	for _, id := range []string{"rabbit", "lixiaozhi"} {
 		if c := LookupCharacter(id); c == nil || c.ID != id {
 			t.Fatalf("目录中应能找到 %s", id)
 		}
@@ -31,9 +31,6 @@ func TestSelectableCharacter(t *testing.T) {
 	}
 	if c, ok := SelectableCharacter("lixiaozhi"); !ok || c.ID != "lixiaozhi" {
 		t.Fatal("已进仓的角色应可选")
-	}
-	if _, ok := SelectableCharacter("heixiaosong"); ok {
-		t.Fatal("尚未制作的角色不应可选")
 	}
 	if _, ok := SelectableCharacter("unknown"); ok {
 		t.Fatal("未知角色不应可选")

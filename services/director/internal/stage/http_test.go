@@ -114,15 +114,6 @@ func TestStagePatchUnknownCharacter(t *testing.T) {
 	}
 }
 
-func TestStagePatchNotReadyCharacter(t *testing.T) {
-	h := newTestHandler(&fakeConfigStore{view: defaultView()})
-	rec := do(t, h, http.MethodPatch, "/v1/watch-sessions/s-1/stage",
-		`{"character_id":"heixiaosong"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("尚未制作的角色应返回 400，得到 %d", rec.Code)
-	}
-}
-
 func TestStagePatchEmptyUpdate(t *testing.T) {
 	h := newTestHandler(&fakeConfigStore{view: defaultView()})
 	rec := do(t, h, http.MethodPatch, "/v1/watch-sessions/s-1/stage",
