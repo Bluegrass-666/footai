@@ -42,6 +42,18 @@ func TestSupportAngleRotates(t *testing.T) {
 	}
 }
 
+func TestNextSupportAngleRotatesPerSession(t *testing.T) {
+	s := New(Config{})
+	first := s.nextSupportAngle("s-1")
+	second := s.nextSupportAngle("s-1")
+	if first == second {
+		t.Fatalf("同一会话连续两次应换角度，得到 %q / %q", first, second)
+	}
+	if other := s.nextSupportAngle("s-2"); other != first {
+		t.Fatalf("新会话应从第一个角度开始，得到 %q / %q", first, other)
+	}
+}
+
 func TestSafetyKindNeverUsesLabel(t *testing.T) {
 	for _, k := range []plan.Kind{plan.KindControl, plan.KindRisk, plan.KindRelationGuard} {
 		if !isSafetyKind(k) {

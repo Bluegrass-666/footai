@@ -2,7 +2,6 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -71,7 +70,9 @@ func TestStubMarksUncertaintyWhenPending(t *testing.T) {
 		SnapshotVersion: "fact-v10",
 		PendingSlots:    []factsclient.PendingSlot{{Slot: "goal_event", Reason: "conflict"}},
 	}
-	raw, err := Stub{}.Complete(context.Background(), Request{Snapshot: snap, Text: "刚才进了吗"})
+	raw, err := Stub{}.Complete(context.Background(), Request{
+		Plan: plan.Build("ct-1", plan.KindFactPending, "fact-v10", 1), Snapshot: snap, Text: "刚才进了吗",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,11 +81,42 @@ func TestStubMarksUncertaintyWhenPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !r.ContainsUncertainty || len(r.FactClaims) != 0 {
-		t.Fatalf("待确认时不得给事实断言: %s", raw)
+		t.Fatalf("待确认短回应不得给事实断言: %s", raw)
 	}
-	var probe map[string]any
-	if err := json.Unmarshal([]byte(raw), &probe); err != nil {
+	if r.ReplyText == plan.CopyFactPending || r.ReplyText == plan.CopyFactConflict {
+		t.Fatalf("不得复用固定待确认文案: %s", r.ReplyText)
+	}
+	if n := len([]rune(r.ReplyText)); n < plan.ShortMinChars || n > plan.ShortMaxChars {
+		t.Fatalf("短回应应为 %d–%d 字，得到 %d: %s", plan.ShortMinChars, plan.ShortMaxChars, n, r.ReplyText)
+	}
+}
+
+// 待确认槽位存在时，事实问答仍可回答已确认比分，但必须标记不确定。
+func TestStubFactQueryWhilePendingMarksUncertainty(t *testing.T) {
+	home, away := 2, 1
+	snap := factsclient.Snapshot{
+		SnapshotVersion: "fact-v10",
+		Score:           factsclient.Score{Home: &home, Away: &away},
+		PendingSlots:    []factsclient.PendingSlot{{Slot: "substitution", Reason: "conflict"}},
+	}
+	raw, err := Stub{}.Complete(context.Background(), Request{
+		Plan: plan.Build("ct-1", plan.KindFactQuery, "fact-v10", 1), Snapshot: snap, Text: "比分多少",
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	r, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.ContainsUncertainty {
+		t.Fatalf("待确认槽位存在时必须标记不确定: %s", raw)
+	}
+	if len(r.FactClaims) != 1 || r.FactClaims[0].Slot != "match_stage" {
+		t.Fatalf("应只声明已确认的比分: %+v", r.FactClaims)
+	}
+	if r.ReplyText == plan.CopyFactPending {
+		t.Fatalf("不得回固定待确认文案: %s", r.ReplyText)
 	}
 }
 

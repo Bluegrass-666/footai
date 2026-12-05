@@ -312,7 +312,7 @@ func TestEventsReplaysRetainedReplyForPresentedTurn(t *testing.T) {
 	s := testServer(t, fs, activeSession, http.StatusOK)
 	s.broker.publish("ct-late", EventReplyReady, map[string]any{
 		"turn_id": "ct-late", "state": "presented", "class": "fact_pending",
-		"text": "这条信息还在核对，我先不把它当作结论。",
+		"text": "这张牌我还没看清，先看比分再说。",
 	})
 
 	rec := do(s, "GET", "/v1/companion-turns/ct-late/events", "", nil)
@@ -323,7 +323,7 @@ func TestEventsReplaysRetainedReplyForPresentedTurn(t *testing.T) {
 	if strings.Contains(body, EventReplyCancelled) {
 		t.Fatalf("已呈现的回合不得被说成已取消: %s", body)
 	}
-	if !strings.Contains(body, "这条信息还在核对") {
+	if !strings.Contains(body, "这张牌我还没看清") {
 		t.Fatalf("补发事件应带正文: %s", body)
 	}
 }

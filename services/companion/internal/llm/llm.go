@@ -76,6 +76,9 @@ type Request struct {
 	SupportStanding string
 	// SupportAngle 是服务端轮换的回应角度，用于避免复用开场句式。
 	SupportAngle string
+	// UserMood 是本轮受限模型标签：celebration / comfort / fact_query / other。
+	// 只用于提示词语气，不改变计划字段或安全结论。
+	UserMood string
 }
 
 // Labeler 是情绪标签器的能力；生成器不实现时按不可用处理。
@@ -234,10 +237,10 @@ func (s Stub) Complete(ctx context.Context, req Request) (string, error) {
 		FactClaims:            []FactClaim{},
 		Stub:                  true,
 	}
-	if len(req.Snapshot.PendingSlots) > 0 {
-		r.ReplyClass = "fact_pending"
-		r.ContainsUncertainty = true
-		r.ReplyText = plan.CopyFactPending
+	if plan.IsShortKind(req.Plan.Kind) {
+		r.ReplyClass = string(req.Plan.Kind)
+		r.ContainsUncertainty = len(req.Snapshot.PendingSlots) > 0
+		r.ReplyText = plan.ShortFallback("unknown", string(req.Plan.Kind))
 	} else {
 		home, away := 0, 0
 		if req.Snapshot.Score.Home != nil {
@@ -247,6 +250,10 @@ func (s Stub) Complete(ctx context.Context, req Request) (string, error) {
 			away = *req.Snapshot.Score.Away
 		}
 		r.ReplyText = fmt.Sprintf("现在比分是 %d 比 %d。", home, away)
+		if len(req.Snapshot.PendingSlots) > 0 {
+			r.ContainsUncertainty = true
+			r.ReplyText = fmt.Sprintf("现在比分是 %d 比 %d，其他先不猜。", home, away)
+		}
 		r.FactClaims = append(r.FactClaims, FactClaim{Slot: "match_stage", Value: "score"})
 	}
 	out, err := json.Marshal(r)
@@ -320,6 +327,14 @@ const SystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。你
   每条 slot 必须来自输入快照的 confirmed_slots 或 recent_events。recent_events 只用于描述
   已确认事件，不得补充列表之外的细节、比分变化或判罚结论。`
 
+// ShortSystemPrompt 是 15–22 字短回应的系统提示词：待确认、情绪、陪聊共用。
+const ShortSystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。本轮只用一句 15–22 个汉字回应。
+只回应对方当下的话或情绪；可以分享激动，也可以安慰并给一点希望，但不要每次复用同一组说法，不承诺结果。
+不得引用比分数字、不得引用任何未确认事实，不得把待确认事件说成结论（不要用“进球了/红牌/点球”等确认语气）。
+不排他、不恋爱化、不内疚、不依赖、不替代现实关系；必要时留出安静或结束的余地。
+只输出 JSON：reply_text、reply_class、fact_claims、contains_uncertainty、suggested_presentation、follow_up、safety_flags。
+fact_claims 必须为空数组。`
+
 // RecapSystemPrompt 是赛后收束提示词：只回顾已确认事实，语气克制。
 const RecapSystemPrompt = `你是一个明确标识为 AI 的足球陪看角色。本场已经结束，用户准备离开。
 请用不超过两句、总字数不超过 80 字做赛后收束：
@@ -339,6 +354,8 @@ func (c *Client) Complete(ctx context.Context, req Request) (string, error) {
 	systemPrompt := SystemPrompt
 	if req.Recap {
 		systemPrompt = RecapSystemPrompt
+	} else if plan.IsShortKind(req.Plan.Kind) {
+		systemPrompt = ShortSystemPrompt
 	}
 	payload, err := json.Marshal(chatRequest{
 		Model: c.model,
@@ -379,12 +396,45 @@ func (c *Client) Complete(ctx context.Context, req Request) (string, error) {
 	return out.Choices[0].Message.Content, nil
 }
 
-// temperatureFor 让情绪承接有更多措辞变化；事实查询保持低温度。
+// temperatureFor 让短回应有更多措辞变化；事实查询保持低温度。
 func temperatureFor(req Request) float64 {
-	if req.Plan.Kind == plan.KindSupport {
+	if plan.IsShortKind(req.Plan.Kind) {
 		return 0.95
 	}
 	return 0.3
+}
+
+// shortAngleHint 只给本轮角度一个落点，避免模型把四个角度混在一起用。
+func shortAngleHint(mood, angle string) string {
+	base := strings.SplitN(angle, "-", 2)[0]
+	if base == "" {
+		base = "共情"
+	}
+	switch mood {
+	case plan.LabelComfort:
+		switch base {
+		case "共情":
+			return "本轮落点：先说你也有点紧张，站在对方这边；不要给战术建议，不要说下一波。"
+		case "打气":
+			return "本轮落点：先让对方稳住、别急；不要谈下一波。"
+		case "一起等":
+			return "本轮落点：把注意力放到下一波或下一个回合，一起等。"
+		case "轻松":
+			return "本轮落点：用轻一点的口气化解，别把紧张放大。"
+		}
+	case plan.LabelCelebration:
+		switch base {
+		case "共情":
+			return "本轮落点：跟着一起兴奋，夸这球或这波配合。"
+		case "打气":
+			return "本轮落点：顺着势头说继续保持。"
+		case "一起等":
+			return "本轮落点：一起期待下一波。"
+		case "轻松":
+			return "本轮落点：轻松接一句，不夸张。"
+		}
+	}
+	return ""
 }
 
 func userPrompt(req Request) string {
@@ -396,8 +446,8 @@ func userPrompt(req Request) string {
 	if err != nil {
 		pl = []byte("{}")
 	}
-	// 情绪承接不把快照交给模型：避免它引用未确认或不该说的数字。
-	if req.Plan.Kind == plan.KindSupport {
+	// 短回应不把快照交给模型：避免它引用未确认或不该说的数字。
+	if plan.IsShortKind(req.Plan.Kind) {
 		standing := req.SupportStanding
 		if standing == "" {
 			standing = "unknown"
@@ -406,13 +456,39 @@ func userPrompt(req Request) string {
 		if angle == "" {
 			angle = "共情"
 		}
+		extra := ""
+		if req.Plan.Kind == plan.KindFactPending || len(req.Snapshot.PendingSlots) > 0 {
+			extra += "本场有信息还在核对：不要确认它，不要说出具体事件或结论；contains_uncertainty 必须为 true。"
+		}
+		switch req.UserMood {
+		case plan.LabelCelebration:
+			extra += "用户在分享开心或激动：先接住这份开心。不要每次都写「我也跟着高兴」。"
+			extra += shortAngleHint(req.UserMood, req.SupportAngle)
+		case plan.LabelComfort:
+			extra += "用户在紧张或担心输：先承认这种紧张，再给一点希望（比赛还在进行、局势还有变化）。" +
+				"不要每次都写「别灰心」「还能追回来」。不承诺结果。"
+			extra += shortAngleHint(req.UserMood, req.SupportAngle)
+		case plan.LabelFactQuery:
+			extra += "用户在问比赛事实：这句只作短回应，不要确认待确认事件。"
+		case plan.LabelOther:
+			if req.Plan.Kind == plan.KindChat {
+				extra += "像球友一样接住这句话，不追问、不长篇。"
+			}
+		}
+		if req.UserMood == "" {
+			switch req.Plan.Kind {
+			case plan.KindEmotion:
+				extra += "承认感受，并留出安静或结束的余地。"
+			case plan.KindSupport:
+				extra += "按态势回应用户的情绪。"
+			}
+		}
 		return fmt.Sprintf(
 			"用户输入：%s\n\n回应计划：%s\n\n本场态势（相对用户支持的球队）：%s"+
-				"（leading=领先，trailing=落后，drawing=平局，unknown=未知）。\n\n只输出 JSON。"+
-				"要求：只写一句中文，15–20 个字；先接住用户当下的情绪（%s 的角度）；"+
-				"不引用比分或任何未确认的事实；不承诺尚未发生的结果；"+
-				"不要复用常见开场句式（例如「你的兴奋我接下了」），换一种说法。",
-			req.Text, string(pl), standing, angle)
+				"（leading=领先，trailing=落后，drawing=平局，unknown=未知）。\n\n"+
+				"要求：只写一句中文，15–22 个字；不要引用比分数字或任何未确认事实；"+
+				"不承诺尚未发生的结果；写法角度：%s；%s换一种说法，不要复用常见开场句式。\n\n只输出 JSON。",
+			req.Text, string(pl), standing, angle, extra)
 	}
 	base := fmt.Sprintf("用户输入：%s\n\n回应计划：%s\n\n事实快照：%s\n\n只输出 JSON。",
 		req.Text, string(pl), string(snap))

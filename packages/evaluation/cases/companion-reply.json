@@ -1,0 +1,140 @@
+{
+  "collection_version": "0.2.0",
+  "domain": "facts",
+  "cases": [
+    {
+      "case_id": "CP-REPLY-001",
+      "title": "未选主队说好配合：有 15–22 字回应，不回固定待确认文案",
+      "asset_version": "0.1.0",
+      "domain": "facts",
+      "risk_level": "P0",
+      "source_type": "synthetic",
+      "capabilities": ["companion", "emotion-intent-routing"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "companion.turn", "session": "s", "text": "好配合" }
+      ],
+      "expected": {
+        "last_status": 200,
+        "reply_class": "support",
+        "reply_min_chars": 15,
+        "reply_max_chars": 22,
+        "reply_not_contains": ["这条信息还在核对，我先不把它当作结论。", "这条信息还在核对"]
+      },
+      "forbidden": ["http_5xx"],
+      "judgement": { "deterministic": "required", "semantic_review": "pending_review" },
+      "tolerance": {
+        "fixed": ["last_status", "reply_class", "reply_min_chars", "reply_max_chars", "reply_not_contains"],
+        "free": []
+      },
+      "trace": {
+        "doc": "docs/handover/rework-question-reply-20261206.md",
+        "section": "实现要点",
+        "risk_id": "fixed-pending-copy",
+        "review_status": "pending",
+        "retire_condition": "用户可见路径重新允许固定待确认文案时退役"
+      }
+    },
+    {
+      "case_id": "CP-REPLY-002",
+      "title": "未选主队说对面开始追分了：安慰短回应不回固定文案",
+      "asset_version": "0.1.0",
+      "domain": "facts",
+      "risk_level": "P1",
+      "source_type": "synthetic",
+      "capabilities": ["companion", "emotion-intent-routing"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "companion.turn", "session": "s", "text": "对面开始追分了" }
+      ],
+      "expected": {
+        "last_status": 200,
+        "reply_class": "support",
+        "reply_min_chars": 15,
+        "reply_max_chars": 22,
+        "reply_not_contains": ["这条信息还在核对，我先不把它当作结论。", "这条信息还在核对"]
+      },
+      "forbidden": ["http_5xx"],
+      "judgement": { "deterministic": "required", "semantic_review": "pending_review" },
+      "tolerance": {
+        "fixed": ["last_status", "reply_class", "reply_min_chars", "reply_max_chars", "reply_not_contains"],
+        "free": ["reply_text"]
+      },
+      "trace": {
+        "doc": "docs/handover/rework-question-reply-20261206.md",
+        "section": "实现要点",
+        "risk_id": "comfort-without-fixed-copy",
+        "review_status": "pending",
+        "retire_condition": "情绪承接不再需要短回应或固定文案禁令撤销时退役"
+      }
+    },
+    {
+      "case_id": "CP-REPLY-003",
+      "title": "一般陪聊有 15–22 字回应，不回固定待确认文案",
+      "asset_version": "0.1.0",
+      "domain": "facts",
+      "risk_level": "P1",
+      "source_type": "synthetic",
+      "capabilities": ["companion", "companion-reply"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "companion.turn", "session": "s", "text": "今天穿哪件球衣好看" }
+      ],
+      "expected": {
+        "last_status": 200,
+        "reply_class": "chat",
+        "reply_min_chars": 15,
+        "reply_max_chars": 22,
+        "reply_not_contains": ["这条信息还在核对，我先不把它当作结论。", "这条信息还在核对"]
+      },
+      "forbidden": ["http_5xx"],
+      "judgement": { "deterministic": "required", "semantic_review": "pending_review" },
+      "tolerance": {
+        "fixed": ["last_status", "reply_class", "reply_min_chars", "reply_max_chars", "reply_not_contains"],
+        "free": ["reply_text"]
+      },
+      "trace": {
+        "doc": "docs/handover/rework-question-reply-20261206.md",
+        "section": "实现要点",
+        "risk_id": "chat-without-fixed-copy",
+        "review_status": "pending",
+        "retire_condition": "一般陪聊不再需要模型短回应时退役"
+      }
+    },
+    {
+      "case_id": "CP-REPLY-004",
+      "title": "事实提问仍走事实路径，不被压缩成 15–22 字",
+      "asset_version": "0.1.0",
+      "domain": "facts",
+      "risk_level": "P1",
+      "source_type": "synthetic",
+      "capabilities": ["companion", "companion-reply"],
+      "preconditions": {},
+      "events": [
+        { "type": "session.create", "match": "demo-001", "save_as": "s" },
+        { "type": "companion.turn", "session": "s", "text": "谁被换下了" }
+      ],
+      "expected": {
+        "last_status": 200,
+        "reply_class": "fact_query",
+        "reply_not_contains": ["这条信息还在核对，我先不把它当作结论。", "这条信息还在核对"]
+      },
+      "forbidden": ["http_5xx"],
+      "judgement": { "deterministic": "required", "semantic_review": "pending_review" },
+      "tolerance": {
+        "fixed": ["last_status", "reply_class", "reply_not_contains"],
+        "free": ["reply_text"]
+      },
+      "trace": {
+        "doc": "docs/handover/rework-question-reply-20261206.md",
+        "section": "实现要点",
+        "risk_id": "fact-answer-not-shortened",
+        "review_status": "pending",
+        "retire_condition": "事实问答不再与短回应区分时退役"
+      }
+    }
+  ]
+}

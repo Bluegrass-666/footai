@@ -50,6 +50,7 @@ pwsh scripts/run-evals.ps1
 pwsh scripts/check-contracts.ps1
 ```
 
-**现状（2026-12-01，集合 `0.2.0`）**：确定性 runner 已实现（`runner/`，Go），用例 **16 条**（facts 2 / control 5 / privacy 3 / relationship 6），基线批准 16 条，入口为 `scripts/run-evals.ps1`。
+**现状（2026-12-06，集合 `0.2.0`）**：确定性 runner 已实现（`runner/`，Go），用例 **20 条**（facts 6 / control 5 / privacy 3 / relationship 6），基线批准 16 条，入口为 `scripts/run-evals.ps1`。
+`companion.turn` 现在会从回合 SSE 的 `reply.ready` 回收正文，新增 `reply_min_chars` / `reply_max_chars` / `reply_not_contains` / `reply_different_from_previous` 断言；`CP-REPLY-*` 覆盖短回应长度、固定文案禁令与事实路径不被压缩。
 
 仍缺：`media` 与 `operations` 两个域、变形集、覆盖记录、模型语义评测、端到端界面断言、`EV1`/`EV2` 门禁接线。这些列入 57 号施工设计的任务卡 T4–T8，不在本集合版本内。

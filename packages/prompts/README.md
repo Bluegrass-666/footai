@@ -18,6 +18,10 @@ prompts/
 ├─ 05-safety-turn-adjudicator.md    安全回合裁决（58 号 §9.1）
 ├─ 06-operator-config-review.md     运营配置审查（58 号 §9.2）
 ├─ 07-incident-response-summary.md  事件响应摘要（58 号 §9.3）
+├─ companion-short-reply/           待确认/情绪/陪聊短回应（v1/v2/v3）
+├─ companion-mood-label/            情绪语义标签（v1）
+├─ replay-commentary/               回放事件解说
+├─ replay-opening/                  回放开场白
 └─ review-checklist.md              发出前审阅清单
 ```
 

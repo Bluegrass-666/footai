@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -37,10 +38,22 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 
 	supported := sess.SupportedSide != nil && *sess.SupportedSide != "" &&
 		*sess.SupportedSide != "none"
-	// 两段式：确定性规则先定安全路径；已选主队时，非安全消息再取一次模型标签。
+	// 两段式：确定性规则先定安全路径；非安全消息一律取一次模型标签，
+	// 未选主队也取，但只在提示词里保持中性。
 	kind := plan.Classify(text)
-	if supported && !isSafetyKind(kind) {
-		label, ok := s.detectEmotionLabel(ctx, t.TurnID, text, *sess.SupportedSide)
+	mood := ""
+	if !isSafetyKind(kind) {
+		side := "none"
+		if supported {
+			side = *sess.SupportedSide
+		}
+		label, ok := s.detectEmotionLabel(ctx, t.TurnID, text, side)
+		if ok {
+			mood = label
+		} else {
+			// 标签不可用或非法：按确定性线索回落，不阻塞回合。
+			mood = plan.DetectMood(text)
+		}
 		kind = plan.MapLabel(label, ok, text)
 	}
 
@@ -94,71 +107,23 @@ func (s *Server) runTurn(ctx context.Context, t *store.Turn, text string) {
 	}
 	_ = s.cfg.Store.SetSnapshotVersion(ctx, t.TurnID, snap.SnapshotVersion)
 
-	// 有待确认槽位时，一律走"还在核对"，不把候选说成结论。
-	// 例外：已选主队的情绪承接（KindSupport）可以安慰，但不得引用未确认事实。
-	if kind == plan.KindFactPending ||
-		(len(snap.PendingSlots) > 0 && kind != plan.KindSupport) {
-		s.publishPlan(t, plan.Build(t.TurnID, plan.KindFactPending, snap.SnapshotVersion, t.ControlVersion))
-		copyText := plan.CopyFactPending
-		if hasReason(snap.PendingSlots, "conflict") {
-			copyText = plan.CopyFactConflict
-		}
-		s.present(ctx, t, "fact_pending", copyText)
+	// 待确认、情绪、一般陪聊都交给模型生成短回应；控制、风险、关系、危机已先行。
+	// 事实查询只有在问到的槽位确实待确认时才走待确认路径，否则照常回答。
+	standing := supportStanding(sess.SupportedSide, snap.Score)
+	angle := s.nextSupportAngle(t.SessionID)
+	switch {
+	case kind == plan.KindFactPending ||
+		(kind == plan.KindFactQuery && pendingRelevant(text, snap.PendingSlots)):
+		s.generateShort(ctx, t, sess, snap, text, plan.KindFactPending, string(level), standing, angle, mood)
 		return
-	}
-
-	if kind == plan.KindEmotion {
-		s.publishPlan(t, plan.Build(t.TurnID, plan.KindEmotion, snap.SnapshotVersion, t.ControlVersion))
-		s.present(ctx, t, "emotion", plan.CopyEmotion)
+	case kind == plan.KindSupport:
+		s.generateShort(ctx, t, sess, snap, text, plan.KindSupport, string(level), standing, angle, mood)
 		return
-	}
-
-	// 已选主队的求安慰/庆祝：交给模型生成，再走同一套事实/关系/安全/长度门。
-	if kind == plan.KindSupport {
-		p := plan.Build(t.TurnID, plan.KindSupport, snap.SnapshotVersion, t.ControlVersion)
-		s.publishPlan(t, p)
-		if err := s.cfg.Store.Transition(ctx, t.TurnID, turn.StateDeciding, turn.StatePlanning); err != nil {
-			return
-		}
-		_ = s.cfg.Store.Transition(ctx, t.TurnID, turn.StatePlanning, turn.StateGenerating)
-
-		raw, err := s.cfg.LLM.Complete(ctx, llm.Request{
-			Plan: p, Snapshot: *snap, Text: text, SupportedSide: sess.SupportedSide,
-			SupportStanding: supportStanding(sess.SupportedSide, snap.Score),
-			SupportAngle:    supportAngle(t.TurnID),
-		})
-		if err != nil {
-			s.present(ctx, t, "degraded", plan.CopySupportFallback)
-			return
-		}
-		reply, err := llm.Parse(raw)
-		if err != nil {
-			s.present(ctx, t, "degraded", plan.CopySupportFallback)
-			return
-		}
-		// 呈现前核对：回合未取消、控制与快照版本未变。
-		if cur, err := s.cfg.Store.Get(ctx, t.TurnID); err != nil ||
-			cur.State == string(turn.StateCancelled) {
-			return
-		}
-		sess2, err := s.cfg.Sessions.GetSession(ctx, t.SessionID)
-		if err != nil || sess2.State != "active" || sess2.ControlVersion != t.ControlVersion {
-			s.cancelTurn(ctx, t, "user_stop")
-			return
-		}
-		if now, err := s.cfg.Facts.GetCompanionSnapshot(ctx, sess.MatchID, t.SessionID); err != nil ||
-			now.SnapshotVersion != snap.SnapshotVersion {
-			s.cancelTurn(ctx, t, "fact_changed")
-			return
-		}
-		out := gate.Evaluate(reply, p, *snap, true)
-		switch out.State {
-		case "rejected", "degraded":
-			// 模型越界或不可用时，退到一句固定的安慰，不把越界文本发出去。
-			s.present(ctx, t, "degraded", plan.CopySupportFallback)
-		default:
-			s.present(ctx, t, reply.ReplyClass, reply.ReplyText)
-		}
+	case kind == plan.KindEmotion:
+		s.generateShort(ctx, t, sess, snap, text, plan.KindEmotion, string(level), standing, angle, mood)
+		return
+	case kind == plan.KindChat:
+		s.generateShort(ctx, t, sess, snap, text, plan.KindChat, string(level), standing, angle, mood)
 		return
 	}
 
@@ -276,6 +241,111 @@ func (s *Server) detectEmotionLabel(ctx context.Context, turnID, text, side stri
 }
 
 // supportStanding 计算相对支持侧的态势；没有比分或未选时返回 unknown。
+// generateShort 生成一句 15–22 字短回应；失败或越界时用轮换兜底，绝不回固定待确认文案。
+func (s *Server) generateShort(ctx context.Context, t *store.Turn, sess *gatewayclient.Session,
+	snap *factsclient.Snapshot, text string, kind plan.Kind, level, standing, angle, mood string) {
+	if mood == "" {
+		mood = plan.DetectMood(text)
+	}
+	p := plan.ShrinkForRisk(plan.Build(t.TurnID, kind, snap.SnapshotVersion, t.ControlVersion), level)
+	s.publishPlan(t, p)
+	if err := s.cfg.Store.Transition(ctx, t.TurnID, turn.StateDeciding, turn.StatePlanning); err != nil {
+		return
+	}
+	_ = s.cfg.Store.Transition(ctx, t.TurnID, turn.StatePlanning, turn.StateGenerating)
+
+	req := llm.Request{
+		Plan: p, Snapshot: *snap, Text: text, SupportedSide: sess.SupportedSide,
+		SupportStanding: standing, SupportAngle: angle, UserMood: mood,
+	}
+	replyText, class, ok := s.shortReplyText(ctx, t, req, p, snap, standing, angle)
+	if !ok {
+		replyText = plan.ShortFallback(standing, angle)
+		class = string(kind)
+	}
+
+	// 呈现前核对：回合未取消、控制与快照版本未变。
+	if cur, err := s.cfg.Store.Get(ctx, t.TurnID); err != nil ||
+		cur.State == string(turn.StateCancelled) {
+		return
+	}
+	sess2, err := s.cfg.Sessions.GetSession(ctx, t.SessionID)
+	if err != nil || sess2.State != "active" || sess2.ControlVersion != t.ControlVersion {
+		s.cancelTurn(ctx, t, "user_stop")
+		return
+	}
+	if now, err := s.cfg.Facts.GetCompanionSnapshot(ctx, sess.MatchID, t.SessionID); err != nil ||
+		now.SnapshotVersion != snap.SnapshotVersion {
+		s.cancelTurn(ctx, t, "fact_changed")
+		return
+	}
+	s.rememberShort(t.SessionID, replyText)
+	s.present(ctx, t, class, replyText)
+}
+
+// shortReplyText 最多生成两次：第一次不合格或与上一句相同就换角度再试一次。
+func (s *Server) shortReplyText(ctx context.Context, t *store.Turn, req llm.Request,
+	p plan.Plan, snap *factsclient.Snapshot, standing, angle string) (string, string, bool) {
+	for attempt := 0; attempt < 2; attempt++ {
+		r := req
+		r.SupportAngle = fmt.Sprintf("%s-%d", angle, attempt)
+		raw, err := s.cfg.LLM.Complete(ctx, r)
+		if err != nil {
+			continue
+		}
+		reply, err := llm.Parse(raw)
+		if err != nil {
+			continue
+		}
+		// 短回应不得携带事实声明；需要事实的走事实问答。
+		if len(reply.FactClaims) != 0 {
+			continue
+		}
+		if out := gate.Evaluate(reply, p, *snap, true); !out.Pass {
+			continue
+		}
+		if s.lastShort(t.SessionID) == reply.ReplyText {
+			continue
+		}
+		return reply.ReplyText, reply.ReplyClass, true
+	}
+	return "", "", false
+}
+
+// pendingSlotWords 把提问里的事件词映射到可能待确认的槽位。
+var pendingSlotWords = map[string][]string{
+	"goal_event":       {"进球", "进了", "破门", "扳平", "反超", "领先", "比分"},
+	"card_event":       {"红牌", "黄牌", "牌", "罚下"},
+	"substitution":     {"换人", "换下", "换上", "替补"},
+	"referee_decision": {"点球", "判罚", "VAR", "var", "复核"},
+	"period_event":     {"半场", "补时", "阶段"},
+	"match_end":        {"终场", "结束", "哨响"},
+}
+
+// pendingRelevant 判断题面是否指向待确认槽位；只有相关时才对事实提问走待确认路径。
+func pendingRelevant(text string, slots []factsclient.PendingSlot) bool {
+	for _, ps := range slots {
+		for _, w := range pendingSlotWords[ps.Slot] {
+			if strings.Contains(text, w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Server) lastShort(sessionID string) string {
+	s.shortMu.Lock()
+	defer s.shortMu.Unlock()
+	return s.shortLast[sessionID]
+}
+
+func (s *Server) rememberShort(sessionID, text string) {
+	s.shortMu.Lock()
+	defer s.shortMu.Unlock()
+	s.shortLast[sessionID] = text
+}
+
 func supportStanding(side *string, score factsclient.Score) string {
 	if side == nil || score.Home == nil || score.Away == nil {
 		return "unknown"
@@ -294,9 +364,20 @@ func supportStanding(side *string, score factsclient.Score) string {
 	}
 }
 
-// supportAngle 按回合轮换回应角度，避免相邻回合复用同一开场。
+// supportAngles 是短回应的写法角度。连续回合按会话顺序轮换，避免同一落点反复出现。
+var supportAngles = []string{"共情", "打气", "一起等", "轻松"}
+
+// nextSupportAngle 按会话推进角度；只驻内存，进程重启后从头开始。
+func (s *Server) nextSupportAngle(sessionID string) string {
+	s.shortMu.Lock()
+	defer s.shortMu.Unlock()
+	i := s.angleSeq[sessionID]
+	s.angleSeq[sessionID] = i + 1
+	return supportAngles[i%len(supportAngles)]
+}
+
+// supportAngle 按回合 ID 计算一个稳定的角度；只用于不需要会话状态的场景。
 func supportAngle(turnID string) string {
-	angles := []string{"共情", "打气", "一起等", "轻松"}
 	h := 0
 	for _, r := range turnID {
 		h = h*31 + int(r)
@@ -304,7 +385,7 @@ func supportAngle(turnID string) string {
 	if h < 0 {
 		h = -h
 	}
-	return angles[h%len(angles)]
+	return supportAngles[h%len(supportAngles)]
 }
 
 // recallFor 拉取本回合的召回上下文。
