@@ -103,7 +103,7 @@ func main() {
 
 	// 受控回放：只在开关开启时注册；未开启时连路由都不存在。
 	if cfg.ReplayAdminEnabled {
-		if ra, err := newReplayAdmin(st, logger); err != nil {
+		if ra, err := newReplayAdmin(st, st, cfg.ReplayResetBeforeStart, logger); err != nil {
 			logger.Error("回放脚本索引不可用，回放端点不注册", "err", err.Error())
 		} else {
 			mux.HandleFunc("POST /v1/admin/replays",

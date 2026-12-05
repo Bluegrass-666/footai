@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -73,6 +74,25 @@ func fixtureRoot(t *testing.T, matchID string) string {
 	return root
 }
 
+type fakeResetter struct {
+	mu    sync.Mutex
+	calls int
+	err   error
+}
+
+func (f *fakeResetter) ResetMatchFacts(ctx context.Context, matchID string) error {
+	f.mu.Lock()
+	f.calls++
+	f.mu.Unlock()
+	return f.err
+}
+
+func (f *fakeResetter) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
 func newTestAdmin(t *testing.T, ledger *fakeLedger, logBuf *bytes.Buffer) *replayAdmin {
 	t.Helper()
 	var logger *slog.Logger
@@ -81,7 +101,7 @@ func newTestAdmin(t *testing.T, ledger *fakeLedger, logBuf *bytes.Buffer) *repla
 	} else {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	ra, err := newReplayAdmin(ledger, logger)
+	ra, err := newReplayAdmin(ledger, &fakeResetter{}, false, logger)
 	if err != nil {
 		t.Fatalf("建管理端点失败: %v", err)
 	}
@@ -216,5 +236,78 @@ func TestReplayAdminLogsNoRequestBody(t *testing.T) {
 	}
 	if strings.Contains(logs, "speed") || strings.Contains(logs, "dry_run") {
 		t.Fatalf("日志不应记录请求体字段: %s", logs)
+	}
+}
+
+func newResetAdmin(t *testing.T, ledger *fakeLedger, resetter *fakeResetter) *replayAdmin {
+	t.Helper()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ra, err := newReplayAdmin(ledger, resetter, true, logger)
+	if err != nil {
+		t.Fatalf("建管理端点失败: %v", err)
+	}
+	return ra
+}
+
+func TestReplayAdminResetsBeforeStart(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ledger := &fakeLedger{}
+	resetter := &fakeResetter{}
+	ra := newResetAdmin(t, ledger, resetter)
+
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应 200，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	if resetter.count() != 1 {
+		t.Fatalf("应先重置一次，实际 %d", resetter.count())
+	}
+}
+
+func TestReplayAdminResetFailureDoesNotStart(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ledger := &fakeLedger{}
+	resetter := &fakeResetter{err: errors.New("db down")}
+	ra := newResetAdmin(t, ledger, resetter)
+
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("重置失败应 503，实际 %d", rec.Code)
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Code != "reset_failed" {
+		t.Fatalf("错误码应为 reset_failed，实际 %q", body.Code)
+	}
+	if ledger.count() != 0 {
+		t.Fatalf("重置失败时不应开始播放，实际写入 %d 次", ledger.count())
+	}
+
+	// 槽位应已释放：把重置修好后可以立刻重新启动。
+	resetter.err = nil
+	again := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
+	if again.Code != http.StatusOK {
+		t.Fatalf("失败后应能重新启动，实际 %d", again.Code)
+	}
+}
+
+func TestReplayAdminNoResetWhenDisabled(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ledger := &fakeLedger{}
+	resetter := &fakeResetter{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ra, err := newReplayAdmin(ledger, resetter, false, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应 200，实际 %d", rec.Code)
+	}
+	if resetter.count() != 0 {
+		t.Fatalf("开关关闭时不应重置，实际 %d", resetter.count())
 	}
 }

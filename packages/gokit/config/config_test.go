@@ -116,3 +116,42 @@ func TestReplayAdminEnabledRequiresToken(t *testing.T) {
 		t.Fatalf("配置读取不正确: %+v", cfg)
 	}
 }
+
+// 回放前重置：默认关闭；非布尔值拒绝启动；可与回放开关一起开启。
+
+func TestReplayResetDefaultsOff(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_RESET_BEFORE_START", "")
+
+	cfg, err := Load("facts")
+	if err != nil {
+		t.Fatalf("未设置时应可加载: %v", err)
+	}
+	if cfg.ReplayResetBeforeStart {
+		t.Fatal("REPLAY_RESET_BEFORE_START 未设置时必须为 false")
+	}
+}
+
+func TestReplayResetInvalidBoolRejects(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_RESET_BEFORE_START", "on-and-off")
+
+	if _, err := Load("facts"); err == nil {
+		t.Fatal("非布尔值必须拒绝启动")
+	}
+}
+
+func TestReplayResetWithAdminEnabled(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_ADMIN_ENABLED", "true")
+	t.Setenv("REPLAY_ADMIN_TOKEN", "demo-token")
+	t.Setenv("REPLAY_RESET_BEFORE_START", "true")
+
+	cfg, err := Load("facts")
+	if err != nil {
+		t.Fatalf("应可加载: %v", err)
+	}
+	if !cfg.ReplayAdminEnabled || !cfg.ReplayResetBeforeStart {
+		t.Fatalf("两个开关都应为真: %+v", cfg)
+	}
+}

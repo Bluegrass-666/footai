@@ -82,6 +82,9 @@ type Config struct {
 	// 受控回放：默认关闭；开启时必须给出令牌。
 	ReplayAdminEnabled bool
 	ReplayAdminToken   string
+
+	// 回放前重置本场（演示专用）：默认关闭。
+	ReplayResetBeforeStart bool
 	Retention    Retention       // 保留期限参数；R4/R5 未设置为"未定"
 }
 
@@ -155,6 +158,13 @@ func Load(service string) (*Config, error) {
 	cfg.ReplayAdminToken = strings.TrimSpace(os.Getenv("REPLAY_ADMIN_TOKEN"))
 	if cfg.ReplayAdminEnabled && cfg.ReplayAdminToken == "" {
 		return nil, errors.New("REPLAY_ADMIN_ENABLED=true 需要 REPLAY_ADMIN_TOKEN")
+	}
+	if raw := strings.TrimSpace(os.Getenv("REPLAY_RESET_BEFORE_START")); raw != "" {
+		v, err := parseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("REPLAY_RESET_BEFORE_START=%q 不是布尔值，允许: true/false/1/0/yes/no", raw)
+		}
+		cfg.ReplayResetBeforeStart = v
 	}
 
 	cfg.PostgresDSN = strings.TrimSpace(os.Getenv("POSTGRES_DSN"))

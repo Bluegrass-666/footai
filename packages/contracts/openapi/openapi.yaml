@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.16.0
+  version: 2.17.0
   description: |
+    契约版本 2.17.0（回放重置增量，向后兼容）：`POST /v1/admin/replays` 在
+    `REPLAY_RESET_BEFORE_START=true` 时先重置本场（仅 conflict_clusters、
+    fact_ledger_entries、match_snapshots 三张表的该场行，再写入 waiting 快照），
+    使回放可以从 0:0 重复播放；重置失败返回 `503 reset_failed` 且不启动回放。
+    请求与响应字段不变，开关默认关闭。
+
     契约版本 2.16.0（回放管理增量，向后兼容）：新增受控回放入口
     `POST /v1/watch-sessions/{id}/replay`（会话级，客户端不持有管理令牌）与
     `POST /v1/admin/replays`（facts 管理端点，需 X-Admin-Token）。两者都受
@@ -1310,6 +1316,9 @@ paths:
         脚本由 match_id 白名单在服务端解析，请求不接受路径或命令。
         重复启动返回 409 replay_in_progress（带同一 replay_id）；
         全局并发超限返回 409 replay_limit_reached。
+        `REPLAY_RESET_BEFORE_START` 为真时，成功占住本场运行位后会先重置本场
+        （单事务、只作用于该 match_id），再开始播放；重置失败返回
+        `503 reset_failed` 且不启动回放。
       parameters:
         - $ref: "#/components/parameters/AdminToken"
       requestBody:
@@ -2861,7 +2870,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     ServiceUnavailable:
-      description: 依赖不可用（dependency_unavailable）
+      description: 依赖不可用（dependency_unavailable / reset_failed）
       content:
         application/json:
           schema:

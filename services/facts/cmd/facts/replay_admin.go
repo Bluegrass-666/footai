@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -33,12 +34,21 @@ type candidateApplier interface {
 	ApplyCandidates(ctx context.Context, fx *store.CandidateFile, dryRun, operatorMode bool) (*store.LedgerResult, error)
 }
 
+// matchResetter 把某一场恢复到开赛前；生产用 *store.Store。
+//
+// 只在 REPLAY_RESET_BEFORE_START=true 时被调用，表名白名单在 store 里硬编码。
+type matchResetter interface {
+	ResetMatchFacts(ctx context.Context, matchID string) error
+}
+
 type replayAdmin struct {
-	index  *replay.ScriptIndex
-	runner *replay.Runner
-	ledger candidateApplier
-	logger *slog.Logger
-	now    func() time.Time
+	index      *replay.ScriptIndex
+	runner     *replay.Runner
+	ledger     candidateApplier
+	resetter   matchResetter
+	resetFirst bool
+	logger     *slog.Logger
+	now        func() time.Time
 }
 
 type replayStartRequest struct {
@@ -48,7 +58,7 @@ type replayStartRequest struct {
 }
 
 // newReplayAdmin 读取 fixtures 根目录并建立脚本索引。
-func newReplayAdmin(ledger candidateApplier, logger *slog.Logger) (*replayAdmin, error) {
+func newReplayAdmin(ledger candidateApplier, resetter matchResetter, resetFirst bool, logger *slog.Logger) (*replayAdmin, error) {
 	root := strings.TrimSpace(os.Getenv("REPLAY_FIXTURES_ROOT"))
 	if root == "" {
 		root = defaultReplayFixturesRoot
@@ -57,12 +67,17 @@ func newReplayAdmin(ledger candidateApplier, logger *slog.Logger) (*replayAdmin,
 	if err != nil {
 		return nil, err
 	}
+	if resetFirst && resetter == nil {
+		return nil, fmt.Errorf("开启了回放前重置但缺少重置实现")
+	}
 	return &replayAdmin{
-		index:  idx,
-		runner: replay.NewRunner(defaultReplayConcurrency),
-		ledger: ledger,
-		logger: logger,
-		now:    time.Now,
+		index:      idx,
+		runner:     replay.NewRunner(defaultReplayConcurrency),
+		ledger:     ledger,
+		resetter:   resetter,
+		resetFirst: resetFirst,
+		logger:     logger,
+		now:        time.Now,
 	}, nil
 }
 
@@ -126,7 +141,14 @@ func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.runner.Start(script, ops, script.Speed, h.apply, func(done replay.Info, finishErr error) {
+	var beforeStart func(context.Context) error
+	if h.resetFirst {
+		beforeStart = func(ctx context.Context) error {
+			return h.resetter.ResetMatchFacts(ctx, req.MatchID)
+		}
+	}
+
+	info, err := h.runner.StartWithReset(r.Context(), script, ops, script.Speed, beforeStart, h.apply, func(done replay.Info, finishErr error) {
 		if finishErr != nil {
 			h.logger.Error("回放失败", "match_id", done.MatchID, "replay_id", done.ReplayID)
 			return
@@ -139,6 +161,10 @@ func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, replay.ErrReplayLimit):
 		httpx.WriteError(w, r, http.StatusConflict, "replay_limit_reached", "同时进行的回放已达上限")
+		return
+	case errors.Is(err, replay.ErrReplayResetFailed):
+		h.logger.Error("回放前重置失败", "match_id", req.MatchID)
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "reset_failed", "重置本场失败，回放未启动")
 		return
 	case err != nil:
 		h.logger.Error("回放启动失败", "match_id", req.MatchID)

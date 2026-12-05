@@ -22,6 +22,7 @@ contracts/
 
 | 版本 | 增量 | 兼容性 |
 |---|---|---|
+| 2.17.0 | 回放前重置本场：`REPLAY_RESET_BEFORE_START=true` 时先重置该场的冲突簇、账本与快照并写入 waiting，再开始播放；失败返回 `503 reset_failed`，不启动回放 | 向后兼容：行为说明与错误码，请求/响应不变 |
 | 2.16.0 | 受控回放入口：会话级 `POST /v1/watch-sessions/{id}/replay` 与 facts 管理端点 `POST /v1/admin/replays`；开关 `REPLAY_ADMIN_ENABLED` 默认关闭，未开不注册；脚本按 `match_id` 白名单解析，管理令牌不下发客户端 | 向后兼容：只新增路径与可选字段 |
 | 2.15.0 | 会话控制与会话视图增加可选 `supported_side`（我的主队，迁移 0035） | 向后兼容：只新增可选字段 |
 | 2.14.0 | 舞台默认角色改为 `lixiaozhi`；兔子保留为可切换与备用角色（迁移 0034） | 向后兼容：字段与枚举不变，仅默认值 |

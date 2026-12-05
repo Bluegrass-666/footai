@@ -312,6 +312,7 @@ done
 | `REPLAY_ADMIN_ENABLED` | 默认 `false`；`true` 时才注册两个回放路由，`false` 时一律 404 |
 | `REPLAY_ADMIN_TOKEN` | 开关为真时必填；随机值，泄露即轮换 |
 | `REPLAY_FIXTURES_ROOT` | 回放脚本根目录，staging 指向 `/opt/fc-src/scripts/fixtures` |
+| `REPLAY_RESET_BEFORE_START` | **演示专用**。`true` 时启动回放前先把本场恢复为开赛前（见 9.4）；默认 `false`，**不得带入生产** |
 
 脚本白名单按 `match_id` → `<root>/<dir>/events.json` 解析；请求体不接受路径或命令。
 新增场次只要把 fixture 放进该目录并重启 facts 即可（索引在建进程时加载）。
@@ -339,3 +340,19 @@ pkill -f "fc/bin/fact[s]"; pkill -f "fc/bin/gatewa[y]"; bash /hy-tmp/fc/start-st
 ```
 
 回放注册表只在内存里：服务重启后「进行中」状态清空，再次点击会作为新回放启动。
+
+### 9.4 回放前重置本场（`REPLAY_RESET_BEFORE_START`）
+
+回放按「来源 + 事件键」幂等：同一场第二次播放不会产生新事件。要让演示能反复从 0:0 播到终场，
+把 `REPLAY_RESET_BEFORE_START` 设为 `true`。
+
+开启后，每次成功启动回放之前会在**单个事务**里：
+
+1. 删除该场的 `app.conflict_clusters`、`app.fact_ledger_entries`、`app.match_snapshots` 行；
+2. 插入一条 `waiting` 快照（version 1、比分为空）。
+
+只作用于请求里的 `match_id`；未被点播的场次不受影响。重置失败返回 `503 reset_failed`，
+事务回滚且不启动回放。同一场已有回放在跑时，请求先得到 `409 replay_in_progress`，
+**不会**触发第二次重置。
+
+边界：这是演示库的破坏性操作，没有墓碑、不可恢复。生产环境 MUST NOT 开启。

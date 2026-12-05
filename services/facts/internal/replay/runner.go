@@ -16,6 +16,9 @@ var ErrReplayInProgress = errors.New("replay in progress")
 // ErrReplayLimit 表示同时在跑的回放达到上限。
 var ErrReplayLimit = errors.New("replay limit reached")
 
+// ErrReplayResetFailed 表示占位成功但启动前的重置失败；槽位已释放。
+var ErrReplayResetFailed = errors.New("replay reset failed")
+
 // Info 是一次回放的对外标识。
 type Info struct {
 	ReplayID  string
@@ -63,6 +66,14 @@ func NewRunner(limit int) *Runner {
 // 返回 ErrReplayInProgress 时，Info 是正在运行的那一次；返回 ErrReplayLimit 时 Info 为空。
 // onFinish 在回放结束时回调（成功传 nil），用于日志。
 func (r *Runner) Start(script *Script, ops []Operation, speed float64, apply ApplyFunc, onFinish func(Info, error)) (Info, error) {
+	return r.StartWithReset(context.Background(), script, ops, speed, nil, apply, onFinish)
+}
+
+// StartWithReset 与 Start 相同，但在占住运行位之后、开始播放之前先执行 beforeStart。
+//
+// beforeStart 失败时释放槽位并返回包装后的 ErrReplayResetFailed：
+// 重置与启动必须绑定，重置失败不能留下「占位但没播」的状态。
+func (r *Runner) StartWithReset(ctx context.Context, script *Script, ops []Operation, speed float64, beforeStart func(context.Context) error, apply ApplyFunc, onFinish func(Info, error)) (Info, error) {
 	if script == nil || apply == nil {
 		return Info{}, fmt.Errorf("回放参数不完整")
 	}
@@ -95,6 +106,15 @@ func (r *Runner) Start(script *Script, ops []Operation, speed float64, apply App
 	state := &runState{info: info}
 	r.runs[script.MatchExternalID] = state
 	r.mu.Unlock()
+
+	if beforeStart != nil {
+		if err := beforeStart(ctx); err != nil {
+			r.mu.Lock()
+			delete(r.runs, script.MatchExternalID)
+			r.mu.Unlock()
+			return Info{}, fmt.Errorf("%w: %v", ErrReplayResetFailed, err)
+		}
+	}
 
 	go r.run(state, script, ops, speed, apply, onFinish)
 	return info, nil

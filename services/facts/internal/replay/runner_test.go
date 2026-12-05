@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -121,4 +122,78 @@ func waitDone(t *testing.T, r *Runner, matchID string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("回放 %s 未在预期时间内结束", matchID)
+}
+
+func TestRunnerBeforeStartRunsOnce(t *testing.T) {
+	r := NewRunner(2)
+	var calls int
+	apply := func(ctx context.Context, s *Script, batch []Operation) error { return nil }
+
+	info, err := r.StartWithReset(context.Background(), testScript("m-1"), testOps(), 1000,
+		func(context.Context) error { calls++; return nil }, apply, nil)
+	if err != nil {
+		t.Fatalf("启动失败: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("重置钩子应执行一次，实际 %d", calls)
+	}
+	waitDone(t, r, info.MatchID)
+}
+
+func TestRunnerBeforeStartFailureReleasesSlot(t *testing.T) {
+	r := NewRunner(1)
+	boom := errors.New("db down")
+	apply := func(ctx context.Context, s *Script, batch []Operation) error {
+		t.Fatal("重置失败时不应开始播放")
+		return nil
+	}
+
+	_, err := r.StartWithReset(context.Background(), testScript("m-1"), testOps(), 1000,
+		func(context.Context) error { return boom }, apply, nil)
+	if !errors.Is(err, ErrReplayResetFailed) {
+		t.Fatalf("应返回 ErrReplayResetFailed，实际 %v", err)
+	}
+
+	// 槽位应已释放：另一场可以立刻启动。
+	done := make(chan struct{})
+	if _, err := r.Start(testScript("m-2"), testOps(), 1000,
+		func(context.Context, *Script, []Operation) error { return nil },
+		func(Info, error) { close(done) }); err != nil {
+		t.Fatalf("失败后应能启动其它场次: %v", err)
+	}
+	<-done
+}
+
+func TestRunnerBeforeStartNotCalledForDuplicate(t *testing.T) {
+	r := NewRunner(2)
+	release := make(chan struct{})
+	var calls int
+	var mu sync.Mutex
+	apply := func(ctx context.Context, s *Script, batch []Operation) error {
+		<-release
+		return nil
+	}
+	reset := func(context.Context) error {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return nil
+	}
+
+	if _, err := r.StartWithReset(context.Background(), testScript("m-1"), testOps(), 1000, reset, apply, nil); err != nil {
+		t.Fatalf("首次启动失败: %v", err)
+	}
+	if _, err := r.StartWithReset(context.Background(), testScript("m-1"), testOps(), 1000, reset, apply, nil); !errors.Is(err, ErrReplayInProgress) {
+		t.Fatalf("重复启动应返回 ErrReplayInProgress，实际 %v", err)
+	}
+
+	mu.Lock()
+	got := calls
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("重复启动不应再次重置，实际调用 %d 次", got)
+	}
+
+	close(release)
+	waitDone(t, r, "m-1")
 }

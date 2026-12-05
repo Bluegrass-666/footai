@@ -2,7 +2,7 @@
   "match_external_id": "ucl2026-final-psg-ars",
   "source_id": "ucl2026-final-report",
   "source_version": "ucl2026-final-v1",
-  "speed": 0.15,
+  "speed": 0.2,
   "events": [
     {
       "at_minute": 6,
