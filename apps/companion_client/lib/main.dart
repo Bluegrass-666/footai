@@ -1654,6 +1654,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   /// 快照里的运营安全开关：声音暂停时本场不再自动出声，文字照常。
   bool get _safetyVoicePaused => _snapshot?.safety.voice ?? false;
 
+  /// 进房的第一句话：气泡显示与语音说的是同一句。
+  String get _greetingText =>
+      '嗨，我是${_stage.config.currentCharacter.name}。第一次一起看球，先看着。';
+
   /// CP6c：能力探测与降级级别。探测只在用户想用时发生（design D1）。
   late final CapabilityProbe _probe = CapabilityProbe(
     platform: widget.capabilityPlatform,
@@ -1921,9 +1925,21 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     // PR-1：仅在用户授权、个人显示且未结束时轮询主动提醒。
     _startProactivePolling();
     // 默认开声音时，进房后尝试解锁播放器；浏览器仍可能在首次手势前拦截。
+    // 解锁后立刻让角色说进场的第一句话；用户选了安静或仅文字就不出声。
     if (!_session.textOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _askKey.currentState?.unlockAudio();
+        final panel = _askKey.currentState;
+        panel?.unlockAudio();
+        if (!mounted || _session.ended || _session.quiet || _session.textOnly) {
+          return;
+        }
+        unawaited(panel?.speakSystemText(
+              _greetingText,
+              turnId: 'greeting-${_session.id}',
+              controlVersion: _session.controlVersion,
+              factVersion: _snapshot?.version ?? 0,
+            ) ??
+            Future<bool>.value(false));
       });
     }
     // CP5a：舞台可见性首次读取；失败时保持默认 static。
@@ -2357,9 +2373,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                           replayPhase: _replay,
                           onReplayTap: () => unawaited(_startReplay()),
                           speaker: _stage.config.currentCharacter.name,
-                          bubble: _bubbleText ??
-                              '嗨，我是${_stage.config.currentCharacter.name}。'
-                                  '第一次一起看球，先看着。',
+                          bubble: _bubbleText ?? _greetingText,
                           stage: _stageWidget(),
                           ended: _session.ended,
                         ),
