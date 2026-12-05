@@ -40,6 +40,9 @@ type proactiveState struct {
 	lastDelivered time.Time
 	// lastFactVersion 是上一次看到的快照版本；版本倒退说明本场被重置。
 	lastFactVersion int
+	// 预热：终场文案与它所属的那次回放。
+	prewarmedReplay string
+	prewarmedText   string
 }
 
 func newProactiveState() *proactiveState {
@@ -54,18 +57,20 @@ type proactiveWatcher struct {
 	// 不以 allow_proactive 为授权（用户点击回放即授权）。
 	commentary bool
 	commenter  *commentaryClient
+	prewarm    bool
 
 	mu       sync.Mutex
 	sessions map[string]*proactiveState
 }
 
-func newProactiveWatcher(dst *delivery.Store, src *source.Client, logger *slog.Logger, commentary bool, commenter *commentaryClient) *proactiveWatcher {
+func newProactiveWatcher(dst *delivery.Store, src *source.Client, logger *slog.Logger, commentary bool, commenter *commentaryClient, prewarm bool) *proactiveWatcher {
 	return &proactiveWatcher{
 		dst:        dst,
 		src:        src,
 		logger:     logger,
 		commentary: commentary,
 		commenter:  commenter,
+		prewarm:    prewarm,
 		sessions:   map[string]*proactiveState{},
 	}
 }
@@ -154,6 +159,8 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 			st.seen = map[string]bool{}
 			st.initialized = false
 			st.delivered = 0
+			st.prewarmedReplay = ""
+			st.prewarmedText = ""
 		}
 		st.lastFactVersion = version
 	}
@@ -186,6 +193,11 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 
 	if len(fresh) == 0 {
 		return
+	}
+
+	// 终场预热：进入最后 5 分钟后生成一次终场文案并合成，终场直接复用。
+	if w.commentary && w.prewarm && w.commenter != nil {
+		w.maybePrewarmClosing(ctx, sessionID, st, sess, snap)
 	}
 
 	allowed := map[string]bool{}
@@ -266,7 +278,10 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 			home, away = &h, &a
 		}
 		copyText := proactiveCopyForSide(c.change, home, away, sess.SupportedSide)
-		if w.commentary && w.commenter != nil {
+		if c.change.Slot == "match_end" && st.prewarmedText != "" {
+			// 终场必须与预热语音是同一段文字，否则缓存不命中。
+			copyText = st.prewarmedText
+		} else if w.commentary && w.commenter != nil {
 			req := commentaryRequest{
 				MatchID:       sess.MatchID,
 				Slot:          c.change.Slot,
@@ -578,4 +593,48 @@ func frontierFor(commentary bool, now time.Time) eligibility.Frontier {
 		return eligibility.Frontier{Source: eligibility.FromSession, At: now}
 	}
 	return eligibility.Frontier{Source: eligibility.Unknown}
+}
+
+// maybePrewarmClosing 在最后 5 分钟生成终场文案并预热语音；同一 replay_id 只做一次。
+func (w *proactiveWatcher) maybePrewarmClosing(ctx context.Context, sessionID string, st *proactiveState, sess *source.Session, snap *source.CompanionSnapshot) {
+	status, err := fetchReplayStatus(ctx, sess.MatchID)
+	if err != nil || !shouldPrewarm(status) {
+		return
+	}
+	w.mu.Lock()
+	already := st.prewarmedReplay == status.ReplayID && st.prewarmedText != ""
+	w.mu.Unlock()
+	if already {
+		return
+	}
+
+	req := commentaryRequest{
+		MatchID:       sess.MatchID,
+		Slot:          "match_end",
+		SupportedSide: sideOrNone(sess.SupportedSide),
+		EventKey:      "end:finished",
+		ScoreHome:     snap.Score.Home,
+		ScoreAway:     snap.Score.Away,
+	}
+	text, err := w.commenter.Comment(ctx, req)
+	if err != nil || text == "" {
+		w.logger.Info("closing_prewarm.text_failed", "session", sessionID, "match", sess.MatchID)
+		return
+	}
+	if !strings.HasPrefix(strings.TrimSpace(text), "终场哨响") {
+		text = "终场哨响，" + strings.TrimLeft(text, "，,。 ")
+	}
+
+	w.mu.Lock()
+	st.prewarmedReplay = status.ReplayID
+	st.prewarmedText = text
+	w.mu.Unlock()
+
+	go func() {
+		if err := warmSpeech(context.Background(), text); err != nil {
+			w.logger.Info("closing_prewarm.audio_failed", "session", sessionID, "match", sess.MatchID)
+			return
+		}
+		w.logger.Info("closing_prewarm.ready", "session", sessionID, "match", sess.MatchID, "copy_len", len([]rune(text)))
+	}()
 }

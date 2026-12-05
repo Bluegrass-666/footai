@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,14 +31,15 @@ import (
 )
 
 const (
-	// audioTTL 是音频在内存中的寿命。
-	audioTTL = 120 * time.Second
+	// audioTTLDefault 是音频在内存中的寿命；可用 TTS_AUDIO_TTL_SECONDS 覆盖，
+	// 以便回放预热（最后 5 分钟 → 终场）不因 120 秒过期。
+	audioTTLDefault = 120 * time.Second
 	// audioCapacity 是同时在内存中的音频条数上限。
 	audioCapacity = 64
 	// synthTimeout 是单次合成的硬超时。
-	// 演示 staging：放宽到 8s，避免较长定稿句在 3s 门限被丢弃；
+	// 演示 staging：放宽到 15s，容纳约 55 字的终场结语；
 	// 产品目标仍是首声 3s，正式发布前需重测（见交接）。
-	synthTimeout = 8 * time.Second
+	synthTimeout = 15 * time.Second
 	// synthQueue 是同时合成的上限，满了快速失败。
 	synthQueue = 4
 )
@@ -81,7 +83,7 @@ func main() {
 		gatewayURL = "http://127.0.0.1:8080"
 	}
 
-	store := audiostream.New(audioCapacity, audioTTL)
+	store := audiostream.New(audioCapacity, audioTTLFromEnv())
 	server := httpapi.New(httpapi.Config{
 		Synth:    engine,
 		Mode:     mode,
@@ -129,3 +131,17 @@ func main() {
 
 // 保留 slog 引用，便于后续把合成耗时写入结构化日志。
 var _ = slog.LevelInfo
+
+// audioTTLFromEnv 读取音频保留期；缺省 120 秒，非法值拒绝启动（与其它配置约定一致）。
+func audioTTLFromEnv() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("TTS_AUDIO_TTL_SECONDS"))
+	if raw == "" {
+		return audioTTLDefault
+	}
+	secs, err := strconv.Atoi(raw)
+	if err != nil || secs <= 0 {
+		fmt.Fprintf(os.Stderr, "TTS_AUDIO_TTL_SECONDS=%q 不是合法正整数", raw)
+		os.Exit(2)
+	}
+	return time.Duration(secs) * time.Second
+}

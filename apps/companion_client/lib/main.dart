@@ -2152,6 +2152,13 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
         if (!mounted) return;
       }
       await _endSessionRemote();
+      if (!mounted) return;
+      // 结束本场后直接回列表：不再停留在已结束的房间。
+      setSessionParam(null);
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const MatchListPage()),
+        (route) => false,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

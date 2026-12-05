@@ -381,7 +381,7 @@ class AskPanelState extends State<AskPanel> {
               'fact_snapshot_version': 'fact-v$factVersion',
               'voice_policy': 'voice_optional',
               'text': text,
-              'max_duration_ms': 12000,
+              'max_duration_ms': 20000,
               'lang': 'zh',
             }),
           )

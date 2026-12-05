@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.19.0
+  version: 2.20.0
   description: |
+    契约版本 2.20.0（终场预热增量，向后兼容）：新增 `POST /v1/speech/warm`，
+    只合成并缓存一段文字（不绑定会话、不返回音频），供回放终场前预热使用；
+    音频缓存保留期可用 `TTS_AUDIO_TTL_SECONDS` 配置。
+
     契约版本 2.19.0（回放状态只读查询，向后兼容）：新增
     `GET /v1/watch-sessions/{id}/replay` 与 `GET /v1/admin/replays/{match_id}`，
     返回本场回放是否在跑、已进行分钟、倍速与总时长，供房间续接展示使用。
@@ -2293,6 +2297,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+
+  /v1/speech/warm:
+    post:
+      tags: [speech]
+      operationId: warmSpeech
+      summary: 预热一段语音（只合成与缓存）
+      description: |
+        给回放终场前预热用：合成并缓存指定文字，不绑定会话、不返回音频。
+        同一文字重复预热直接命中缓存。合成不可用时返回 502。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 1 }
+                lang: { type: string, default: zh }
+      responses:
+        "202":
+          description: 已合成并缓存
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cached: { type: boolean }
+                  speech_id: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/speech/{id}/audio:
     get:

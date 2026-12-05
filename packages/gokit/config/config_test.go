@@ -183,3 +183,24 @@ func TestReplayCommentaryDefaultsOffAndIndependent(t *testing.T) {
 		t.Fatal("回放解说不得改动 FEATURE_PROACTIVE_COMPANION")
 	}
 }
+
+// 终场预热开关：默认关闭。
+
+func TestReplayClosingPrewarmDefaultsOff(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_CLOSING_PREWARM", "")
+
+	cfg, err := Load("director")
+	if err != nil {
+		t.Fatalf("应可加载: %v", err)
+	}
+	if cfg.ReplayClosingPrewarm {
+		t.Fatal("REPLAY_CLOSING_PREWARM 未设置时必须为 false")
+	}
+
+	t.Setenv("REPLAY_CLOSING_PREWARM", "true")
+	cfg, err = Load("director")
+	if err != nil || !cfg.ReplayClosingPrewarm {
+		t.Fatalf("开启后应为真: %v %+v", err, cfg)
+	}
+}

@@ -75,7 +75,7 @@ func (g ModelGenerator) Generate(ctx context.Context, facts Facts, angle string)
 	}
 	text = strings.TrimSpace(text)
 	text = strings.Trim(text, "\"“”")
-	if text == "" || len([]rune(text)) > 60 {
+	if text == "" || len([]rune(text)) > 80 {
 		return "", fmt.Errorf("解说不可用")
 	}
 	return text, nil
@@ -87,7 +87,7 @@ const SystemPrompt = `你在陪用户回看一场足球比赛，每个事件你�
 主队进球要一起开心，客队进球要安慰「别灰心」「还能追」，但不要承诺结果。
 一句话，15–28 个汉字，不用表情，不复用开场词。
 
-如果是终场（事件类型 match_end）：必须以「终场哨响」四个字开头，长度 45–55 个汉字（写满，不要只写两句）。
+如果是终场（事件类型 match_end）：必须以「终场哨响」四个字开头，长度 50–60 个汉字（目标约 55，写满，不要只写两句）。
 主队赢：赞美主队踢得好、配合默契，和用户分享喜悦，点出这场比赛的精彩。
 主队输：表示可惜，安慰用户别灰心。
 不要提及任何未来的赛事或结果。`

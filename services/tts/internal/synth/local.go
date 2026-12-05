@@ -36,7 +36,7 @@ func NewLocal(base string) (*Local, error) {
 	if base == "" {
 		return nil, ErrEngineURLRequired
 	}
-	return &Local{base: base, hc: &http.Client{Timeout: 8 * time.Second}}, nil
+	return &Local{base: base, hc: &http.Client{Timeout: 18 * time.Second}}, nil
 }
 
 type localRequest struct {

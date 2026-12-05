@@ -85,7 +85,7 @@ func TestSystemPromptRequiresFinalWhistlePrefix(t *testing.T) {
 	if !strings.Contains(SystemPrompt, "终场哨响") {
 		t.Fatal("提示词必须要求终场以「终场哨响」开头")
 	}
-	if !strings.Contains(SystemPrompt, "45–55") {
-		t.Fatal("提示词应约定终场 45–55 字")
+	if !strings.Contains(SystemPrompt, "50–60") {
+		t.Fatal("提示词应约定终场 50–60 字")
 	}
 }

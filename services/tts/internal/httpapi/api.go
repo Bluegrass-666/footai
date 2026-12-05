@@ -9,6 +9,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,6 +50,7 @@ type Server struct {
 	sem    chan struct{}
 	mu     sync.Mutex
 	turn   map[string]string // turn_id -> speech_id
+	byText map[string]string // 语言+文字 -> speech_id（预热命中用）
 	fails  map[string]int    // session_id -> 连续失败次数
 	// 部署级语音租约：同一时刻只允许一个会话出声。MVP 单实例，只驻内存。
 	leaseSession string
@@ -78,6 +81,7 @@ func New(cfg Config) *Server {
 		cfg:    cfg,
 		sem:    make(chan struct{}, cfg.QueueCap),
 		turn:   map[string]string{},
+		byText: map[string]string{},
 		fails:  map[string]int{},
 		now:    time.Now,
 		logger: logger,
@@ -100,6 +104,7 @@ func (s *Server) acquireVoice(sessionID string) bool {
 // Register 挂载路由。
 func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/speech", s.handleCreate)
+	mux.HandleFunc("POST /v1/speech/warm", s.handleWarm)
 	mux.HandleFunc("GET /v1/speech/{id}/audio", s.handleAudio)
 }
 
@@ -186,6 +191,15 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 预热命中：同语言同文字已合成过，直接复用那份音频；仍受单路语音租约约束。
+	if id, ok := s.cachedTextID(req.Lang, req.Text); ok {
+		if it, err := s.cfg.Store.Get(id); err == nil {
+			writeAccepted(w, it)
+			return
+		}
+		s.forgetText(req.Lang, req.Text)
+	}
+
 	// 队列满时直接失败，不排队等待。
 	select {
 	case s.sem <- struct{}{}:
@@ -200,9 +214,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	type result struct {
-		pcm  []byte
-		dur  int
-		err  error
+		pcm []byte
+		dur int
+		err error
 	}
 	done := make(chan result, 1)
 	go func() {
@@ -240,6 +254,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		DurationMs:     res.dur,
 	}
 	expires := s.cfg.Store.Put(item)
+	s.rememberText(req.Lang, req.Text, item.ID)
 
 	s.mu.Lock()
 	s.turn[key] = item.ID
@@ -338,4 +353,99 @@ func (s *Server) FailureCount(sessionID string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.fails[sessionID]
+}
+
+// textKey 把语言与文字压成一个稳定键；只用于内存命中，不落盘。
+func textKey(lang, text string) string {
+	sum := sha256.Sum256([]byte(lang + "" + text))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (s *Server) cachedTextID(lang, text string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, ok := s.byText[textKey(lang, text)]
+	return id, ok
+}
+
+func (s *Server) rememberText(lang, text, id string) {
+	s.mu.Lock()
+	s.byText[textKey(lang, text)] = id
+	s.mu.Unlock()
+}
+
+func (s *Server) forgetText(lang, text string) {
+	s.mu.Lock()
+	delete(s.byText, textKey(lang, text))
+	s.mu.Unlock()
+}
+
+type warmRequest struct {
+	Text string `json:"text"`
+	Lang string `json:"lang"`
+}
+
+// handleWarm 只合成并缓存，不绑定会话、不返回音频。
+//
+// 用途：回放在终场前把下一句要播的话先合成好，终场请求同一段文字时直接命中。
+func (s *Server) handleWarm(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Synth == nil {
+		httpx.WriteError(w, r, http.StatusConflict, "speech_not_eligible", "本场没有声音输出")
+		return
+	}
+	var req warmRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求不合法")
+		return
+	}
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Text == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "缺少文字")
+		return
+	}
+	if len([]rune(req.Text)) > s.cfg.MaxChars {
+		httpx.WriteError(w, r, http.StatusConflict, "speech_too_long", "这段文字太长")
+		return
+	}
+
+	key := textKey(req.Lang, req.Text)
+	if id, ok := s.cachedTextID(req.Lang, req.Text); ok {
+		if _, err := s.cfg.Store.Get(id); err == nil {
+			s.logger.Info("speech.warm_hit", "chars", len([]rune(req.Text)))
+			httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"cached": true, "speech_id": id})
+			return
+		}
+		s.forgetText(req.Lang, req.Text)
+	}
+
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+	default:
+		httpx.WriteError(w, r, http.StatusBadGateway, "speech_failed", "合成暂时不可用")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
+	defer cancel()
+	pcm, dur, err := s.cfg.Synth.Synthesize(ctx, req.Text, 20000)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusBadGateway, "speech_failed", "合成暂时不可用")
+		return
+	}
+
+	id := "warm-" + key
+	item := &audiostream.Item{
+		ID:           id,
+		TurnID:       "warm",
+		Mode:         "warm",
+		SegmentIndex: 0,
+		SegmentCount: 1,
+		Data:         pcm,
+		DurationMs:   dur,
+	}
+	s.cfg.Store.Put(item)
+	s.rememberText(req.Lang, req.Text, id)
+	s.logger.Info("speech.warm", "chars", len([]rune(req.Text)), "duration_ms", dur)
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"cached": true, "speech_id": id})
 }

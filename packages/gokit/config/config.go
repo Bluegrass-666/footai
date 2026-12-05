@@ -88,6 +88,9 @@ type Config struct {
 
 	// 回放事件解说：默认关闭；与 FEATURE_* 无关。
 	ReplayCommentary bool
+
+	// 终场结语预热：默认关闭。
+	ReplayClosingPrewarm bool
 	Retention    Retention       // 保留期限参数；R4/R5 未设置为"未定"
 }
 
@@ -168,6 +171,13 @@ func Load(service string) (*Config, error) {
 			return nil, fmt.Errorf("REPLAY_COMMENTARY=%q 不是布尔值，允许: true/false/1/0/yes/no", raw)
 		}
 		cfg.ReplayCommentary = v
+	}
+	if raw := strings.TrimSpace(os.Getenv("REPLAY_CLOSING_PREWARM")); raw != "" {
+		v, err := parseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("REPLAY_CLOSING_PREWARM=%q 不是布尔值，允许: true/false/1/0/yes/no", raw)
+		}
+		cfg.ReplayClosingPrewarm = v
 	}
 	if raw := strings.TrimSpace(os.Getenv("REPLAY_RESET_BEFORE_START")); raw != "" {
 		v, err := parseBool(raw)
