@@ -22,6 +22,7 @@ import 'capabilities/capability_probe.dart';
 import 'match_room/client_degradation.dart';
 import 'match_room/room_shell.dart';
 import 'identity/ai_identity_notice.dart';
+import 'honor_cabinet.dart';
 import 'match_room/proactive_client.dart';
 import 'match_room/recap_api.dart';
 import 'match_room/recap_dialog.dart';
@@ -626,13 +627,25 @@ class _MatchListPageState extends State<MatchListPage> {
                               ],
                             ),
                           ),
-                          const Padding(
-                            padding: EdgeInsets.only(left: 8, top: 2),
-                            child: ExcludeSemantics(
-                              child: Image(
-                                image: AssetImage('assets/stage/medal.png'),
-                                height: 76,
-                                fit: BoxFit.contain,
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8, top: 2),
+                            child: Semantics(
+                              button: true,
+                              label: '打开荣誉柜（示例）',
+                              child: InkWell(
+                                key: const ValueKey('honor-cabinet-entry'),
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const HonorCabinetPage(),
+                                  ),
+                                ),
+                                child: Image.asset(
+                                  'assets/stage/medal.png',
+                                  height: 76,
+                                  fit: BoxFit.contain,
+                                  excludeFromSemantics: true,
+                                ),
                               ),
                             ),
                           ),

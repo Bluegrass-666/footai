@@ -83,6 +83,9 @@ flutter:
     - assets/stage/pitch_wide.jpg
     - assets/stage/epl_logo_v3.png
     - assets/stage/medal.png
+    - assets/stage/medal_silver.png
+    - assets/stage/medal_bronze.png
+    - assets/stage/honor_cabinet.png
     - assets/voice/mic_button.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
