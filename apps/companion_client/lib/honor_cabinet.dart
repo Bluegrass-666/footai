@@ -161,7 +161,7 @@ class _HonorCabinetPageState extends State<HonorCabinetPage> {
                                   // 右上角留白处的「知乎」金色字标，纯装饰。
                                   Positioned(
                                     left: w * 0.66,
-                                    top: h * 0.155 -
+                                    top: h * 0.165 -
                                         (w * 0.30 * 682 / 1190) / 2,
                                     width: w * 0.30,
                                     child: Image.asset(
