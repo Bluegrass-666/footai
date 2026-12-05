@@ -599,22 +599,44 @@ class _MatchListPageState extends State<MatchListPage> {
                         color: Color(0xB3FFFFFF),
                       ),
                       const SizedBox(height: 28),
-                      const Text(
-                        '选择一场比赛',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 30,
-                          fontWeight: FontWeight.w700,
-                          height: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        '选一场，按你的节奏看。',
-                        style: TextStyle(
-                          color: Color(0x99FFFFFF),
-                          fontSize: 14,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  '选择一场比赛',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  '选一场，按你的节奏看。',
+                                  style: TextStyle(
+                                    color: Color(0x99FFFFFF),
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8, top: 2),
+                            child: ExcludeSemantics(
+                              child: Image(
+                                image: AssetImage('assets/stage/medal.png'),
+                                height: 76,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 20),
                       Expanded(
