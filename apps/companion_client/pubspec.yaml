@@ -89,6 +89,11 @@ flutter:
     - assets/stage/zhi_hu.png
     - assets/stage/mascot.png
     - assets/stage/szu.png
+    - assets/stage/hackathon.png
+    - assets/stage/medal_one.png
+    - assets/stage/medal_night.png
+    - assets/stage/medal_bronze_new.png
+    - assets/stage/medal_silver_new.png
     - assets/voice/mic_button.png
 
   # An image asset can refer to one or more resolution-specific "variants", see

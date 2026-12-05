@@ -34,31 +34,40 @@ const kHonorMedals = <HonorMedal>[
   HonorMedal(
     name: '完整陪看一场',
     description: '从开球看到终场，中间没有离开。',
-    asset: 'assets/stage/medal.png',
+    asset: 'assets/stage/medal_one.png',
     fx: 0.32,
     fy: 0.326,
   ),
   HonorMedal(
     name: '第一次一起看球',
     description: '第一次走进这间房间。',
-    asset: 'assets/stage/medal_silver.png',
+    asset: 'assets/stage/medal_silver_new.png',
     fx: 0.407,
     fy: 0.326,
   ),
   HonorMedal(
     name: '安静看完一场',
     description: '全程安静模式，也很自在。',
-    asset: 'assets/stage/medal_bronze.png',
+    asset: 'assets/stage/medal_bronze_new.png',
     fx: 0.494,
     fy: 0.326,
   ),
   HonorMedal(
     name: '深夜的球',
     description: '在深夜打开一场比赛。',
-    asset: 'assets/stage/medal.png',
+    asset: 'assets/stage/medal_night.png',
     fx: 0.581,
     fy: 0.326,
   ),
+];
+
+// 每枚素材的宽高比（宽/高）；渲染时按同一高度、随各自比例给宽度，
+// 保证绶带顶部与奖牌底部在同一水平线上。
+const kMedalAspects = <double>[
+  582 / 900,
+  683 / 900,
+  612 / 900,
+  613 / 900,
 ];
 
 class HonorCabinetPage extends StatefulWidget {
@@ -184,6 +193,18 @@ class _HonorCabinetPageState extends State<HonorCabinetPage> {
                                       excludeFromSemantics: true,
                                     ),
                                   ),
+                                  // 隔板下方的「黑客松」奖杯，纯装饰。
+                                  Positioned(
+                                    left: w * 0.73 - h * 0.035,
+                                    top: h * 0.686 -
+                                        (w * 0.22 / 2.446) / 2,
+                                    width: w * 0.22,
+                                    child: Image.asset(
+                                      'assets/stage/hackathon.png',
+                                      fit: BoxFit.contain,
+                                      excludeFromSemantics: true,
+                                    ),
+                                  ),
                                   for (var i = 0;
                                       i < kHonorMedals.length;
                                       i++)
@@ -216,10 +237,12 @@ class _HonorCabinetPageState extends State<HonorCabinetPage> {
   Widget _positionedMedal(
       int index, double w, double h, double medalW, double medalH) {
     final medal = kHonorMedals[index];
+    // 按同一高度渲染，宽度随素材比例；绶带顶部与奖牌底部自然对齐。
+    final width = medalH * kMedalAspects[index];
     return Positioned(
-      left: medal.fx * w - medalW / 2,
+      left: medal.fx * w - width / 2,
       top: medal.fy * h - medalH / 2,
-      width: medalW,
+      width: width,
       height: medalH,
       child: MouseRegion(
         key: ValueKey('honor-medal-$index'),
