@@ -120,8 +120,9 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
 	// 受控回放：只在开关开启时注册；未开启时路由不存在（404）。
 	if cfg.ReplayAdminEnabled {
-		mux.HandleFunc("POST /v1/watch-sessions/{id}/replay",
-			newReplayProxy(st, logger).handleStart)
+		replayProxy := newReplayProxy(st, logger)
+		mux.HandleFunc("POST /v1/watch-sessions/{id}/replay", replayProxy.handleStart)
+		mux.HandleFunc("GET /v1/watch-sessions/{id}/replay", replayProxy.handleStatus)
 		logger.Info("房间回放入口已注册")
 	}
 

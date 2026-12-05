@@ -1620,6 +1620,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   double _clockBaseMinutes = 0;
   Timer? _clockTicker;
 
+  /// 本场是否有回放在跑：进场时查一次，决定比分展示与按钮文案。
+  bool _resumeAvailable = false;
+
   /// CP6a：界面上唯一的模式词。由会话初始状态推断，之后由用户选择。
   late PresentationMode _presentationMode = inferPresentationMode(
     quiet: widget.session.quiet,
@@ -1648,6 +1651,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   (int?, int?) get _displayScore {
     final snap = _snapshot;
     if (snap == null) return (0, 0);
+    // 有回放在跑：显示当前已确认比分，与续接的时钟对齐。
+    if (_resumeAvailable) return (snap.scoreHome, snap.scoreAway);
     final base = _baselineVersion;
     if (base == null || snap.version <= base) return (0, 0);
     return (snap.scoreHome, snap.scoreAway);
@@ -1932,6 +1937,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     }
     // PR-1：仅在用户授权、个人显示且未结束时轮询主动提醒。
     _startProactivePolling();
+    if (!_session.ended) {
+      unawaited(_loadReplayStatus());
+    }
     // 默认开声音时，进房后尝试解锁播放器；浏览器仍可能在首次手势前拦截。
     // 解锁后立刻让角色说进场的第一句话；用户选了安静或仅文字就不出声。
     if (!_session.textOnly) {
@@ -2023,6 +2031,26 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       _replayStartFailed();
     } catch (_) {
       _replayStartFailed();
+    } finally {
+      if (widget.replayClient == null) client.close();
+    }
+  }
+
+  /// 进场时查询本场是否有回放在跑；失败按「没有在跑」处理，不阻塞进场。
+  Future<void> _loadReplayStatus() async {
+    final client = widget.replayClient ?? http.Client();
+    try {
+      final resp = await client.get(
+        Uri.parse('$kGatewayBase/v1/watch-sessions/${_session.id}/replay'),
+        headers: {'X-Watch-Session': _session.id},
+      ).timeout(const Duration(seconds: 1));
+      if (!mounted || resp.statusCode != 200) return;
+      final body = jsonDecode(resp.body);
+      if (body is Map<String, dynamic> && body['running'] == true) {
+        setState(() => _resumeAvailable = true);
+      }
+    } catch (_) {
+      // 查询失败：保持默认展示。
     } finally {
       if (widget.replayClient == null) client.close();
     }
@@ -2434,6 +2462,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                           homeScore: _displayScore.$1,
                           awayScore: _displayScore.$2,
                           replayPhase: _replay,
+                          resumeAvailable: _resumeAvailable,
                           onReplayTap: () => unawaited(_startReplay()),
                           speaker: _stage.config.currentCharacter.name,
                           bubble: _bubbleText ?? _greetingText,
@@ -2601,10 +2630,10 @@ Color _replayDotColor(_ReplayPhase phase) {
   }
 }
 
-String _replayLabel(_ReplayPhase phase) {
+String _replayLabel(_ReplayPhase phase, {bool resume = false}) {
   switch (phase) {
     case _ReplayPhase.idle:
-      return '点击回放';
+      return resume ? '继续回看' : '点击回放';
     case _ReplayPhase.playing:
       return '进行中';
     case _ReplayPhase.ended:
@@ -2619,6 +2648,7 @@ class _HeroStage extends StatelessWidget {
     required this.homeScore,
     required this.awayScore,
     required this.replayPhase,
+    required this.resumeAvailable,
     required this.onReplayTap,
     required this.speaker,
     required this.bubble,
@@ -2632,6 +2662,7 @@ class _HeroStage extends StatelessWidget {
   final int? homeScore;
   final int? awayScore;
   final _ReplayPhase replayPhase;
+  final bool resumeAvailable;
   final VoidCallback onReplayTap;
 
   /// 气泡上方显示的角色名：取本场当前角色，不写死。
@@ -2685,7 +2716,7 @@ class _HeroStage extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          '${_replayLabel(replayPhase)} · $home ${homeScore ?? 0}—${awayScore ?? 0} $away',
+                          '${_replayLabel(replayPhase, resume: resumeAvailable)} · $home ${homeScore ?? 0}—${awayScore ?? 0} $away',
                           style: const TextStyle(
                               color: Colors.white, fontSize: 13),
                         ),

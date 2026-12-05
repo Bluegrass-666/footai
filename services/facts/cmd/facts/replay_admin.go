@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/football-companion/packages/gokit/httpx"
@@ -49,6 +50,15 @@ type replayAdmin struct {
 	resetFirst bool
 	logger     *slog.Logger
 	now        func() time.Time
+
+	// runs 记录每场最近一次回放的倍速与总时长，供只读状态查询使用（不写库）。
+	mu   sync.Mutex
+	runs map[string]runMeta
+}
+
+type runMeta struct {
+	speed           float64
+	durationMinutes int
 }
 
 type replayStartRequest struct {
@@ -78,6 +88,7 @@ func newReplayAdmin(ledger candidateApplier, resetter matchResetter, resetFirst 
 		resetFirst: resetFirst,
 		logger:     logger,
 		now:        time.Now,
+		runs:       map[string]runMeta{},
 	}, nil
 }
 
@@ -152,6 +163,9 @@ func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	info, err := h.runner.StartWithReset(r.Context(), script, ops, script.Speed, beforeStart, h.apply, func(done replay.Info, finishErr error) {
+		h.mu.Lock()
+		delete(h.runs, done.MatchID)
+		h.mu.Unlock()
 		if finishErr != nil {
 			h.logger.Error("回放失败", "match_id", done.MatchID, "replay_id", done.ReplayID)
 			return
@@ -174,6 +188,10 @@ func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "回放暂时无法启动")
 		return
 	}
+
+	h.mu.Lock()
+	h.runs[info.MatchID] = runMeta{speed: script.Speed, durationMinutes: durationMinutes}
+	h.mu.Unlock()
 
 	h.logger.Info("回放已启动", "match_id", info.MatchID, "replay_id", info.ReplayID)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
@@ -241,4 +259,37 @@ func (h *replayAdmin) apply(ctx context.Context, script *replay.Script, batch []
 	}
 	_, err := h.ledger.ApplyCandidates(ctx, cf, false, false)
 	return err
+}
+
+// handleStatus 返回本场回放的只读状态：是否在跑、已进行分钟、倍速与总时长。
+//
+// 只读：不写库、不改注册表。客户端经 gateway 会话入口访问，管理令牌留在服务端。
+func (h *replayAdmin) handleStatus(w http.ResponseWriter, r *http.Request) {
+	matchID := strings.TrimSpace(r.PathValue("match_id"))
+	if matchID == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "缺少场次")
+		return
+	}
+	h.mu.Lock()
+	meta, known := h.runs[matchID]
+	h.mu.Unlock()
+
+	status := map[string]any{"match_id": matchID, "running": false}
+	if known {
+		status["speed"] = meta.speed
+		status["duration_minutes"] = meta.durationMinutes
+	}
+	if info, ok := h.runner.Status(matchID); ok {
+		elapsed := time.Since(info.StartedAt).Seconds() * meta.speed
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		if float64(meta.durationMinutes) > 0 && elapsed > float64(meta.durationMinutes) {
+			elapsed = float64(meta.durationMinutes)
+		}
+		status["running"] = true
+		status["elapsed_minutes"] = elapsed
+		status["replay_id"] = info.ReplayID
+	}
+	httpx.WriteJSON(w, http.StatusOK, status)
 }

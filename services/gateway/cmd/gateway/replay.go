@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -110,6 +111,42 @@ func (p *replayProxy) handleStart(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = resp.Body.Close() }()
 
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(payload)
+}
+
+// handleStatus 返回本场回放的只读状态；场次来自会话，令牌留在服务端。
+func (p *replayProxy) handleStatus(w http.ResponseWriter, r *http.Request) {
+	id, ok := sessionBound(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	sess, err := p.sessions.GetSessionReadOnly(ctx, id)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusNotFound, "session_not_found", "没有找到这个本场会话")
+		return
+	}
+
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet,
+		p.factsURL+"/v1/admin/replays/"+url.PathEscape(sess.MatchID), nil)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "回放状态暂时不可用")
+		return
+	}
+	req.Header.Set("X-Admin-Token", p.token)
+	httpx.PropagateRequestID(r.Context(), req)
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		p.logger.Error("查询回放状态失败", "match_id", sess.MatchID, "err", err.Error())
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "回放状态暂时不可用")
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(payload)

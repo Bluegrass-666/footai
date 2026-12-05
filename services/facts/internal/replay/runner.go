@@ -166,3 +166,14 @@ func randomID() string {
 	}
 	return "rp-" + hex.EncodeToString(b[:])
 }
+
+// Status 返回某场次正在运行的回放；不在跑时返回 false。只读，不改任何状态。
+func (r *Runner) Status(matchID string) (Info, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, ok := r.runs[matchID]
+	if !ok || st.done {
+		return Info{}, false
+	}
+	return st.info, true
+}

@@ -108,6 +108,8 @@ func main() {
 		} else {
 			mux.HandleFunc("POST /v1/admin/replays",
 				adminToken401(cfg.ReplayAdminToken, ra.handleStart))
+			mux.HandleFunc("GET /v1/admin/replays/{match_id}",
+				adminToken401(cfg.ReplayAdminToken, ra.handleStatus))
 			logger.Info("受控回放端点已注册", "fixtures_root", ra.index.Root())
 		}
 	}

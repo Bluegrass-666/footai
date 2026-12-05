@@ -321,3 +321,33 @@ func TestReplayAdminNoResetWhenDisabled(t *testing.T) {
 		t.Fatalf("开关关闭时不应重置，实际 %d", resetter.count())
 	}
 }
+
+func TestReplayAdminStatus(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ledger := &fakeLedger{block: make(chan struct{})}
+	ra := newTestAdmin(t, ledger, nil)
+
+	// 不在跑（直接调 handler，鉴权由 adminToken401 的既有用例覆盖）
+	rec := httptest.NewRecorder()
+	req0 := httptest.NewRequest(http.MethodGet, "/v1/admin/replays/m-a", nil)
+	req0.SetPathValue("match_id", "m-a")
+	ra.handleStatus(rec, req0)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"running":false`) {
+		t.Fatalf("未开始时应为 running=false: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 启动后
+	if code := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`).Code; code != http.StatusOK {
+		t.Fatalf("启动失败: %d", code)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/admin/replays/m-a", nil)
+	req.SetPathValue("match_id", "m-a")
+	rec = httptest.NewRecorder()
+	ra.handleStatus(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, `"running":true`) || !strings.Contains(body, `"speed"`) {
+		t.Fatalf("在跑时应返回状态与倍速: %s", body)
+	}
+
+	close(ledger.block)
+}

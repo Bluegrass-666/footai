@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.18.0
+  version: 2.19.0
   description: |
+    契约版本 2.19.0（回放状态只读查询，向后兼容）：新增
+    `GET /v1/watch-sessions/{id}/replay` 与 `GET /v1/admin/replays/{match_id}`，
+    返回本场回放是否在跑、已进行分钟、倍速与总时长，供房间续接展示使用。
+
     契约版本 2.18.0（回放时钟增量，向后兼容）：回放启动的成功响应增加
     `speed`（比赛分钟/真实秒）与 `duration_minutes`（本场总分钟），供客户端展示比赛时钟；
     已在进行中的 409 响应同时带 `elapsed_minutes`，客户端据此从当前进度起走。
@@ -1275,6 +1279,29 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/watch-sessions/{id}/replay:
+    get:
+      tags: [sessions]
+      operationId: getReplayStatus
+      summary: 查询本场回放的只读状态
+      description: |
+        只读：是否在跑、已进行的比赛分钟、倍速与总时长。场次来自会话；
+        管理令牌留在服务端。受 REPLAY_ADMIN_ENABLED 控制，未开启时返回 404。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
+      responses:
+        "200":
+          description: 回放状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     post:
       tags: [sessions]
       operationId: startReplay
@@ -1307,6 +1334,30 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/admin/replays/{match_id}:
+    get:
+      tags: [admin]
+      operationId: getReplayStatusAdmin
+      summary: 查询本场回放的只读状态（管理端点）
+      description: 仅当 REPLAY_ADMIN_ENABLED=true 时注册；必须带 X-Admin-Token。只读，不改状态。
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/AdminToken"
+      responses:
+        "200":
+          description: 回放状态
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -2895,6 +2946,16 @@ components:
           type: boolean
           default: false
           description: 只校验脚本与计划，不写库
+    ReplayStatus:
+      type: object
+      required: [match_id, running]
+      properties:
+        match_id: { type: string }
+        running: { type: boolean }
+        replay_id: { type: string }
+        speed: { type: number }
+        duration_minutes: { type: integer }
+        elapsed_minutes: { type: number, description: 已进行的比赛分钟；running=false 时可缺省 }
     ReplayAccepted:
       type: object
       required: [replay_id, match_id, started_at, speed, duration_minutes]

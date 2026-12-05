@@ -148,3 +148,54 @@ func TestReplayProxyFactsUnavailable(t *testing.T) {
 		t.Fatalf("依赖不可达应 503，实际 %d", rec.Code)
 	}
 }
+
+func TestReplayProxyStatusPassthrough(t *testing.T) {
+	var gotToken string
+	facts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("应使用 GET，实际 %s", r.Method)
+		}
+		if r.URL.Path != "/v1/admin/replays/m-1" {
+			t.Errorf("场次应来自会话: %s", r.URL.Path)
+		}
+		gotToken = r.Header.Get("X-Admin-Token")
+		_, _ = w.Write([]byte(`{"match_id":"m-1","running":true,"elapsed_minutes":12.5,"speed":0.15,"duration_minutes":90}`))
+	}))
+	defer facts.Close()
+
+	p := newTestProxy(t, fakeSessions{sess: &store.Session{ID: "s-1", MatchID: "m-1"}}, facts)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/replay", p.handleStatus)
+	req := httptest.NewRequest(http.MethodGet, "/v1/watch-sessions/s-1/replay", nil)
+	req.Header.Set(headerSession, "s-1")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应 200，实际 %d", rec.Code)
+	}
+	if gotToken != "test-token" {
+		t.Fatalf("应带管理令牌，实际 %q", gotToken)
+	}
+	if !strings.Contains(rec.Body.String(), `"running":true`) ||
+		!strings.Contains(rec.Body.String(), `"elapsed_minutes":12.5`) {
+		t.Fatalf("状态应原样透传: %s", rec.Body.String())
+	}
+}
+
+func TestReplayProxyStatusRequiresSession(t *testing.T) {
+	facts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("缺会话头时不应转发")
+	}))
+	defer facts.Close()
+
+	p := newTestProxy(t, fakeSessions{sess: &store.Session{ID: "s-1", MatchID: "m-1"}}, facts)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/watch-sessions/{id}/replay", p.handleStatus)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/watch-sessions/s-1/replay", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("缺会话头应 400，实际 %d", rec.Code)
+	}
+}
