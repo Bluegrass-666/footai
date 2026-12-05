@@ -38,6 +38,8 @@ type proactiveState struct {
 	seen          map[string]bool
 	delivered     int
 	lastDelivered time.Time
+	// lastFactVersion 是上一次看到的快照版本；版本倒退说明本场被重置。
+	lastFactVersion int
 }
 
 func newProactiveState() *proactiveState {
@@ -144,6 +146,18 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 		w.sessions[sessionID] = st
 	}
 	st.matchID = sess.MatchID
+
+	// 回放前会重置本场，快照版本从 1 重新开始；事件键不变。
+	// 这时必须丢掉「已播过」名单与基线，否则新一轮的事件会被当成重复全部跳过。
+	if version, err := parseFactVersion(snap.SnapshotVersion); err == nil {
+		if st.lastFactVersion > 0 && version < st.lastFactVersion {
+			st.seen = map[string]bool{}
+			st.initialized = false
+			st.delivered = 0
+		}
+		st.lastFactVersion = version
+	}
+
 	if !st.initialized {
 		// 首次只建立基线，不为历史事件补发提醒。
 		for _, ch := range snap.RecentChanges {
