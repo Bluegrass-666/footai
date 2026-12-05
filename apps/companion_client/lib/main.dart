@@ -2039,6 +2039,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
         _applyReplayClock(resp.body, alreadyRunning: resp.statusCode == 409);
         // 点了回放就开始接收解说投递。
         _startProactivePolling();
+        // 只有新启动的回放才要开场白；409（已经在跑）不重复生成。
+        if (resp.statusCode == 200) {
+          unawaited(_requestReplayOpening(_readString(resp.body, 'replay_id')));
+        }
         return;
       }
       _replayStartFailed();
@@ -2064,6 +2068,32 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       }
     } catch (_) {
       // 查询失败：保持默认展示。
+    } finally {
+      if (widget.replayClient == null) client.close();
+    }
+  }
+
+  /// 回放真正开始后，请 director 生成一句开场白；失败不影响回放。
+  ///
+  /// 共享显示不生成；安静模式仍生成，气泡出现但不念，由气泡队列决定。
+  Future<void> _requestReplayOpening(String? replayId) async {
+    if (replayId == null || replayId.isEmpty) return;
+    if (_session.displayMode != 'personal') return;
+    final client = widget.replayClient ?? http.Client();
+    try {
+      await client
+          .post(
+            Uri.parse(
+                '$kDirectorBase/v1/watch-sessions/${_session.id}/replay-opening'),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Watch-Session': _session.id,
+            },
+            body: jsonEncode({'replay_id': replayId}),
+          )
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // 开场白失败就少一句，不阻塞回放与事件解说。
     } finally {
       if (widget.replayClient == null) client.close();
     }
@@ -2116,6 +2146,19 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       if (decoded is Map<String, dynamic>) {
         final v = decoded[key];
         if (v is num) return v;
+      }
+    } catch (_) {
+      // 响应体不是 JSON 时按「没有字段」处理。
+    }
+    return null;
+  }
+
+  String? _readString(String body, String key) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final v = decoded[key];
+        if (v is String) return v;
       }
     } catch (_) {
       // 响应体不是 JSON 时按「没有字段」处理。

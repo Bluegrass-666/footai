@@ -114,6 +114,7 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, src2(cfg), proactive, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/cancel", handleCancel(dst, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/deliver", handleDeliver(dst, src2(cfg), logger))
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/replay-opening", handleReplayOpening(proactive, logger))
 
 	go expireLoop(logger, dst)
 

@@ -36,6 +36,9 @@ func handleCommentary(gen commentary.Generator, logger *slog.Logger) http.Handle
 		}
 
 		angle := commentary.Angle(facts.EventKey)
+		if facts.Slot == "replay_start" {
+			angle = commentary.OpeningAngle(facts.EventKey)
+		}
 		if gen != nil {
 			if text, err := gen.Generate(r.Context(), facts, angle); err == nil && text != "" {
 				httpx.WriteJSON(w, http.StatusOK, commentaryResponse{Text: text, Source: "model"})

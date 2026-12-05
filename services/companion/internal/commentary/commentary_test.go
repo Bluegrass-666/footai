@@ -89,3 +89,14 @@ func TestSystemPromptRequiresFinalWhistlePrefix(t *testing.T) {
 		t.Fatal("提示词应约定终场 50–60 字")
 	}
 }
+
+func TestFallbackReplayStart(t *testing.T) {
+	key := "replay:open:rp-1"
+	text := Fallback(Facts{Slot: "replay_start", EventKey: key}, OpeningAngle(key))
+	if text == "" {
+		t.Fatal("开场白不能为空")
+	}
+	if n := len([]rune(text)); n < 8 || n > 24 {
+		t.Fatalf("开场白应 8–24 字，实际 %d: %q", n, text)
+	}
+}

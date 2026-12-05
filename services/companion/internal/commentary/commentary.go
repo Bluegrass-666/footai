@@ -16,16 +16,16 @@ import (
 
 // Facts 是一次解说可用到的全部输入。
 type Facts struct {
-	Slot          string  `json:"slot"`
-	Team          string  `json:"team"`
-	Player        string  `json:"player"`
-	Assist        string  `json:"assist"`
-	Minute        int     `json:"minute"`
-	ScoreHome     *int    `json:"score_home"`
-	ScoreAway     *int    `json:"score_away"`
-	SupportedSide string  `json:"supported_side"`
-	EventKey      string  `json:"event_key"`
-	MatchID       string  `json:"match_id"`
+	Slot          string `json:"slot"`
+	Team          string `json:"team"`
+	Player        string `json:"player"`
+	Assist        string `json:"assist"`
+	Minute        int    `json:"minute"`
+	ScoreHome     *int   `json:"score_home"`
+	ScoreAway     *int   `json:"score_away"`
+	SupportedSide string `json:"supported_side"`
+	EventKey      string `json:"event_key"`
+	MatchID       string `json:"match_id"`
 }
 
 // Generator 生成一句解说。
@@ -69,7 +69,11 @@ func (g ModelGenerator) Generate(ctx context.Context, facts Facts, angle string)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	text, err := g.Call(ctx, SystemPrompt, userPrompt(facts, angle), 0.95)
+	system := SystemPrompt
+	if facts.Slot == "replay_start" {
+		system = OpeningSystemPrompt
+	}
+	text, err := g.Call(ctx, system, userPrompt(facts, angle), 0.95)
 	if err != nil {
 		return "", err
 	}
@@ -77,6 +81,12 @@ func (g ModelGenerator) Generate(ctx context.Context, facts Facts, angle string)
 	text = strings.Trim(text, "\"“”")
 	if text == "" || len([]rune(text)) > 80 {
 		return "", fmt.Errorf("解说不可用")
+	}
+	if facts.Slot == "replay_start" {
+		// 开场语要短：超出范围就交给确定性文案，不硬截断。
+		if n := len([]rune(text)); n < 8 || n > 24 {
+			return "", fmt.Errorf("开场语长度不合适")
+		}
 	}
 	return text, nil
 }
@@ -92,6 +102,34 @@ const SystemPrompt = `你在陪用户回看一场足球比赛，每个事件你�
 主队输：表示可惜，安慰用户别灰心。
 不要提及任何未来的赛事或结果。`
 
+// OpeningSystemPrompt 只用于回放开场白；与 packages/prompts/replay-opening/v1.md 保持一致。
+const OpeningSystemPrompt = `你在陪用户回看一场足球比赛，用户刚点了回放，比赛从第一分钟开始。
+说一句开场白，10–20 个汉字（目标约 15）。
+口语、轻松，像坐在旁边的球友；可以带一点期待。
+不要提比分、球员、事件或赛果，不要剧透后面会发生什么，不要承诺结果。
+不要复用「嗨，我是…」「第一次一起看球」这类进场欢迎语，也不要说「我是 AI」。
+每次换一种说法，不要照抄上一句。只输出这句话本身。`
+
+// openingAngles 是开场白的写法轮换，避免每次都像同一句。
+var openingAngles = []string{
+	"像刚坐下，随口打个招呼就开看",
+	"短一点，带一点期待",
+	"轻松，不要煽情",
+	"像球友之间的一句话",
+	"别用欢迎语的口吻",
+}
+
+// OpeningAngle 按回放标识挑选开场白角度。
+func OpeningAngle(replayKey string) string {
+	if replayKey == "" {
+		return openingAngles[0]
+	}
+	sum := 0
+	for _, r := range replayKey {
+		sum += int(r)
+	}
+	return openingAngles[sum%len(openingAngles)]
+}
 
 func userPrompt(facts Facts, angle string) string {
 	var b strings.Builder
@@ -173,6 +211,14 @@ func alternatives(facts Facts) []string {
 		return []string{"进入新的阶段，喘口气接着看。", "节奏变了，注意场上的调整。"}
 	case "match_end":
 		return []string{"终场哨响，这场就到这里。", "比赛结束了。"}
+	case "replay_start":
+		return []string{
+			"开球了，一起看这场怎么走。",
+			"坐好了？我们慢慢看。",
+			"回放开始，先看两边节奏。",
+			"别急，这场有的看。",
+			"从第一分钟开始，陪你看着。",
+		}
 	default:
 		return []string{"场上又有变化了。"}
 	}

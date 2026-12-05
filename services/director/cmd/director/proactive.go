@@ -43,6 +43,8 @@ type proactiveState struct {
 	// 预热：终场文案与它所属的那次回放。
 	prewarmedReplay string
 	prewarmedText   string
+	// 开场白：已经为哪次回放生成过，重复点击不再生成。
+	openedReplayID string
 }
 
 func newProactiveState() *proactiveState {
