@@ -1666,6 +1666,28 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   /// 快照里的运营安全开关：声音暂停时本场不再自动出声，文字照常。
   bool get _safetyVoicePaused => _snapshot?.safety.voice ?? false;
 
+  bool _greetingSpoken = false;
+
+  /// 进场后的第一次触摸/点击时念欢迎语。
+  ///
+  /// 浏览器要求音频由用户手势触发；进房是导航跳转，进房瞬间的播放会被自动播放策略拦掉。
+  /// 所以挂在第一次交互上，保证出声；同一场只念一次。
+  void _maybeSpeakGreeting() {
+    if (_greetingSpoken) return;
+    if (!mounted || _session.ended || _session.quiet || _session.textOnly) return;
+    final panel = _askKey.currentState;
+    if (panel == null) return;
+    // 在同一个手势里先解锁播放器（播静音），否则之后合成的音频会被自动播放策略拦掉。
+    panel.unlockAudio();
+    _greetingSpoken = true;
+    unawaited(panel.speakSystemText(
+      _greetingText,
+      turnId: 'greeting-${_session.id}',
+      controlVersion: _session.controlVersion,
+      factVersion: _snapshot?.version ?? 0,
+    ));
+  }
+
   /// 进房的第一句话：气泡显示与语音说的是同一句。
   String get _greetingText =>
       '嗨，我是${_stage.config.currentCharacter.name}。第一次一起看球，先看着。';
@@ -1944,18 +1966,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     // 解锁后立刻让角色说进场的第一句话；用户选了安静或仅文字就不出声。
     if (!_session.textOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final panel = _askKey.currentState;
-        panel?.unlockAudio();
-        if (!mounted || _session.ended || _session.quiet || _session.textOnly) {
-          return;
-        }
-        unawaited(panel?.speakSystemText(
-              _greetingText,
-              turnId: 'greeting-${_session.id}',
-              controlVersion: _session.controlVersion,
-              factVersion: _snapshot?.version ?? 0,
-            ) ??
-            Future<bool>.value(false));
+        _askKey.currentState?.unlockAudio();
       });
     }
     // CP5a：舞台可见性首次读取；失败时保持默认 static。
@@ -2444,7 +2455,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
 
     return Scaffold(
       backgroundColor: const Color(0xFF0B0F17),
-      body: SafeArea(
+      body: Listener(
+        onPointerDown: (_) => _maybeSpeakGreeting(),
+        child: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
@@ -2550,6 +2563,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
