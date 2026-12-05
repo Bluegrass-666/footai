@@ -79,6 +79,9 @@ type Config struct {
 	Providers    map[string]bool // 外部能力是否已配置（占位值视为未配置）
 	NonLoopback  bool            // 监听地址不是本机回环
 	CORSOrigins  []string        // 允许跨域访问本机服务的用户端来源
+	// 受控回放：默认关闭；开启时必须给出令牌。
+	ReplayAdminEnabled bool
+	ReplayAdminToken   string
 	Retention    Retention       // 保留期限参数；R4/R5 未设置为"未定"
 }
 
@@ -139,6 +142,19 @@ func Load(service string) (*Config, error) {
 		if appEnv != EnvLocal && placeholder {
 			return nil, fmt.Errorf("%s=%q 是占位值，非 local 环境拒绝启动", envKey, raw)
 		}
+	}
+
+	// 受控回放开关：未设置视为 false，非布尔值拒绝启动（与 FEATURE_* 规则一致）。
+	if raw := strings.TrimSpace(os.Getenv("REPLAY_ADMIN_ENABLED")); raw != "" {
+		v, err := parseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("REPLAY_ADMIN_ENABLED=%q 不是布尔值，允许: true/false/1/0/yes/no", raw)
+		}
+		cfg.ReplayAdminEnabled = v
+	}
+	cfg.ReplayAdminToken = strings.TrimSpace(os.Getenv("REPLAY_ADMIN_TOKEN"))
+	if cfg.ReplayAdminEnabled && cfg.ReplayAdminToken == "" {
+		return nil, errors.New("REPLAY_ADMIN_ENABLED=true 需要 REPLAY_ADMIN_TOKEN")
 	}
 
 	cfg.PostgresDSN = strings.TrimSpace(os.Getenv("POSTGRES_DSN"))

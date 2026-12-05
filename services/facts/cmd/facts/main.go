@@ -101,6 +101,17 @@ func main() {
 		}
 	}
 
+	// 受控回放：只在开关开启时注册；未开启时连路由都不存在。
+	if cfg.ReplayAdminEnabled {
+		if ra, err := newReplayAdmin(st, logger); err != nil {
+			logger.Error("回放脚本索引不可用，回放端点不注册", "err", err.Error())
+		} else {
+			mux.HandleFunc("POST /v1/admin/replays",
+				adminToken401(cfg.ReplayAdminToken, ra.handleStart))
+			logger.Info("受控回放端点已注册", "fixtures_root", ra.index.Root())
+		}
+	}
+
 	chain := logging.Middleware(httpmw.CORS(cfg.CORSOrigins)(mux), logger)
 	srv := httpserver.New(cfg.Addr, chain)
 	if err := httpserver.Run(srv, logger); err != nil {

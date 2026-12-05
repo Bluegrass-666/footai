@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"example.com/football-companion/packages/gokit/httpx"
+	"example.com/football-companion/services/facts/internal/replay"
+	"example.com/football-companion/services/facts/internal/store"
+)
+
+// 回放管理端点。
+//
+// 合同（openspec: replay-control）：
+//   - 只在 REPLAY_ADMIN_ENABLED=true 时注册；未注册时一律 404，不暴露存在。
+//   - 请求只提供 match_id（可选 speed、dry_run），脚本路径由服务端按白名单解析。
+//   - 同一场次运行中重复启动返回 409 replay_in_progress，并带上同一个 replay_id。
+//   - 日志只记 match_id、replay_id 与结果，不记请求体。
+
+const defaultReplayFixturesRoot = "scripts/fixtures"
+
+const defaultReplayConcurrency = 2
+
+// candidateApplier 是回放写入账本所需的最小接口；生产用 *store.Store。
+type candidateApplier interface {
+	ApplyCandidates(ctx context.Context, fx *store.CandidateFile, dryRun, operatorMode bool) (*store.LedgerResult, error)
+}
+
+type replayAdmin struct {
+	index  *replay.ScriptIndex
+	runner *replay.Runner
+	ledger candidateApplier
+	logger *slog.Logger
+	now    func() time.Time
+}
+
+type replayStartRequest struct {
+	MatchID string  `json:"match_id"`
+	Speed   float64 `json:"speed"`
+	DryRun  bool    `json:"dry_run"`
+}
+
+// newReplayAdmin 读取 fixtures 根目录并建立脚本索引。
+func newReplayAdmin(ledger candidateApplier, logger *slog.Logger) (*replayAdmin, error) {
+	root := strings.TrimSpace(os.Getenv("REPLAY_FIXTURES_ROOT"))
+	if root == "" {
+		root = defaultReplayFixturesRoot
+	}
+	idx, err := replay.LoadScriptIndex(root)
+	if err != nil {
+		return nil, err
+	}
+	return &replayAdmin{
+		index:  idx,
+		runner: replay.NewRunner(defaultReplayConcurrency),
+		ledger: ledger,
+		logger: logger,
+		now:    time.Now,
+	}, nil
+}
+
+// adminToken401 校验管理令牌；缺失或错误返回 401，不执行任何副作用。
+func adminToken401(token string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		got := r.Header.Get("X-Admin-Token")
+		if token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+			httpx.WriteError(w, r, http.StatusUnauthorized, "admin_token_required", "需要管理令牌")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
+	var req replayStartRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "请求体不合法")
+		return
+	}
+	req.MatchID = strings.TrimSpace(req.MatchID)
+	if req.MatchID == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "缺少 match_id")
+		return
+	}
+	if req.Speed < 0 {
+		httpx.WriteError(w, r, http.StatusUnprocessableEntity, "replay_script_invalid", "倍速必须为正数")
+		return
+	}
+
+	path, ok := h.index.Lookup(req.MatchID)
+	if !ok {
+		httpx.WriteError(w, r, http.StatusNotFound, "replay_not_found", "这场没有可回放的脚本")
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusNotFound, "replay_not_found", "这场没有可回放的脚本")
+		return
+	}
+	script, ops, err := replay.Parse(raw)
+	if err != nil {
+		h.logger.Warn("回放脚本不可用", "match_id", req.MatchID)
+		httpx.WriteError(w, r, http.StatusUnprocessableEntity, "replay_script_invalid",
+			"回放脚本不合法，无法启动")
+		return
+	}
+	if req.Speed > 0 {
+		script.Speed = req.Speed
+	}
+
+	if req.DryRun {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"replay_id":  "dry-run",
+			"match_id":   req.MatchID,
+			"started_at": h.now().UTC().Format(time.RFC3339),
+		})
+		return
+	}
+
+	info, err := h.runner.Start(script, ops, script.Speed, h.apply, func(done replay.Info, finishErr error) {
+		if finishErr != nil {
+			h.logger.Error("回放失败", "match_id", done.MatchID, "replay_id", done.ReplayID)
+			return
+		}
+		h.logger.Info("回放完成", "match_id", done.MatchID, "replay_id", done.ReplayID)
+	})
+	switch {
+	case errors.Is(err, replay.ErrReplayInProgress):
+		writeReplayInProgress(w, r, info.ReplayID)
+		return
+	case errors.Is(err, replay.ErrReplayLimit):
+		httpx.WriteError(w, r, http.StatusConflict, "replay_limit_reached", "同时进行的回放已达上限")
+		return
+	case err != nil:
+		h.logger.Error("回放启动失败", "match_id", req.MatchID)
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "回放暂时无法启动")
+		return
+	}
+
+	h.logger.Info("回放已启动", "match_id", info.MatchID, "replay_id", info.ReplayID)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"replay_id":  info.ReplayID,
+		"match_id":   info.MatchID,
+		"started_at": info.StartedAt.UTC().Format(time.RFC3339),
+	})
+}
+
+// writeReplayInProgress 返回 409，并带上正在运行的那次 replay_id。
+func writeReplayInProgress(w http.ResponseWriter, r *http.Request, replayID string) {
+	reqID := r.Header.Get("X-Request-Id")
+	httpx.WriteJSON(w, http.StatusConflict, map[string]any{
+		"code":       "replay_in_progress",
+		"message":    "本场回放已经在进行中",
+		"request_id": reqID,
+		"replay_id":  replayID,
+	})
+}
+
+// apply 把一批操作提交给账本；确认与冲突语义沿用既有候选入口。
+func (h *replayAdmin) apply(ctx context.Context, script *replay.Script, batch []replay.Operation) error {
+	cf := &store.CandidateFile{
+		SourceID:      script.SourceID,
+		SourceVersion: script.SourceVersion,
+	}
+	for _, op := range batch {
+		cf.Operations = append(cf.Operations, store.CandidateOperation{
+			OperationID:     op.OperationID,
+			MatchExternalID: script.MatchExternalID,
+			Slot:            op.Slot,
+			Action:          op.Action,
+			TargetEventKey:  op.TargetKey,
+			Payload:         op.Payload,
+		})
+	}
+	_, err := h.ledger.ApplyCandidates(ctx, cf, false, false)
+	return err
+}

@@ -72,3 +72,47 @@ func TestRetentionInvalidRejects(t *testing.T) {
 		})
 	}
 }
+
+// 受控回放开关：默认关闭；非布尔值拒绝启动；开启但缺令牌拒绝启动。
+
+func TestReplayAdminDefaultsOff(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_ADMIN_ENABLED", "")
+	t.Setenv("REPLAY_ADMIN_TOKEN", "")
+
+	cfg, err := Load("facts")
+	if err != nil {
+		t.Fatalf("未设置开关时应可加载: %v", err)
+	}
+	if cfg.ReplayAdminEnabled {
+		t.Fatal("REPLAY_ADMIN_ENABLED 未设置时必须为 false")
+	}
+}
+
+func TestReplayAdminInvalidBoolRejects(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_ADMIN_ENABLED", "maybe")
+
+	if _, err := Load("facts"); err == nil {
+		t.Fatal("非布尔值必须拒绝启动")
+	}
+}
+
+func TestReplayAdminEnabledRequiresToken(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_ADMIN_ENABLED", "true")
+	t.Setenv("REPLAY_ADMIN_TOKEN", "")
+
+	if _, err := Load("facts"); err == nil {
+		t.Fatal("开启开关但缺令牌必须拒绝启动")
+	}
+
+	t.Setenv("REPLAY_ADMIN_TOKEN", "demo-token")
+	cfg, err := Load("facts")
+	if err != nil {
+		t.Fatalf("令牌齐备时应可加载: %v", err)
+	}
+	if !cfg.ReplayAdminEnabled || cfg.ReplayAdminToken != "demo-token" {
+		t.Fatalf("配置读取不正确: %+v", cfg)
+	}
+}

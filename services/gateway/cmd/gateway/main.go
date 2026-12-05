@@ -118,6 +118,13 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}", handleGetSession(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/state", handleGetSessionState(st, logger))
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
+	// 受控回放：只在开关开启时注册；未开启时路由不存在（404）。
+	if cfg.ReplayAdminEnabled {
+		mux.HandleFunc("POST /v1/watch-sessions/{id}/replay",
+			newReplayProxy(st, logger).handleStart)
+		logger.Info("房间回放入口已注册")
+	}
+
 	// 通用反馈/举报是用户权利入口，不受关系/身份能力开关影响。
 	mux.HandleFunc("POST /v1/feedback", handleCreateFeedback(st, logger))
 	// RT：实时票据；FEATURE_REALTIME 关闭时整组不注册，访问 404。

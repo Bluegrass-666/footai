@@ -1,0 +1,148 @@
+package replay
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+)
+
+// ErrReplayInProgress 表示同一场次已经有回放在跑。
+var ErrReplayInProgress = errors.New("replay in progress")
+
+// ErrReplayLimit 表示同时在跑的回放达到上限。
+var ErrReplayLimit = errors.New("replay limit reached")
+
+// Info 是一次回放的对外标识。
+type Info struct {
+	ReplayID  string
+	MatchID   string
+	StartedAt time.Time
+}
+
+// ApplyFunc 执行一批操作；调用方负责事务与超时。
+type ApplyFunc func(ctx context.Context, script *Script, batch []Operation) error
+
+// Runner 在进程内按场次单飞地跑回放。
+//
+// 合同（openspec: replay-control）：同一场次运行中再次启动返回同一个 replay_id
+// （配合 409），不追加第二份操作；全局并发有上限。注册表只在内存里，
+// 进程重启后「进行中」状态自然清空。
+type Runner struct {
+	mu    sync.Mutex
+	runs  map[string]*runState
+	limit int
+	now   func() time.Time
+	newID func() string
+}
+
+type runState struct {
+	info Info
+	done bool
+	err  error
+}
+
+// NewRunner 创建运行器；limit<=0 时取默认值 2。
+func NewRunner(limit int) *Runner {
+	if limit <= 0 {
+		limit = 2
+	}
+	return &Runner{
+		runs:  map[string]*runState{},
+		limit: limit,
+		now:   time.Now,
+		newID: randomID,
+	}
+}
+
+// Start 启动一次回放。
+//
+// 返回 ErrReplayInProgress 时，Info 是正在运行的那一次；返回 ErrReplayLimit 时 Info 为空。
+// onFinish 在回放结束时回调（成功传 nil），用于日志。
+func (r *Runner) Start(script *Script, ops []Operation, speed float64, apply ApplyFunc, onFinish func(Info, error)) (Info, error) {
+	if script == nil || apply == nil {
+		return Info{}, fmt.Errorf("回放参数不完整")
+	}
+	if speed <= 0 {
+		speed = script.Speed
+	}
+
+	r.mu.Lock()
+	if st, ok := r.runs[script.MatchExternalID]; ok && !st.done {
+		info := st.info
+		r.mu.Unlock()
+		return info, ErrReplayInProgress
+	}
+	active := 0
+	for _, st := range r.runs {
+		if !st.done {
+			active++
+		}
+	}
+	if active >= r.limit {
+		r.mu.Unlock()
+		return Info{}, ErrReplayLimit
+	}
+
+	info := Info{
+		ReplayID:  r.newID(),
+		MatchID:   script.MatchExternalID,
+		StartedAt: r.now(),
+	}
+	state := &runState{info: info}
+	r.runs[script.MatchExternalID] = state
+	r.mu.Unlock()
+
+	go r.run(state, script, ops, speed, apply, onFinish)
+	return info, nil
+}
+
+func (r *Runner) run(state *runState, script *Script, ops []Operation, speed float64, apply ApplyFunc, onFinish func(Info, error)) {
+	err := r.execute(script, ops, speed, apply)
+
+	r.mu.Lock()
+	state.done = true
+	state.err = err
+	r.mu.Unlock()
+
+	if onFinish != nil {
+		onFinish(state.info, err)
+	}
+}
+
+func (r *Runner) execute(script *Script, ops []Operation, speed float64, apply ApplyFunc) error {
+	started := time.Now()
+	for i, batch := range Batches(ops) {
+		if wait := batchDelay(started, batch[0].AtMinute, speed); wait > 0 {
+			time.Sleep(wait)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err := apply(ctx, script, batch)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("第 %d 批（minute=%d）应用失败: %w", i+1, batch[0].AtMinute, err)
+		}
+	}
+	return nil
+}
+
+// batchDelay 返回距离 batch 目标时间还需要等待的时长。
+func batchDelay(started time.Time, minute int, speed float64) time.Duration {
+	if speed <= 0 {
+		speed = DefaultSpeed
+	}
+	target := time.Duration(float64(minute) / speed * float64(time.Second))
+	return target - time.Since(started)
+}
+
+// randomID 生成回放标识；只用于区分与日志，不参与幂等键。
+func randomID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("rp-%d", time.Now().UnixNano())
+	}
+	return "rp-" + hex.EncodeToString(b[:])
+}

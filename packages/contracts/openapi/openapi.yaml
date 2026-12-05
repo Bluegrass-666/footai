@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.15.0
+  version: 2.16.0
   description: |
+    契约版本 2.16.0（回放管理增量，向后兼容）：新增受控回放入口
+    `POST /v1/watch-sessions/{id}/replay`（会话级，客户端不持有管理令牌）与
+    `POST /v1/admin/replays`（facts 管理端点，需 X-Admin-Token）。两者都受
+    REPLAY_ADMIN_ENABLED 控制，默认关闭；未开启时不注册并一律返回 404。
+    脚本由 match_id 白名单在服务端解析，请求不接受路径或命令。
+
     契约版本 2.15.0（我的主队，向后兼容）：会话控制与会话视图增加可选的
     `supported_side`（home / away / none），表示本场用户支持的球队；
     只在本场生效，不写用户资料；缺省表示不修改，none 表示清除。
@@ -1255,6 +1261,80 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/watch-sessions/{id}/replay:
+    post:
+      tags: [sessions]
+      operationId: startReplay
+      summary: 启动本场回放（演示用，受开关控制）
+      description: |
+        会话级入口：客户端用它启动本场回放，不接触管理令牌。
+        受 REPLAY_ADMIN_ENABLED 控制，开关关闭时该路径不注册并返回 404。
+        同一场次已有回放在跑时返回 409 replay_in_progress，并带上运行中的 replay_id。
+      parameters:
+        - $ref: "#/components/parameters/SessionPath"
+        - $ref: "#/components/parameters/SessionHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplayStartRequest"
+      responses:
+        "200":
+          description: 已启动
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/admin/replays:
+    post:
+      tags: [admin]
+      operationId: startReplayAdmin
+      summary: 启动本场回放（管理端点）
+      description: |
+        仅当 REPLAY_ADMIN_ENABLED=true 时注册；必须带 X-Admin-Token。
+        脚本由 match_id 白名单在服务端解析，请求不接受路径或命令。
+        重复启动返回 409 replay_in_progress（带同一 replay_id）；
+        全局并发超限返回 409 replay_limit_reached。
+      parameters:
+        - $ref: "#/components/parameters/AdminToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplayStartRequest"
+      responses:
+        "200":
+          description: 已启动
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplayAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -2688,7 +2768,7 @@ components:
       name: X-Admin-Token
       in: header
       required: true
-      description: 仅 local 管理端点的本机令牌；与 LEDGER_ADMIN_TOKEN 一致，否则 404。名册存在时失效。
+      description: 管理端点令牌；本地走 LEDGER_ADMIN_TOKEN，受控回放走 REPLAY_ADMIN_TOKEN。缺失或错误返回 401（判定端点仍为 404）。
       schema: { type: string, minLength: 1 }
     OperatorToken:
       name: X-Operator-Token
@@ -2728,6 +2808,12 @@ components:
       description: 陪看回合标识（ct_ 前缀）。与语音回合是两个对象，不复用同一 id 空间。
       schema: { type: string, minLength: 1 }
   responses:
+    Unauthorized:
+      description: 管理令牌缺失或错误（admin_token_required）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     BadRequest:
       description: 请求不合法（bad_request / session_required / idempotency_key_required / invalid_recovery_code / invalid_recovery_challenge 等）
       content:
@@ -2782,6 +2868,26 @@ components:
             $ref: "#/components/schemas/Error"
 
   schemas:
+    ReplayStartRequest:
+      type: object
+      required: [match_id]
+      properties:
+        match_id: { type: string, minLength: 1 }
+        speed:
+          type: number
+          minimum: 0.01
+          description: 比赛分钟/秒；缺省使用脚本自带值
+        dry_run:
+          type: boolean
+          default: false
+          description: 只校验脚本与计划，不写库
+    ReplayAccepted:
+      type: object
+      required: [replay_id, match_id, started_at]
+      properties:
+        replay_id: { type: string }
+        match_id: { type: string }
+        started_at: { type: string, format: date-time }
     RealtimeTicketRequest:
       type: object
       required: [watch_session_id]

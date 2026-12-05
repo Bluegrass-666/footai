@@ -1,0 +1,220 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"example.com/football-companion/services/facts/internal/store"
+)
+
+const testAdminToken = "test-token"
+
+type fakeLedger struct {
+	mu    sync.Mutex
+	calls int
+	block chan struct{}
+	err   error
+}
+
+func (f *fakeLedger) ApplyCandidates(ctx context.Context, fx *store.CandidateFile, dryRun, operatorMode bool) (*store.LedgerResult, error) {
+	f.mu.Lock()
+	f.calls++
+	block := f.block
+	f.mu.Unlock()
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &store.LedgerResult{}, nil
+}
+
+func (f *fakeLedger) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+func fixtureRoot(t *testing.T, matchID string) string {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "fixture-"+matchID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{
+  "match_external_id": "` + matchID + `",
+  "source_id": "test-source",
+  "source_version": "v1",
+  "speed": 1000,
+  "events": [
+    {"at_minute": 0, "slot": "goal_event", "payload": {"team": "home", "minute": 0, "player": "测试球员", "event_key": "` + matchID + `-g1"}}
+  ]
+}`
+	if err := os.WriteFile(filepath.Join(dir, "events.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func newTestAdmin(t *testing.T, ledger *fakeLedger, logBuf *bytes.Buffer) *replayAdmin {
+	t.Helper()
+	var logger *slog.Logger
+	if logBuf != nil {
+		logger = slog.New(slog.NewJSONHandler(logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	} else {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	ra, err := newReplayAdmin(ledger, logger)
+	if err != nil {
+		t.Fatalf("建管理端点失败: %v", err)
+	}
+	return ra
+}
+
+func doStart(t *testing.T, h http.HandlerFunc, token, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/admin/replays", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("X-Admin-Token", token)
+	}
+	rec := httptest.NewRecorder()
+	adminToken401(testAdminToken, h).ServeHTTP(rec, req)
+	return rec
+}
+
+func TestReplayAdminRequiresToken(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ra := newTestAdmin(t, &fakeLedger{}, nil)
+
+	rec := doStart(t, ra.handleStart, "", `{"match_id":"m-a"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("缺令牌应 401，实际 %d", rec.Code)
+	}
+}
+
+func TestReplayAdminUnknownMatch(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ra := newTestAdmin(t, &fakeLedger{}, nil)
+
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-missing"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("未知场次应 404，实际 %d", rec.Code)
+	}
+}
+
+func TestReplayAdminRejectsExtraFields(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ra := newTestAdmin(t, &fakeLedger{}, nil)
+
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a","script_path":"/etc/passwd"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("带路径字段应 400，实际 %d", rec.Code)
+	}
+}
+
+func TestReplayAdminInvalidScriptAfterIndex(t *testing.T) {
+	root := fixtureRoot(t, "m-a")
+	t.Setenv("REPLAY_FIXTURES_ROOT", root)
+	ra := newTestAdmin(t, &fakeLedger{}, nil)
+
+	// 索引建立后再把脚本改坏：请求时必须返回 422，而不是启动。
+	path := filepath.Join(root, "fixture-m-a", "events.json")
+	if err := os.WriteFile(path, []byte("{broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("脚本非法应 422，实际 %d", rec.Code)
+	}
+}
+
+func TestReplayAdminStartsAndIsIdempotent(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ledger := &fakeLedger{block: make(chan struct{})}
+	ra := newTestAdmin(t, ledger, nil)
+
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("启动应 200，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	var first struct {
+		ReplayID string `json:"replay_id"`
+		MatchID  string `json:"match_id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &first); err != nil {
+		t.Fatalf("响应不是 JSON: %v", err)
+	}
+	if first.ReplayID == "" || first.MatchID != "m-a" {
+		t.Fatalf("响应字段不完整: %+v", first)
+	}
+
+	dup := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
+	if dup.Code != http.StatusConflict {
+		t.Fatalf("重复启动应 409，实际 %d", dup.Code)
+	}
+	var conflict struct {
+		Code     string `json:"code"`
+		ReplayID string `json:"replay_id"`
+	}
+	if err := json.Unmarshal(dup.Body.Bytes(), &conflict); err != nil {
+		t.Fatalf("冲突响应不是 JSON: %v", err)
+	}
+	if conflict.Code != "replay_in_progress" || conflict.ReplayID != first.ReplayID {
+		t.Fatalf("冲突响应应带同一 replay_id: %+v", conflict)
+	}
+
+	close(ledger.block)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && ledger.count() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ledger.count() == 0 {
+		t.Fatal("回放应把操作提交给账本")
+	}
+}
+
+func TestReplayAdminLogsNoRequestBody(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	var buf bytes.Buffer
+	ledger := &fakeLedger{}
+	ra := newTestAdmin(t, ledger, &buf)
+
+	rec := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a","speed":500}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("启动应 200，实际 %d", rec.Code)
+	}
+	// 等回放跑完，确保结束日志也写出来。
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(buf.String(), "回放完成") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	logs := buf.String()
+	if !strings.Contains(logs, "match_id") || !strings.Contains(logs, "replay_id") {
+		t.Fatalf("日志应包含 match_id 与 replay_id: %s", logs)
+	}
+	if strings.Contains(logs, "speed") || strings.Contains(logs, "dry_run") {
+		t.Fatalf("日志不应记录请求体字段: %s", logs)
+	}
+}

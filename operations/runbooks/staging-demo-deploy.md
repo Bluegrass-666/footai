@@ -299,3 +299,43 @@ done
 - 参考音未获第三方书面授权，仅内部演示；
 - 同时只允许一个语音会话出声（单路租约）；
 - 恒源云实例的持久化与重启行为未验证（数据盘关机保留 72 小时），提交期间不重建实例。
+
+## 9. 受控回放（房间内一键开始）
+
+演示时不再 SSH 敲 `replay-stream`：房间顶部的「点击回放」经 gateway 调 facts 的受控入口。
+管理令牌只在服务端，客户端产物里不出现。
+
+### 9.1 配置（GPU 的 `.env.staging`，600）
+
+| 变量 | 说明 |
+|---|---|
+| `REPLAY_ADMIN_ENABLED` | 默认 `false`；`true` 时才注册两个回放路由，`false` 时一律 404 |
+| `REPLAY_ADMIN_TOKEN` | 开关为真时必填；随机值，泄露即轮换 |
+| `REPLAY_FIXTURES_ROOT` | 回放脚本根目录，staging 指向 `/opt/fc-src/scripts/fixtures` |
+
+脚本白名单按 `match_id` → `<root>/<dir>/events.json` 解析；请求体不接受路径或命令。
+新增场次只要把 fixture 放进该目录并重启 facts 即可（索引在建进程时加载）。
+
+### 9.2 端点
+
+| 端点 | 用途 |
+|---|---|
+| `POST /v1/watch-sessions/{id}/replay` | 客户端入口；要求 `X-Watch-Session` 与路径一致 |
+| `POST /v1/admin/replays` | facts 管理端点；要求 `X-Admin-Token` |
+
+期望结果：无令牌 `401`；未知场次 `404`；脚本非法 `422`；运行中重复启动 `409 replay_in_progress`
+（带同一 `replay_id`）；并发超限（默认 2）`409 replay_limit_reached`；成功 `200`。
+
+### 9.3 打开与回退
+
+```bash
+# 打开（写在 .env.staging 后重启 facts 与 gateway）
+REPLAY_ADMIN_ENABLED=true
+REPLAY_ADMIN_TOKEN=<随机>
+REPLAY_FIXTURES_ROOT=/opt/fc-src/scripts/fixtures
+pkill -f "fc/bin/fact[s]"; pkill -f "fc/bin/gatewa[y]"; bash /hy-tmp/fc/start-stack.sh
+
+# 回退：把开关改为 false 再重启；端点回到 404，房间按钮提示「回放暂时无法启动」
+```
+
+回放注册表只在内存里：服务重启后「进行中」状态清空，再次点击会作为新回放启动。
