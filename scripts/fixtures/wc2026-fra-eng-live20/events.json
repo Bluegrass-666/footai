@@ -1,0 +1,273 @@
+{
+ "match_external_id": "wc2026-fra-eng-live20",
+ "source_id": "wc2026-report",
+ "source_version": "wc2026-third-place-live20-v1",
+ "speed": 0.15,
+ "events": [
+  {
+   "at_minute": 3,
+   "slot": "goal_event",
+   "payload": {
+    "team": "away",
+    "minute": 3,
+    "player": "德克兰·赖斯",
+    "event_key": "live20-wc-g1"
+   }
+  },
+  {
+   "at_minute": 18,
+   "slot": "goal_event",
+   "payload": {
+    "team": "away",
+    "minute": 18,
+    "player": "埃兹里·孔萨",
+    "event_key": "live20-wc-g2",
+    "assist": "德克兰·赖斯"
+   }
+  },
+  {
+   "at_minute": 37,
+   "slot": "goal_event",
+   "payload": {
+    "team": "away",
+    "minute": 37,
+    "player": "布卡约·萨卡",
+    "event_key": "live20-wc-g3",
+    "assist": "马库斯·拉什福德"
+   }
+  },
+  {
+   "at_minute": 45,
+   "slot": "period_event",
+   "payload": {
+    "phase": "stoppage",
+    "half": 1,
+    "minute": 45,
+    "event_key": "live20-wc-p1"
+   }
+  },
+  {
+   "at_minute": 45,
+   "slot": "goal_event",
+   "payload": {
+    "team": "away",
+    "minute": 45,
+    "player": "布卡约·萨卡",
+    "event_key": "live20-wc-g4",
+    "assist": "埃贝雷奇·埃泽"
+   }
+  },
+  {
+   "at_minute": 45,
+   "slot": "period_event",
+   "payload": {
+    "phase": "half_time",
+    "half": 1,
+    "minute": 45,
+    "event_key": "live20-wc-p2"
+   }
+  },
+  {
+   "at_minute": 46,
+   "slot": "substitution",
+   "payload": {
+    "team": "home",
+    "minute": 46,
+    "player_in": "乌斯曼·登贝莱",
+    "player_out": "拉扬·谢尔基",
+    "event_key": "live20-wc-s1"
+   }
+  },
+  {
+   "at_minute": 46,
+   "slot": "substitution",
+   "payload": {
+    "team": "home",
+    "minute": 46,
+    "player_in": "布拉德利·巴尔科拉",
+    "player_out": "德西雷·杜埃",
+    "event_key": "live20-wc-s2"
+   }
+  },
+  {
+   "at_minute": 46,
+   "slot": "substitution",
+   "payload": {
+    "team": "home",
+    "minute": 46,
+    "player_in": "卢卡斯·迪涅",
+    "player_out": "特奥·埃尔南德斯",
+    "event_key": "live20-wc-s3"
+   }
+  },
+  {
+   "at_minute": 46,
+   "slot": "substitution",
+   "payload": {
+    "team": "home",
+    "minute": 46,
+    "player_in": "达约·于帕梅卡诺",
+    "player_out": "易卜拉希马·科纳特",
+    "event_key": "live20-wc-s4"
+   }
+  },
+  {
+   "at_minute": 46,
+   "slot": "substitution",
+   "payload": {
+    "team": "away",
+    "minute": 46,
+    "player_in": "奥利·沃特金斯",
+    "player_out": "马库斯·拉什福德",
+    "event_key": "live20-wc-s5"
+   }
+  },
+  {
+   "at_minute": 48,
+   "slot": "goal_event",
+   "payload": {
+    "team": "home",
+    "minute": 48,
+    "player": "基利安·姆巴佩",
+    "event_key": "live20-wc-g5",
+    "assist": "迈克尔·奥利塞"
+   }
+  },
+  {
+   "at_minute": 54,
+   "slot": "goal_event",
+   "payload": {
+    "team": "home",
+    "minute": 54,
+    "player": "布拉德利·巴尔科拉",
+    "event_key": "live20-wc-g6",
+    "assist": "基利安·姆巴佩"
+   }
+  },
+  {
+   "at_minute": 66,
+   "slot": "goal_event",
+   "payload": {
+    "team": "home",
+    "minute": 66,
+    "player": "基利安·姆巴佩",
+    "event_key": "live20-wc-g7",
+    "assist": "迈克尔·奥利塞"
+   }
+  },
+  {
+   "at_minute": 79,
+   "slot": "substitution",
+   "payload": {
+    "team": "away",
+    "minute": 79,
+    "player_in": "裘德·贝林厄姆",
+    "player_out": "埃贝雷奇·埃泽",
+    "event_key": "live20-wc-s6"
+   }
+  },
+  {
+   "at_minute": 79,
+   "slot": "substitution",
+   "payload": {
+    "team": "away",
+    "minute": 79,
+    "player_in": "埃利奥特·安德森",
+    "player_out": "伊万·托尼",
+    "event_key": "live20-wc-s7"
+   }
+  },
+  {
+   "at_minute": 83,
+   "slot": "substitution",
+   "payload": {
+    "team": "away",
+    "minute": 83,
+    "player_in": "里斯·詹姆斯",
+    "player_out": "贾雷尔·夸萨",
+    "event_key": "live20-wc-s8"
+   }
+  },
+  {
+   "at_minute": 87,
+   "slot": "referee_decision",
+   "payload": {
+    "team": "away",
+    "minute": 87,
+    "decision": "penalty_awarded",
+    "event_key": "live20-wc-d1"
+   }
+  },
+  {
+   "at_minute": 87,
+   "slot": "goal_event",
+   "payload": {
+    "team": "away",
+    "minute": 87,
+    "player": "布卡约·萨卡",
+    "event_key": "live20-wc-g8"
+   }
+  },
+  {
+   "at_minute": 90,
+   "slot": "period_event",
+   "payload": {
+    "phase": "stoppage",
+    "half": 2,
+    "minute": 90,
+    "event_key": "live20-wc-p3"
+   }
+  },
+  {
+   "at_minute": 90,
+   "slot": "goal_event",
+   "payload": {
+    "team": "home",
+    "minute": 90,
+    "player": "乌斯曼·登贝莱",
+    "event_key": "live20-wc-g9",
+    "assist": "达约·于帕梅卡诺"
+   }
+  },
+  {
+   "at_minute": 90,
+   "slot": "goal_event",
+   "payload": {
+    "team": "away",
+    "minute": 90,
+    "player": "裘德·贝林厄姆",
+    "event_key": "live20-wc-g10",
+    "assist": "布卡约·萨卡"
+   }
+  },
+  {
+   "at_minute": 90,
+   "slot": "substitution",
+   "payload": {
+    "team": "home",
+    "minute": 90,
+    "player_in": "儒勒·孔德",
+    "player_out": "马洛·古斯托",
+    "event_key": "live20-wc-s9"
+   }
+  },
+  {
+   "at_minute": 90,
+   "slot": "substitution",
+   "payload": {
+    "team": "away",
+    "minute": 90,
+    "player_in": "特雷沃·查洛巴",
+    "player_out": "马克·格伊",
+    "event_key": "live20-wc-s10"
+   }
+  },
+  {
+   "at_minute": 90,
+   "slot": "match_end",
+   "payload": {
+    "result": "finished"
+   }
+  }
+ ]
+}

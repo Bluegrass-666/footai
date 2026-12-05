@@ -6,19 +6,27 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-/// 一件球衣：队色衣身 + 号码。
+/// 一件球衣：队色衣身 + 号码，可选印上球员姓氏。
 class JerseyGlyph extends StatelessWidget {
   const JerseyGlyph({
     super.key,
     required this.color,
     required this.numberColor,
     this.number = '10',
+    this.label,
+    this.stripeColor,
     this.width = 64,
   });
 
   final Color color;
   final Color numberColor;
   final String number;
+
+  /// 球衣背后的姓氏，例如 `MESSI`。为空时只印号码。
+  final String? label;
+
+  /// 第二种队色。给出时画竖条纹（阿根廷蓝白、西班牙红蓝）。
+  final Color? stripeColor;
   final double width;
 
   @override
@@ -29,6 +37,8 @@ class JerseyGlyph extends StatelessWidget {
         color: color,
         numberColor: numberColor,
         number: number,
+        label: label,
+        stripeColor: stripeColor,
       ),
     );
   }
@@ -39,11 +49,15 @@ class _JerseyPainter extends CustomPainter {
     required this.color,
     required this.numberColor,
     required this.number,
+    this.label,
+    this.stripeColor,
   });
 
   final Color color;
   final Color numberColor;
   final String number;
+  final String? label;
+  final Color? stripeColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -74,6 +88,19 @@ class _JerseyPainter extends CustomPainter {
         ).createShader(Offset.zero & size),
     );
 
+    // 第二种队色：竖条纹，裁剪在衣身内，边缘随衣形收口。
+    final stripe = stripeColor;
+    if (stripe != null) {
+      canvas.save();
+      canvas.clipPath(body);
+      final stripeWidth = w * 0.085;
+      final stripePaint = Paint()..color = stripe;
+      for (var x = w * 0.14; x < w; x += stripeWidth * 2) {
+        canvas.drawRect(Rect.fromLTWH(x, 0, stripeWidth, h), stripePaint);
+      }
+      canvas.restore();
+    }
+
     // 领口
     final collar = Path()
       ..moveTo(w * 0.445, h * 0.135)
@@ -86,6 +113,21 @@ class _JerseyPainter extends CustomPainter {
         ..strokeWidth = w * 0.035
         ..strokeCap = StrokeCap.round,
     );
+
+    // 姓氏：字号小、贴胸线，超出衣宽时按比例缩到放得下。
+    final name = label;
+    if (name != null && name.isNotEmpty) {
+      var fontSize = w * 0.115;
+      TextPainter nameTp = _layoutName(name, fontSize, w * 0.52);
+      if (nameTp.width > w * 0.52) {
+        fontSize *= (w * 0.52) / nameTp.width;
+        nameTp = _layoutName(name, fontSize, w * 0.52);
+      }
+      nameTp.paint(
+        canvas,
+        Offset((w - nameTp.width) / 2, h * 0.28),
+      );
+    }
 
     // 号码
     final tp = TextPainter(
@@ -106,28 +148,53 @@ class _JerseyPainter extends CustomPainter {
     );
   }
 
+  TextPainter _layoutName(String text, double fontSize, double maxWidth) {
+    return TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: numberColor.withValues(alpha: 0.92),
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+          letterSpacing: fontSize * 0.08,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout(maxWidth: maxWidth * 2);
+  }
+
   @override
   bool shouldRepaint(_JerseyPainter old) =>
-      old.color != color || old.number != number;
+      old.color != color ||
+      old.number != number ||
+      old.label != label ||
+      old.stripeColor != stripeColor;
 }
 
-/// 一座奖杯：金色高光 + 杯身 + 底座。
+/// 一座奖杯：金色高光 + 杯身 + 底座。季军赛用铜色。
 class TrophyGlyph extends StatelessWidget {
-  const TrophyGlyph({super.key, this.size = 44});
+  const TrophyGlyph({super.key, this.size = 44, this.bronze = false});
 
   final double size;
+
+  /// true 时用铜色：季军赛的奖杯。
+  final bool bronze;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size(size, size),
-      painter: const _TrophyPainter(),
+      painter: _TrophyPainter(bronze: bronze),
     );
   }
 }
 
 class _TrophyPainter extends CustomPainter {
-  const _TrophyPainter();
+  const _TrophyPainter({this.bronze = false});
+
+  final bool bronze;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -135,10 +202,12 @@ class _TrophyPainter extends CustomPainter {
     final h = size.height;
     final rect = Offset.zero & size;
     final gold = Paint()
-      ..shader = const LinearGradient(
+      ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFFFFE9A8), Color(0xFFE0B24A), Color(0xFFB8862B)],
+        colors: bronze
+            ? const [Color(0xFFF0C9A0), Color(0xFFC8813F), Color(0xFF8C4F22)]
+            : const [Color(0xFFFFE9A8), Color(0xFFE0B24A), Color(0xFFB8862B)],
       ).createShader(rect);
 
     // 杯身（球体）
@@ -146,7 +215,7 @@ class _TrophyPainter extends CustomPainter {
 
     // 两侧托臂
     final arm = Paint()
-      ..color = const Color(0xFFD9A441)
+      ..color = bronze ? const Color(0xFFB06A32) : const Color(0xFFD9A441)
       ..style = PaintingStyle.stroke
       ..strokeWidth = w * 0.055
       ..strokeCap = StrokeCap.round;
@@ -185,7 +254,270 @@ class _TrophyPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TrophyPainter oldDelegate) => false;
+  bool shouldRepaint(_TrophyPainter oldDelegate) =>
+      oldDelegate.bronze != bronze;
+}
+
+/// 一面小国旗：按国家名画简化旗面。
+///
+/// 不用 emoji 国旗——Windows 上会退化成「AR」「ES」两个字母。
+class FlagGlyph extends StatelessWidget {
+  const FlagGlyph({super.key, required this.team, this.width = 22});
+
+  final String team;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(width, width * 0.66),
+      painter: _FlagPainter(team),
+    );
+  }
+}
+
+class _FlagPainter extends CustomPainter {
+  const _FlagPainter(this.team);
+
+  final String team;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final clip = RRect.fromRectAndRadius(rect, Radius.circular(size.height * 0.18));
+    canvas.save();
+    canvas.clipRRect(clip);
+    switch (team) {
+      case '法国':
+        _vertical(canvas, rect, const [
+          Color(0xFF0055A4),
+          Color(0xFFFFFFFF),
+          Color(0xFFEF4135),
+        ]);
+        break;
+      case '英格兰':
+        canvas.drawRect(rect, Paint()..color = Colors.white);
+        final cross = Paint()..color = const Color(0xFFCE1124);
+        canvas.drawRect(
+          Rect.fromLTWH(0, size.height * 0.36, size.width, size.height * 0.28),
+          cross,
+        );
+        canvas.drawRect(
+          Rect.fromLTWH(size.width * 0.40, 0, size.width * 0.20, size.height),
+          cross,
+        );
+        break;
+      case '阿根廷':
+        _horizontal(canvas, rect, const [
+          Color(0xFF74ACDF),
+          Color(0xFFFFFFFF),
+          Color(0xFF74ACDF),
+        ]);
+        break;
+      case '西班牙':
+        _horizontal(canvas, rect, const [
+          Color(0xFFAA151B),
+          Color(0xFFF1BF00),
+          Color(0xFFAA151B),
+        ], weights: const [1, 2, 1]);
+        break;
+      default:
+        canvas.drawRect(rect, Paint()..color = const Color(0x55FFFFFF));
+    }
+    canvas.restore();
+
+    // 描边：浅色旗面在深色背景上也能看清边界。
+    canvas.drawRRect(
+      clip,
+      Paint()
+        ..color = const Color(0x33FFFFFF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  void _vertical(Canvas canvas, Rect rect, List<Color> colors) {
+    final w = rect.width / colors.length;
+    for (var i = 0; i < colors.length; i++) {
+      canvas.drawRect(
+        Rect.fromLTWH(rect.left + w * i, rect.top, w, rect.height),
+        Paint()..color = colors[i],
+      );
+    }
+  }
+
+  void _horizontal(
+    Canvas canvas,
+    Rect rect,
+    List<Color> colors, {
+    List<int>? weights,
+  }) {
+    final ws = weights ?? List.filled(colors.length, 1);
+    final total = ws.reduce((a, b) => a + b);
+    var y = rect.top;
+    for (var i = 0; i < colors.length; i++) {
+      final h = rect.height * ws[i] / total;
+      canvas.drawRect(Rect.fromLTWH(rect.left, y, rect.width, h),
+          Paint()..color = colors[i]);
+      y += h;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FlagPainter old) => old.team != team;
+}
+
+/// 俱乐部标记：圆形队色底 + 三字母缩写。
+///
+/// 是示意徽记，不是真实俱乐部队徽——不复制任何商标图形。
+class ClubBadgeGlyph extends StatelessWidget {
+  const ClubBadgeGlyph({
+    super.key,
+    required this.initials,
+    required this.base,
+    required this.accent,
+    this.width = 22,
+  });
+
+  final String initials;
+  final Color base;
+  final Color accent;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(width, width),
+      painter: _ClubBadgePainter(
+        initials: initials,
+        base: base,
+        accent: accent,
+      ),
+    );
+  }
+}
+
+class _ClubBadgePainter extends CustomPainter {
+  const _ClubBadgePainter({
+    required this.initials,
+    required this.base,
+    required this.accent,
+  });
+
+  final String initials;
+  final Color base;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final center = Offset(s / 2, s / 2);
+    canvas.drawCircle(center, s * 0.48, Paint()..color = base);
+    canvas.drawCircle(
+      center,
+      s * 0.48,
+      Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = s * 0.10,
+    );
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: initials,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: s * 0.34,
+          fontWeight: FontWeight.w800,
+          letterSpacing: s * 0.01,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset((s - tp.width) / 2, (s - tp.height) / 2));
+  }
+
+  @override
+  bool shouldRepaint(_ClubBadgePainter old) =>
+      old.initials != initials || old.base != base || old.accent != accent;
+}
+
+/// 联赛徽记：圆角方块 + 缩写 + 描边。
+///
+/// 是示意徽记，不是真实联赛 logo——不复制任何商标图形。
+class LeagueBadgeGlyph extends StatelessWidget {
+  const LeagueBadgeGlyph({
+    super.key,
+    required this.initials,
+    required this.base,
+    required this.accent,
+    this.size = 46,
+  });
+
+  final String initials;
+  final Color base;
+  final Color accent;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(size, size),
+      painter: _LeagueBadgePainter(
+        initials: initials,
+        base: base,
+        accent: accent,
+      ),
+    );
+  }
+}
+
+class _LeagueBadgePainter extends CustomPainter {
+  const _LeagueBadgePainter({
+    required this.initials,
+    required this.base,
+    required this.accent,
+  });
+
+  final String initials;
+  final Color base;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final rect = Rect.fromLTWH(s * 0.06, s * 0.06, s * 0.88, s * 0.88);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(s * 0.16));
+
+    canvas.drawRRect(rrect, Paint()..color = base);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = accent
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = s * 0.05,
+    );
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: initials,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: s * 0.34,
+          fontWeight: FontWeight.w900,
+          letterSpacing: s * 0.02,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset((s - tp.width) / 2, (s - tp.height) / 2));
+  }
+
+  @override
+  bool shouldRepaint(_LeagueBadgePainter old) =>
+      old.initials != initials || old.base != base || old.accent != accent;
 }
 
 /// 一朵玫瑰：未选为线稿，选中为实心。用于「送花标定主队」。

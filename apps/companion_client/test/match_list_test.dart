@@ -35,8 +35,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('选择一场比赛'), findsOneWidget);
-    expect(find.text('法国 vs 英格兰'), findsNWidgets(2));
-    expect(find.text('测试主队 vs 测试客队'), findsOneWidget);
+    expect(find.textContaining('法国', findRichText: true), findsNWidgets(2));
+    expect(find.textContaining('测试主队', findRichText: true), findsOneWidget);
     expect(find.text('进行中'), findsOneWidget);
     expect(find.text('已结束'), findsOneWidget);
     expect(find.text('未开始'), findsOneWidget);
@@ -61,6 +61,6 @@ void main() {
 
     await tester.tap(find.text('重新载入'));
     await tester.pumpAndSettle();
-    expect(find.text('法国 vs 英格兰'), findsNWidgets(2));
+    expect(find.textContaining('法国', findRichText: true), findsNWidgets(2));
   });
 }

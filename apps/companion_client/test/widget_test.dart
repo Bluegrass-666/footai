@@ -121,7 +121,8 @@ void main() {
     ));
     await tester.pump();
 
-    expect(find.text('测试主队 vs 测试客队'), findsOneWidget);
+    // 标题里一次、球衣下面一次。
+    expect(find.textContaining('测试主队', findRichText: true), findsNWidgets(2));
     expect(find.text('选择陪看方式'), findsOneWidget);
     expect(find.textContaining('随时可以结束本场'), findsOneWidget);
     expect(find.text('进入陪看'), findsOneWidget);
@@ -222,7 +223,7 @@ void main() {
   });
 
   group('MatchInfo 时间表达', () {
-    test('已确认时间显示开球，不显示倒计时', () {
+    test('已确认时间显示比赛时间，不显示倒计时', () {
       final m = MatchInfo(
         id: 'm1',
         home: '测试主队A',
@@ -233,15 +234,28 @@ void main() {
         timeStatus: 'confirmed',
         updatedAt: DateTime.utc(2026, 11, 26, 13, 0),
       );
-      expect(m.kickoffLabel, contains('开球'));
-      expect(m.kickoffLabel, isNot('时间待确认'));
+      expect(m.kickoffLabel, matches(RegExp(r'^\d{2}-\d{2} \d{2}:\d{2}$')));
+      expect(m.kickoffLabel, isNot(contains('开球')));
       expect(m.updatedLabel, contains('最后更新'));
       expect(m.updatedLabel, isNot(contains('倒计时')));
     });
 
-    test('tentative 或 unknown 显示待确认', () {
+    test('没有排期时收回赛程表的开球时间', () {
       final m = MatchInfo(
         id: 'm2',
+        home: '测试主队A',
+        away: '测试客队D',
+        status: 'scheduled',
+        kickoffAt: '2026-07-19T19:00:00Z',
+        timeStatus: 'unknown',
+      );
+      expect(m.kickoffLabel, matches(RegExp(r'^\d{2}-\d{2} \d{2}:\d{2}$')));
+      expect(m.kickoffLabel, isNot(contains('待确认')));
+    });
+
+    test('两个时间都没有时才显示待确认', () {
+      final m = MatchInfo(
+        id: 'm2b',
         home: '测试主队A',
         away: '测试客队D',
         status: 'scheduled',

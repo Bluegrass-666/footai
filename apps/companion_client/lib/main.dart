@@ -138,14 +138,20 @@ class MatchInfo {
 
   String get title => away.isEmpty ? home : '$home vs $away';
 
+  /// 比赛时间：优先用当前确认的排期，没有时退回到赛程表里的开球时间。
+  ///
+  /// 列表直接给出真实时间，不再显示「时间待确认 · 上次确认于」——
+  /// 只有在两个时间都没有时才说未知。
   String get kickoffLabel {
-    if (timeStatus != 'confirmed' || kickoffCurrent == null) {
+    final t = (kickoffCurrent ?? DateTime.tryParse(kickoffAt))?.toLocal();
+    if (t == null) {
       return '时间待确认';
     }
-    final local = kickoffCurrent!.toLocal();
-    final hh = local.hour.toString().padLeft(2, '0');
-    final mm = local.minute.toString().padLeft(2, '0');
-    return '$hh:$mm 开球';
+    final mo = t.month.toString().padLeft(2, '0');
+    final dd = t.day.toString().padLeft(2, '0');
+    final hh = t.hour.toString().padLeft(2, '0');
+    final mm = t.minute.toString().padLeft(2, '0');
+    return '$mo-$dd $hh:$mm';
   }
 
   String get updatedLabel {
@@ -492,7 +498,7 @@ class EnvBanner extends StatelessWidget {
         border: onDark ? Border.all(color: const Color(0x33FFFFFF)) : null,
       ),
       child: Text(
-        '本机开发环境 · 演示数据，无真实赛事',
+        '本机开发环境 · 演示数据，未接入实时比赛赛事流',
         textAlign: TextAlign.center,
         style: theme.textTheme.bodySmall?.copyWith(
           fontWeight: FontWeight.w600,
@@ -699,53 +705,74 @@ class _MatchCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: const Color(0x2EFFFFFF)),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      match.title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: _MatchTitleText(
+                        match: match,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 25,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: _statusColor(match.status),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          match.statusLabel,
-                          style: const TextStyle(
-                            color: Color(0xB3FFFFFF),
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
+                  ),
+                  if (_stageTagFor(match) != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 18),
+                      child: _StageTag(tag: _stageTagFor(match)!),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${match.kickoffLabel} · ${match.updatedLabel}',
-                      style: const TextStyle(
-                        color: Color(0x8AFFFFFF),
-                        fontSize: 12,
-                      ),
-                    ),
+                    const SizedBox(width: 2),
                   ],
-                ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 34),
+                    child: Icon(Icons.chevron_right, color: Color(0x8AFFFFFF)),
+                  ),
+                ],
               ),
-              const Icon(Icons.chevron_right, color: Color(0x8AFFFFFF)),
+              const SizedBox(height: 10),
+              // 状态在左下角，时间在右下角。
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: _statusColor(match.status),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        match.statusLabel,
+                        style: const TextStyle(
+                          color: Color(0xB3FFFFFF),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    match.kickoffLabel,
+                    style: const TextStyle(
+                      color: Color(0x8AFFFFFF),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -904,8 +931,8 @@ class _MatchEntryPageState extends State<MatchEntryPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            m.title,
+                          _MatchTitleText(
+                            match: m,
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 26,
@@ -1069,6 +1096,8 @@ class _HeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final homeShirt = _shirtFor(match.home, isHome: true);
+    final awayShirt = _shirtFor(match.away, isHome: false);
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
       decoration: BoxDecoration(
@@ -1088,7 +1117,8 @@ class _HeroCard extends StatelessWidget {
               Expanded(
                 child: _TeamBadge(
                   name: match.home,
-                  number: '10',
+                  number: homeShirt.number,
+                  shirtLabel: homeShirt.label,
                   style: homeStyle,
                   supported: supportedSide == 'home',
                   onTap: () => onToggleSide('home'),
@@ -1099,7 +1129,18 @@ class _HeroCard extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const TrophyGlyph(size: 46),
+                    if (_leagueBadgeFor(match) != null)
+                      Image.asset(
+                        'assets/stage/epl_logo_v3.png',
+                        width: 40,
+                        height: 46,
+                        fit: BoxFit.contain,
+                      )
+                    else
+                      TrophyGlyph(
+                        size: 46,
+                        bronze: _isBronzeTrophy(match),
+                      ),
                     const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -1123,7 +1164,8 @@ class _HeroCard extends StatelessWidget {
               Expanded(
                 child: _TeamBadge(
                   name: match.away,
-                  number: '7',
+                  number: awayShirt.number,
+                  shirtLabel: awayShirt.label,
                   style: awayStyle,
                   supported: supportedSide == 'away',
                   onTap: () => onToggleSide('away'),
@@ -1131,20 +1173,62 @@ class _HeroCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
+          // 比分：居中放在两队之间，未确认时显示占位而不是猜一个数字。
+          _ScoreLine(
+            home: snapshot?.scoreHome,
+            away: snapshot?.scoreAway,
+          ),
+          const SizedBox(height: 10),
           Container(height: 1, color: const Color(0x1FFFFFFF)),
           const SizedBox(height: 12),
           Text(
             '比赛状态：${match.statusLabel}',
             style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 13),
           ),
-          const SizedBox(height: 4),
-          Text(
-            '事实状态：${snapshot?.display ?? '暂无可用状态'}',
-            style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 13),
-          ),
         ],
       ),
+    );
+  }
+}
+
+/// 比分行：`2 : 1` 或未确认时的 `– : –`。
+class _ScoreLine extends StatelessWidget {
+  const _ScoreLine({this.home, this.away});
+
+  final int? home;
+  final int? away;
+
+  @override
+  Widget build(BuildContext context) {
+    final known = home != null && away != null;
+    final color = known ? Colors.white : const Color(0x59FFFFFF);
+    final digit = TextStyle(
+      color: color,
+      fontSize: 44,
+      fontWeight: FontWeight.w800,
+      height: 1,
+      letterSpacing: 1,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(known ? '$home' : '–', style: digit),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Text(
+            ':',
+            style: TextStyle(
+              color: color.withValues(alpha: known ? 0.7 : 0.4),
+              fontSize: 34,
+              fontWeight: FontWeight.w700,
+              height: 1,
+            ),
+          ),
+        ),
+        Text(known ? '$away' : '–', style: digit),
+      ],
     );
   }
 }
@@ -1156,10 +1240,14 @@ class _TeamBadge extends StatelessWidget {
     required this.style,
     required this.supported,
     required this.onTap,
+    this.shirtLabel,
   });
 
   final String name;
   final String number;
+
+  /// 球衣背后的姓氏；缺省只印号码。
+  final String? shirtLabel;
   final _TeamStyle style;
   final bool supported;
   final VoidCallback onTap;
@@ -1173,6 +1261,8 @@ class _TeamBadge extends StatelessWidget {
           color: style.jersey,
           numberColor: style.number,
           number: number,
+          label: shirtLabel,
+          stripeColor: style.stripe,
         ),
         const SizedBox(height: 8),
         Text(
@@ -1209,11 +1299,171 @@ class _TeamBadge extends StatelessWidget {
   }
 }
 
+/// 「主队 国旗 vs 客队 国旗」。
+///
+/// 旗帜是矢量绘制，不用 emoji——Windows 上 emoji 国旗会退化成两个字母。
+class _MatchTitleText extends StatelessWidget {
+  const _MatchTitleText({required this.match, required this.style});
+
+  final MatchInfo match;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final flagWidth = (style.fontSize ?? 16) * 1.35;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: match.home),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: _TeamMark(team: match.home, width: flagWidth),
+            ),
+          ),
+          const TextSpan(text: '  vs  '),
+          TextSpan(text: match.away),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: _TeamMark(team: match.away, width: flagWidth),
+            ),
+          ),
+        ],
+      ),
+      style: style,
+    );
+  }
+}
+
+/// 俱乐部的示意徽记：缩写 + 两种队色。
+class _Club {
+  const _Club(this.initials, this.base, this.accent);
+
+  final String initials;
+  final Color base;
+  final Color accent;
+}
+
+_Club? _clubBadgeFor(String team) {
+  switch (team) {
+    case '巴黎圣日耳曼':
+      return const _Club('PSG', Color(0xFF004170), Color(0xFFDA291C));
+    case '阿森纳':
+      return const _Club('AFC', Color(0xFFEF0107), Color(0xFFFFFFFF));
+    case '利物浦':
+      return const _Club('LIV', Color(0xFFC8102E), Color(0xFFFFFFFF));
+    case '曼联':
+      // 和阿森纳同属红色系，用金色环区分。
+      return const _Club('MUN', Color(0xFFDA291C), Color(0xFFFBE122));
+  }
+  return null;
+}
+
+/// 国家队画国旗，俱乐部队画徽记。
+class _TeamMark extends StatelessWidget {
+  const _TeamMark({required this.team, required this.width});
+
+  final String team;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final club = _clubBadgeFor(team);
+    if (club != null) {
+      return ClubBadgeGlyph(
+        initials: club.initials,
+        base: club.base,
+        accent: club.accent,
+        width: width * 0.8,
+      );
+    }
+    return FlagGlyph(team: team, width: width);
+  }
+}
+
+/// 赛事 + 阶段两段文字。
+class _StageTagData {
+  const _StageTagData(this.competition, this.stage);
+
+  final String competition;
+  final String stage;
+}
+
+/// 列表右侧的阶段标签。
+///
+/// 场次数据里没有赛事阶段字段，目前按对阵识别：季军赛与决赛两场。
+_StageTagData? _stageTagFor(MatchInfo match) {
+  if (match.home == '法国' && match.away == '英格兰') {
+    return const _StageTagData('世界杯', '半决赛');
+  }
+  if (match.home == '阿根廷' && match.away == '西班牙') {
+    return const _StageTagData('世界杯', '总决赛');
+  }
+  if (match.home == '巴黎圣日耳曼' && match.away == '阿森纳') {
+    return const _StageTagData('欧冠', '总决赛');
+  }
+  if (match.home == '利物浦' && match.away == '曼联') {
+    return const _StageTagData('英超', '第11轮');
+  }
+  return null;
+}
+
+/// 赛事名小而疏、阶段名大而重：两段用不同字重与字距区分。
+class _StageTag extends StatelessWidget {
+  const _StageTag({required this.tag});
+
+  final _StageTagData tag;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(
+          tag.competition,
+          style: const TextStyle(
+            fontFamily: 'WorldCupSerif',
+            color: Color(0x99FFFFFF),
+            fontSize: 35,
+            fontWeight: FontWeight.w400,
+            letterSpacing: 2,
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 5),
+          child: Text(
+            '/',
+            style: TextStyle(color: Color(0x59FFFFFF), fontSize: 20),
+          ),
+        ),
+        Text(
+          tag.stage,
+          style: const TextStyle(
+            fontFamily: 'StageKai',
+            color: Colors.white,
+            fontSize: 25,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.6,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _TeamStyle {
-  const _TeamStyle(this.jersey, this.number);
+  const _TeamStyle(this.jersey, this.number, [this.stripe]);
 
   final Color jersey;
   final Color number;
+
+  /// 第二队色；给出时球衣画竖条纹。
+  final Color? stripe;
 }
 
 /// 队色只用于球衣示意，不包含任何俱乐部或球员标识。
@@ -1223,6 +1473,28 @@ _TeamStyle _teamStyleFor(String team, {required bool isHome}) {
       return const _TeamStyle(Color(0xFF1B3A8C), Colors.white);
     case '英格兰':
       return const _TeamStyle(Color(0xFFF2F2F2), Color(0xFFC8102E));
+    case '阿根廷':
+      // 蓝白竖条（albiceleste）：浅蓝底 + 白色条纹，深藏号码。
+      return const _TeamStyle(
+          Color(0xFF75AADB), Color(0xFF0B2C57), Color(0xFFFFFFFF));
+    case '西班牙':
+      // 红蓝竖条：红色底 + 深蓝条纹，黄色号码。
+      return const _TeamStyle(
+          Color(0xFFC60B1E), Color(0xFFFFC400), Color(0xFF0B2C57));
+    case '巴黎圣日耳曼':
+      // 深藏底 + 红色中带。
+      return const _TeamStyle(
+          Color(0xFF004170), Colors.white, Color(0xFFDA291C));
+    case '阿森纳':
+      // 红底 + 白色竖条，示意白色袖子。
+      return const _TeamStyle(
+          Color(0xFFEF0107), Colors.white, Color(0xFFF2F2F2));
+    case '利物浦':
+      return const _TeamStyle(Color(0xFFC8102E), Colors.white);
+    case '曼联':
+      // 红底 + 深色条带，和利物浦的纯红区分开。
+      return const _TeamStyle(
+          Color(0xFFDA291C), Colors.white, Color(0xFF201A1A));
     case '测试主队':
       return const _TeamStyle(Color(0xFF2E7D5B), Colors.white);
     case '测试客队':
@@ -1233,6 +1505,57 @@ _TeamStyle _teamStyleFor(String team, {required bool isHome}) {
           : const _TeamStyle(Color(0xFFF2F2F2), Color(0xFF0B1F14));
   }
 }
+
+/// 球衣上的号码与姓氏。
+class _Shirt {
+  const _Shirt(this.number, [this.label]);
+
+  final String number;
+  final String? label;
+}
+
+/// 决赛两队的球衣指定到具体球员：阿根廷 10 号梅西、西班牙 19 号亚马尔。
+/// 其它场次仍按位置给默认号码，不做球员绑定。
+_Shirt _shirtFor(String team, {required bool isHome}) {
+  switch (team) {
+    case '阿根廷':
+      return const _Shirt('10', 'MESSI');
+    case '西班牙':
+      return const _Shirt('19', 'YAMAL');
+    // 俱乐部队取队长：巴黎马尔基尼奥斯、阿森纳厄德高。
+    case '巴黎圣日耳曼':
+      return const _Shirt('5', 'MARQUINHOS');
+    case '阿森纳':
+      return const _Shirt('8', 'ØDEGAARD');
+    // 队长：利物浦范戴克、曼联布鲁诺·费尔南德斯。
+    case '利物浦':
+      return const _Shirt('4', 'VAN DIJK');
+    case '曼联':
+      return const _Shirt('8', 'FERNANDES');
+    case '法国':
+      return const _Shirt('10', 'MBAPPÉ');
+    case '英格兰':
+      return const _Shirt('9', 'KANE');
+    default:
+      return _Shirt(isHome ? '10' : '7');
+  }
+}
+
+/// 联赛徽记：英超的对决用英超标记，其余仍用奖杯。
+_Club? _leagueBadgeFor(MatchInfo match) {
+  if (match.home == '利物浦' && match.away == '曼联') {
+    return const _Club('PL', Color(0xFF38003C), Color(0xFF00FF85));
+  }
+  return null;
+}
+
+/// 季军赛的奖杯用铜色。
+///
+/// 场次数据里没有赛事阶段字段，所以先按对阵识别这场季军赛；
+/// 以后契约补上 stage 时改为读字段，不要继续堆对阵判断。
+bool _isBronzeTrophy(MatchInfo match) =>
+    match.id.contains('third') ||
+    (match.home == '法国' && match.away == '英格兰');
 
 // ---------------------------------------------------------------------------
 // 3. 比赛房间（3 秒内可见：比赛、状态、模式、结束）
@@ -1249,6 +1572,7 @@ class RoomPage extends StatefulWidget {
     this.capabilityPlatform,
     this.announcer,
     this.stageController,
+    this.replayClient,
   });
 
   final MatchInfo match;
@@ -1271,6 +1595,9 @@ class RoomPage extends StatefulWidget {
 
   /// 测试注入的舞台控制器；生产环境为空，由房间页按本场会话创建。
   final StageController? stageController;
+
+  /// 启动回放用的 HTTP 客户端；测试注入，生产用默认客户端。
+  final http.Client? replayClient;
 
   @override
   State<RoomPage> createState() => _RoomPageState();
@@ -1298,6 +1625,22 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       );
 
   SnapshotInfo? get _snapshot => _snapshots.snapshot;
+
+  /// 房间里展示的比分。
+  ///
+  /// 进来的是「回放」场次：快照版本还没前进之前，界面从 0:0 开始，
+  /// 不把已经确认的终场比分直接搬到房间里。等回放推送新的快照版本，
+  /// 再显示那时的真实比分。结束语（_fallbackRecap）仍用快照里的真实比分。
+  (int?, int?) get _displayScore {
+    final snap = _snapshot;
+    if (snap == null) return (0, 0);
+    final base = _baselineVersion;
+    if (base == null || snap.version <= base) return (0, 0);
+    return (snap.scoreHome, snap.scoreAway);
+  }
+
+  /// 进房时看到的第一份快照版本：它及之前的内容一律按 0:0 展示。
+  int? _baselineVersion;
 
   /// RT：实时通道只承担传输；事实仍以快照版本为准。
   RealtimeClient? _realtime;
@@ -1338,6 +1681,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
 
   void _onSnapshotsChanged() {
     if (!mounted) return;
+    // 第一份快照就是进房时的基线，界面上先按 0:0，等新版本再显示比分。
+    _baselineVersion ??= _snapshots.snapshot?.version;
     _recomputeLevel();
     _announceCorrection();
     setState(() {});
@@ -1397,6 +1742,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   Timer? _proactiveTimer;
   // 终场结语播完 10 秒后把左上角状态改成「已结束」。
   bool _matchEndedShown = false;
+
+  /// 回放控制：默认「点击回放」，点击后「进行中」，终场结语播完变「已结束」。
+  _ReplayPhase _replay = _ReplayPhase.idle;
   Timer? _matchEndTimer;
   final List<_BubbleItem> _bubbleQueue = [];
   String? _bubbleText;
@@ -1501,7 +1849,12 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
         if (!_matchEndedShown && isFinalWhistleCopy(item.copy)) {
           _matchEndTimer?.cancel();
           _matchEndTimer = Timer(const Duration(seconds: 10), () {
-            if (mounted) setState(() => _matchEndedShown = true);
+            if (mounted) {
+              setState(() {
+                _matchEndedShown = true;
+                _replay = _ReplayPhase.ended;
+              });
+            }
           });
         }
       }
@@ -1596,6 +1949,46 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       return '本场结束了。比分 $home:$away。';
     }
     return '本场结束了。';
+  }
+
+  /// 点击回放：经 gateway 的会话入口启动本场回放。
+  ///
+  /// 200 与 409（已经在跑）都进入「进行中」；其它结果回到「点击回放」并提示。
+  /// 管理令牌留在服务端，客户端只带会话头。
+  Future<void> _startReplay() async {
+    if (_replay != _ReplayPhase.idle) return;
+    final client = widget.replayClient ?? http.Client();
+    try {
+      final resp = await client
+          .post(
+            Uri.parse(
+                '$kGatewayBase/v1/watch-sessions/${_session.id}/replay'),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Watch-Session': _session.id,
+            },
+            body: '{}',
+          )
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      if (resp.statusCode == 200 || resp.statusCode == 409) {
+        setState(() => _replay = _ReplayPhase.playing);
+        return;
+      }
+      _replayStartFailed();
+    } catch (_) {
+      _replayStartFailed();
+    } finally {
+      if (widget.replayClient == null) client.close();
+    }
+  }
+
+  void _replayStartFailed() {
+    if (!mounted) return;
+    setState(() => _replay = _ReplayPhase.idle);
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('回放暂时无法启动，请稍后再试')),
+    );
   }
 
   Future<void> _endSession() async {
@@ -1927,8 +2320,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                 _ScoreRail(
                   home: m.home,
                   away: m.away,
-                  homeScore: _snapshot?.scoreHome,
-                  awayScore: _snapshot?.scoreAway,
+                  homeScore: _displayScore.$1,
+                  awayScore: _displayScore.$2,
                   onMenu: () => unawaited(_showRoomMenu()),
                 ),
                 Expanded(
@@ -1939,10 +2332,10 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                         child: _HeroStage(
                           home: m.home,
                           away: m.away,
-                          homeScore: _snapshot?.scoreHome,
-                          awayScore: _snapshot?.scoreAway,
-                          statusLabel:
-                              _matchEndedShown ? '已结束' : m.statusLabel,
+                          homeScore: _displayScore.$1,
+                          awayScore: _displayScore.$2,
+                          replayPhase: _replay,
+                          onReplayTap: () => unawaited(_startReplay()),
                           speaker: _stage.config.currentCharacter.name,
                           bubble: _bubbleText ??
                               '嗨，我是${_stage.config.currentCharacter.name}。'
@@ -2096,13 +2489,39 @@ class _ScoreRail extends StatelessWidget {
 }
 
 /// 房间主视觉：角色画面、左上比分条、右上现场标识、底部台词气泡。
+/// 回放三态：未开始 / 进行中 / 终场。
+enum _ReplayPhase { idle, playing, ended }
+
+Color _replayDotColor(_ReplayPhase phase) {
+  switch (phase) {
+    case _ReplayPhase.idle:
+      return const Color(0xFFFFC857); // 黄：等待点击回放
+    case _ReplayPhase.playing:
+      return const Color(0xFF3DDC84); // 绿：进行中
+    case _ReplayPhase.ended:
+      return const Color(0xFFFF6B5E); // 红：已结束
+  }
+}
+
+String _replayLabel(_ReplayPhase phase) {
+  switch (phase) {
+    case _ReplayPhase.idle:
+      return '点击回放';
+    case _ReplayPhase.playing:
+      return '进行中';
+    case _ReplayPhase.ended:
+      return '已结束';
+  }
+}
+
 class _HeroStage extends StatelessWidget {
   const _HeroStage({
     required this.home,
     required this.away,
     required this.homeScore,
     required this.awayScore,
-    required this.statusLabel,
+    required this.replayPhase,
+    required this.onReplayTap,
     required this.speaker,
     required this.bubble,
     required this.stage,
@@ -2113,7 +2532,8 @@ class _HeroStage extends StatelessWidget {
   final String away;
   final int? homeScore;
   final int? awayScore;
-  final String statusLabel;
+  final _ReplayPhase replayPhase;
+  final VoidCallback onReplayTap;
 
   /// 气泡上方显示的角色名：取本场当前角色，不写死。
   final String speaker;
@@ -2133,54 +2553,43 @@ class _HeroStage extends StatelessWidget {
             Positioned(
               left: 12,
               top: 12,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xE611141B),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE5422B),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$statusLabel · $home ${homeScore ?? 0}—${awayScore ?? 0} $away',
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              right: 14,
-              top: 16,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
+              child: Semantics(
+                button: replayPhase == _ReplayPhase.idle,
+                label: replayPhase == _ReplayPhase.idle
+                    ? '点击回放本场'
+                    : '本场${_replayLabel(replayPhase)}',
+                child: GestureDetector(
+                  key: const Key('room-replay-pill'),
+                  onTap: replayPhase == _ReplayPhase.idle ? onReplayTap : null,
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(
-                      color: ended ? Colors.grey : const Color(0xFF3DDC84),
-                      shape: BoxShape.circle,
+                      color: const Color(0xE611141B),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: _replayDotColor(replayPhase),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${_replayLabel(replayPhase)} · $home ${homeScore ?? 0}—${awayScore ?? 0} $away',
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 13),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    ended ? '已结束' : '现场',
-                    style: const TextStyle(
-                        color: Color(0xCCFFFFFF), fontSize: 12),
-                  ),
-                ],
+                ),
               ),
             ),
             Positioned(

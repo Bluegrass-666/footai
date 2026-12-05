@@ -1,0 +1,219 @@
+{
+  "match_external_id": "wc2026-final-arg-esp",
+  "source_id": "wc2026-final-report",
+  "source_version": "wc2026-final-v4",
+  "speed": 0.15,
+  "events": [
+    {
+      "at_minute": 44,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 44,
+        "player_in": "尼古拉斯·奥塔门迪",
+        "player_out": "利桑德罗·马丁内斯",
+        "event_key": "arg-s1"
+      }
+    },
+    {
+      "at_minute": 45,
+      "slot": "period_event",
+      "payload": {
+        "phase": "stoppage",
+        "half": 1,
+        "minute": 45,
+        "event_key": "arg-p1"
+      }
+    },
+    {
+      "at_minute": 45,
+      "slot": "period_event",
+      "payload": {
+        "phase": "half_time",
+        "half": 1,
+        "minute": 45,
+        "event_key": "arg-p2"
+      }
+    },
+    {
+      "at_minute": 46,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 46,
+        "player_in": "莱昂德罗·帕雷德斯",
+        "player_out": "尼古拉斯·冈萨雷斯",
+        "event_key": "arg-s2"
+      }
+    },
+    {
+      "at_minute": 58,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 58,
+        "player_in": "纳韦尔·莫利纳",
+        "player_out": "冈萨洛·蒙铁尔",
+        "event_key": "arg-s3"
+      }
+    },
+    {
+      "at_minute": 62,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 62,
+        "player_in": "佩德里",
+        "player_out": "法比安·鲁伊斯",
+        "event_key": "esp-s1"
+      }
+    },
+    {
+      "at_minute": 62,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 62,
+        "player_in": "费兰·托雷斯",
+        "player_out": "米克尔·奥亚萨瓦尔",
+        "event_key": "esp-s2"
+      }
+    },
+    {
+      "at_minute": 70,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 70,
+        "player_in": "法昆多·梅迪纳",
+        "player_out": "克里斯蒂安·罗梅罗",
+        "event_key": "arg-s4"
+      }
+    },
+    {
+      "at_minute": 70,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 70,
+        "player_in": "朱利亚诺·西蒙尼",
+        "player_out": "罗德里戈·德保罗",
+        "event_key": "arg-s5"
+      }
+    },
+    {
+      "at_minute": 75,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 75,
+        "player_in": "尼科·威廉姆斯",
+        "player_out": "阿莱士·巴埃纳",
+        "event_key": "esp-s3"
+      }
+    },
+    {
+      "at_minute": 75,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 75,
+        "player_in": "米克尔·梅里诺",
+        "player_out": "达尼·奥尔莫",
+        "event_key": "esp-s4"
+      }
+    },
+    {
+      "at_minute": 90,
+      "slot": "period_event",
+      "payload": {
+        "phase": "stoppage",
+        "half": 2,
+        "minute": 90,
+        "event_key": "arg-p3"
+      }
+    },
+    {
+      "at_minute": 93,
+      "slot": "card_event",
+      "payload": {
+        "team": "home",
+        "minute": 93,
+        "player": "恩佐·费尔南德斯",
+        "card": "second_yellow",
+        "event_key": "arg-c1"
+      }
+    },
+    {
+      "at_minute": 96,
+      "slot": "referee_decision",
+      "payload": {
+        "team": "away",
+        "minute": 96,
+        "decision": "var_review",
+        "event_key": "esp-d1"
+      }
+    },
+    {
+      "at_minute": 99,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 99,
+        "player_in": "埃里克·加西亚",
+        "player_out": "艾梅里克·拉波尔特",
+        "event_key": "esp-s5"
+      }
+    },
+    {
+      "at_minute": 99,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 99,
+        "player_in": "马丁·苏比门迪",
+        "player_out": "罗德里",
+        "event_key": "esp-s6"
+      }
+    },
+    {
+      "at_minute": 102,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 102,
+        "player_in": "马科斯·塞内西",
+        "player_out": "胡利安·阿尔瓦雷斯",
+        "event_key": "arg-s6"
+      }
+    },
+    {
+      "at_minute": 106,
+      "slot": "goal_event",
+      "payload": {
+        "team": "away",
+        "minute": 106,
+        "player": "费兰·托雷斯",
+        "event_key": "esp-g1",
+        "assist": "尼科·威廉姆斯"
+      }
+    },
+    {
+      "at_minute": 113,
+      "slot": "referee_decision",
+      "payload": {
+        "team": "away",
+        "minute": 113,
+        "decision": "var_review",
+        "event_key": "esp-d2"
+      }
+    },
+    {
+      "at_minute": 120,
+      "slot": "match_end",
+      "payload": {
+        "result": "finished"
+      }
+    }
+  ]
+}

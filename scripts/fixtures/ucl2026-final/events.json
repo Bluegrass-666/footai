@@ -1,0 +1,185 @@
+{
+  "match_external_id": "ucl2026-final-psg-ars",
+  "source_id": "ucl2026-final-report",
+  "source_version": "ucl2026-final-v1",
+  "speed": 0.15,
+  "events": [
+    {
+      "at_minute": 6,
+      "slot": "goal_event",
+      "payload": {
+        "team": "away",
+        "minute": 6,
+        "player": "凯·哈弗茨",
+        "event_key": "psg-a1"
+      }
+    },
+    {
+      "at_minute": 45,
+      "slot": "period_event",
+      "payload": {
+        "phase": "stoppage",
+        "half": 1,
+        "minute": 45,
+        "event_key": "psg-p1"
+      }
+    },
+    {
+      "at_minute": 45,
+      "slot": "period_event",
+      "payload": {
+        "phase": "half_time",
+        "half": 1,
+        "minute": 45,
+        "event_key": "psg-p2"
+      }
+    },
+    {
+      "at_minute": 62,
+      "slot": "referee_decision",
+      "payload": {
+        "team": "home",
+        "minute": 62,
+        "decision": "penalty_awarded",
+        "event_key": "psg-d1"
+      }
+    },
+    {
+      "at_minute": 65,
+      "slot": "goal_event",
+      "payload": {
+        "team": "home",
+        "minute": 65,
+        "player": "乌斯曼·登贝莱",
+        "event_key": "psg-g1"
+      }
+    },
+    {
+      "at_minute": 66,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 66,
+        "player_in": "维克托·约克雷斯",
+        "player_out": "马丁·厄德高",
+        "event_key": "psg-s1"
+      }
+    },
+    {
+      "at_minute": 66,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 66,
+        "player_in": "尤里恩·廷伯",
+        "player_out": "克里斯蒂安·莫斯克拉",
+        "event_key": "psg-s2"
+      }
+    },
+    {
+      "at_minute": 83,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 83,
+        "player_in": "布拉德利·巴尔科拉",
+        "player_out": "赫维查·克瓦拉茨赫利亚",
+        "event_key": "psg-s3"
+      }
+    },
+    {
+      "at_minute": 83,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 83,
+        "player_in": "加布里埃尔·马丁内利",
+        "player_out": "莱安德罗·特罗萨德",
+        "event_key": "psg-s4"
+      }
+    },
+    {
+      "at_minute": 83,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 83,
+        "player_in": "诺尼·马杜埃凯",
+        "player_out": "布卡约·萨卡",
+        "event_key": "psg-s5"
+      }
+    },
+    {
+      "at_minute": 90,
+      "slot": "period_event",
+      "payload": {
+        "phase": "stoppage",
+        "half": 2,
+        "minute": 90,
+        "event_key": "psg-p3"
+      }
+    },
+    {
+      "at_minute": 91,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 91,
+        "player_in": "马丁·苏比门迪",
+        "player_out": "迈尔斯·刘易斯-斯凯利",
+        "event_key": "psg-s6"
+      }
+    },
+    {
+      "at_minute": 91,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 91,
+        "player_in": "埃贝雷奇·埃泽",
+        "player_out": "凯·哈弗茨",
+        "event_key": "psg-s7"
+      }
+    },
+    {
+      "at_minute": 95,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 95,
+        "player_in": "沃伦·扎伊尔-埃梅里",
+        "player_out": "法比安·鲁伊斯",
+        "event_key": "psg-s8"
+      }
+    },
+    {
+      "at_minute": 105,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 105,
+        "player_in": "伊利亚·扎巴尔尼",
+        "player_out": "马尔基尼奥斯",
+        "event_key": "psg-s9"
+      }
+    },
+    {
+      "at_minute": 106,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 106,
+        "player_in": "卢卡斯·贝拉尔多",
+        "player_out": "维蒂尼亚",
+        "event_key": "psg-s10"
+      }
+    },
+    {
+      "at_minute": 120,
+      "slot": "match_end",
+      "payload": {
+        "result": "finished"
+      }
+    }
+  ]
+}

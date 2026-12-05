@@ -1,0 +1,97 @@
+{
+  "match_external_id": "epl2026-liv-mun",
+  "source_id": "epl2026-liv-mun-report",
+  "source_version": "epl2026-liv-mun-v1",
+  "speed": 0.15,
+  "events": [
+    {
+      "at_minute": 8,
+      "slot": "card_event",
+      "payload": {
+        "team": "away",
+        "minute": 8,
+        "player": "莱尼·约罗",
+        "card": "red",
+        "event_key": "liv-c1"
+      }
+    },
+    {
+      "at_minute": 10,
+      "slot": "goal_event",
+      "payload": {
+        "team": "home",
+        "minute": 10,
+        "player": "多米尼克·索博斯洛伊",
+        "event_key": "liv-g1"
+      }
+    },
+    {
+      "at_minute": 13,
+      "slot": "goal_event",
+      "payload": {
+        "team": "home",
+        "minute": 13,
+        "player": "弗洛里安·维尔茨",
+        "event_key": "liv-g2"
+      }
+    },
+    {
+      "at_minute": 45,
+      "slot": "period_event",
+      "payload": {
+        "phase": "stoppage",
+        "half": 1,
+        "minute": 45,
+        "event_key": "liv-p1"
+      }
+    },
+    {
+      "at_minute": 45,
+      "slot": "period_event",
+      "payload": {
+        "phase": "half_time",
+        "half": 1,
+        "minute": 45,
+        "event_key": "liv-p2"
+      }
+    },
+    {
+      "at_minute": 66,
+      "slot": "goal_event",
+      "payload": {
+        "team": "home",
+        "minute": 66,
+        "player": "里奥·恩古莫哈",
+        "event_key": "liv-g3"
+      }
+    },
+    {
+      "at_minute": 82,
+      "slot": "goal_event",
+      "payload": {
+        "team": "home",
+        "minute": 82,
+        "player": "维克托·穆尼奥斯",
+        "event_key": "liv-g4",
+        "assist": "弗洛里安·维尔茨"
+      }
+    },
+    {
+      "at_minute": 90,
+      "slot": "period_event",
+      "payload": {
+        "phase": "stoppage",
+        "half": 2,
+        "minute": 90,
+        "event_key": "liv-p3"
+      }
+    },
+    {
+      "at_minute": 90,
+      "slot": "match_end",
+      "payload": {
+        "result": "finished"
+      }
+    }
+  ]
+}

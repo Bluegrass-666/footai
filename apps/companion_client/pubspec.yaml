@@ -67,11 +67,21 @@ flutter:
     - family: NotoSansSC
       fonts:
         - asset: assets/fonts/NotoSansSC-VF.ttf
+    # 赛事名用的衬线体：思源宋体 Bold，只保留「世界杯决赛半军」几个字。
+    # 子集是为控制体积（全量 ~10MB），新增文案前先扩充子集。
+    - family: WorldCupSerif
+      fonts:
+        - asset: assets/fonts/worldcup-serif.ttf
+    # 阶段名用的楷体：霞鹜文楷 Bold，只保留「半决赛」三个字。
+    - family: StageKai
+      fonts:
+        - asset: assets/fonts/stage-kai.ttf
 
   # 舞台背景：角色身后的画面，随包分发，不依赖外部图床。
   assets:
     - assets/stage/skyline_pitch.jpg
     - assets/stage/pitch_wide.jpg
+    - assets/stage/epl_logo_v3.png
     - assets/voice/mic_button.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
