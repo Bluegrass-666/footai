@@ -139,11 +139,11 @@ void main() {
     ));
     await tester.pump();
 
-    await tester.tap(find.byTooltip('本场操作'));
+    await tester.tap(find.byTooltip('更换人物或舞台'));
     await tester.pumpAndSettle();
-    expect(find.text('更换角色'), findsOneWidget);
+    expect(find.text('更换人物'), findsOneWidget);
 
-    await tester.tap(find.text('更换角色'));
+    await tester.tap(find.text('更换人物'));
     await tester.pumpAndSettle();
     // 气泡上方也会显示角色名，所以只在选择列表里找。
     expect(find.widgetWithText(ListTile, '兔子'), findsOneWidget);
@@ -157,24 +157,10 @@ void main() {
   });
 
   testWidgets('左侧三条横杠可以更换人物与舞台', (tester) async {
-    Map<String, dynamic>? patchBody;
     final controller = StageController(
       sessionId: 's1',
       baseUrl: 'http://director.test',
       client: MockClient((req) async {
-        if (req.method == 'PATCH') {
-          patchBody = jsonDecode(req.body) as Map<String, dynamic>;
-          return http.Response(
-              jsonEncode({
-                'session_id': 's1',
-                'visibility': patchBody?['visibility'] ?? 'static',
-                'version': 2,
-                'characters': _charactersJson(),
-                'character_id': 'rabbit',
-              }),
-              200,
-              headers: {'content-type': 'application/json; charset=utf-8'});
-        }
         return http.Response(
             jsonEncode({
               'session_id': 's1',
@@ -213,8 +199,19 @@ void main() {
 
     await tester.tap(find.text('更换舞台'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, '紧凑'));
+    expect(find.widgetWithText(ListTile, '深大足球场'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, '演播室'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ListTile, '演播室'));
     await tester.pumpAndSettle();
-    expect(patchBody?['visibility'], 'compact');
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Image &&
+            w.image is AssetImage &&
+            (w.image as AssetImage).assetName == 'assets/stage/studio.jpg',
+      ),
+      findsOneWidget,
+    );
   });
 }

@@ -34,6 +34,7 @@ import 'realtime/realtime_client.dart';
 import 'stage/character_stage.dart';
 import 'stage/stage_controller.dart';
 import 'stage/stage_models.dart';
+import 'stage/stage_scene.dart';
 import 'stage/live2d_stage.dart';
 import 'stage/stage_placeholder.dart';
 import 'ask/playback_reporter.dart';
@@ -1855,6 +1856,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
         initial: StageConfig.fallback(_session.id),
       );
 
+  /// 角色身后的背景。只在本场内存里，刷新回到默认。
+  StageScene _stageScene = StageScene.defaultScene;
+
   void _onStageChanged() {
     if (mounted) setState(() {});
   }
@@ -2364,62 +2368,32 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   }
 
   /// 房间菜单：结束与返回放在屏幕中间的弹窗里，不占常驻界面。
+  /// 房间菜单：结束与返回放在屏幕中间的弹窗里，不占常驻界面。
   Future<void> _showRoomMenu() async {
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        contentPadding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_status != null) ...[
-              Text(_status!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-            ],
-            FilledButton(
-              onPressed: _session.ended || _busy
-                  ? null
-                  : () {
-                      Navigator.of(ctx).pop();
-                      unawaited(_endSession());
-                    },
-              child: const Text('结束本场'),
-            ),
-            if (_canSwitchCharacter) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  unawaited(_showCharacterPicker());
-                },
-                child: const Text('更换角色'),
-              ),
-            ],
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () {
+      builder: (ctx) => _RoomMenuDialog(
+        status: _status,
+        ended: _session.ended,
+        busy: _busy,
+        onEnd: () {
+          Navigator.of(ctx).pop();
+          unawaited(_endSession());
+        },
+        onLeave: () {
+          Navigator.of(ctx).pop();
+          setSessionParam(null);
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const MatchListPage()),
+            (route) => false,
+          );
+        },
+        onDelete: _session.ended && !_deleted
+            ? () {
                 Navigator.of(ctx).pop();
-                setSessionParam(null);
-                Navigator.of(context).pushAndRemoveUntil(
-                  MaterialPageRoute(builder: (_) => const MatchListPage()),
-                  (route) => false,
-                );
-              },
-              child: const Text('返回比赛列表'),
-            ),
-            if (_session.ended && !_deleted) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(ctx).pop();
-                  unawaited(_deleteSession());
-                },
-                child: const Text('删除本场数据'),
-              ),
-            ],
-          ],
-        ),
+                unawaited(_deleteSession());
+              }
+            : null,
       ),
     );
   }
@@ -2456,19 +2430,18 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       case _ChangeAction.character:
         await _showCharacterPicker();
       case _ChangeAction.stage:
-        await _showStagePicker();
+        await _showScenePicker();
     }
   }
 
-  /// 更换舞台：三档可见性，选中即生效；失败保持原画面。
-  Future<void> _showStagePicker() async {
-    final current = _effectiveStage;
-    final picked = await showDialog<StageVisibility>(
+  /// 更换舞台背景：只看画面，不写服务端；切换立即生效。
+  Future<void> _showScenePicker() async {
+    final picked = await showDialog<StageScene>(
       context: context,
-      builder: (ctx) => _StagePickerDialog(current: current),
+      builder: (ctx) => _ScenePickerDialog(current: _stageScene),
     );
-    if (picked == null || !mounted || picked == current) return;
-    await _stage.setVisibility(picked);
+    if (picked == null || !mounted || picked == _stageScene) return;
+    setState(() => _stageScene = picked);
   }
 
   /// 舞台占位：由级别与模式决定可见性和能否渲染 Live2D。
@@ -2488,6 +2461,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
         characters: config.characters,
         portraitBuilder: (modelPath, onFailed) => Live2DPortrait(
           modelPath: modelPath,
+          scene: _stageScene,
           onLoadFailed: onFailed,
         ),
       );
@@ -2702,35 +2676,179 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   }
 }
 
-/// 更换舞台：深色球场卡片，列出三档画面。
-class _StagePickerDialog extends StatelessWidget {
-  const _StagePickerDialog({required this.current});
+/// 本场操作：深色球场卡片，只放结束、返回与删除。
+class _RoomMenuDialog extends StatelessWidget {
+  const _RoomMenuDialog({
+    required this.status,
+    required this.ended,
+    required this.busy,
+    required this.onEnd,
+    required this.onLeave,
+    this.onDelete,
+  });
 
-  final StageVisibility current;
+  final String? status;
+  final bool ended;
+  final bool busy;
+  final VoidCallback onEnd;
+  final VoidCallback onLeave;
+  final VoidCallback? onDelete;
 
-  static const _options = <StageVisibility>[
-    StageVisibility.static_,
-    StageVisibility.compact,
-    StageVisibility.hidden,
-  ];
-
-  static String _hint(StageVisibility v) {
-    return switch (v) {
-      StageVisibility.static_ => '人物画面完整呈现',
-      StageVisibility.compact => '画面更紧凑，给文字留出位置',
-      StageVisibility.hidden => '只保留文字与控制',
-      StageVisibility.closed => '',
-    };
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF12301F), Color(0xFF08130C)],
+            ),
+            border: Border.all(color: const Color(0x2EFFFFFF)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 24,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: CustomPaint(painter: PitchLinesPainter()),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFF0E2A1B),
+                            border: Border.all(
+                              color: const Color(0xFF3F7A57),
+                              width: 1.4,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.sports_soccer,
+                            size: 28,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        '本场操作',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 3,
+                        ),
+                      ),
+                      if (status != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          status!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xCCFFFFFF),
+                            fontSize: 12.5,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: ended || busy ? null : onEnd,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF0B1F14),
+                          disabledBackgroundColor: const Color(0x33FFFFFF),
+                          disabledForegroundColor: const Color(0x66FFFFFF),
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: const Text('结束本场'),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: onLeave,
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xCCFFFFFF),
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: const BorderSide(color: Color(0x33FFFFFF)),
+                          ),
+                          textStyle: const TextStyle(fontSize: 15),
+                        ),
+                        child: const Text('返回比赛列表'),
+                      ),
+                      if (onDelete != null) ...[
+                        const SizedBox(height: 8),
+                        TextButton(
+                          onPressed: onDelete,
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFFF0938A),
+                            minimumSize: const Size.fromHeight(48),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: const BorderSide(color: Color(0x26FFFFFF)),
+                            ),
+                            textStyle: const TextStyle(fontSize: 15),
+                          ),
+                          child: const Text('删除本场数据'),
+                        ),
+                      ],
+                      const SizedBox(height: 4),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0x99FFFFFF),
+                        ),
+                        child: const Text('取消'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
 
-  static IconData _icon(StageVisibility v) {
-    return switch (v) {
-      StageVisibility.static_ => Icons.person_outline,
-      StageVisibility.compact => Icons.view_compact_outlined,
-      StageVisibility.hidden => Icons.visibility_off_outlined,
-      StageVisibility.closed => Icons.visibility_off_outlined,
-    };
-  }
+/// 更换舞台：深色球场卡片，选角色身后的背景。
+class _ScenePickerDialog extends StatelessWidget {
+  const _ScenePickerDialog({required this.current});
+
+  final StageScene current;
 
   @override
   Widget build(BuildContext context) {
@@ -2802,7 +2920,7 @@ class _StagePickerDialog extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      for (final v in _options)
+                      for (final scene in StageScene.values)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: ListTile(
@@ -2811,46 +2929,31 @@ class _StagePickerDialog extends StatelessWidget {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(14),
                             ),
-                            selected: v == current,
+                            selected: scene == current,
                             selectedTileColor: const Color(0x1F7BC47F),
-                            leading: Container(
-                              width: 38,
-                              height: 38,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: const Color(0xFF1B3B28),
-                                border: Border.all(
-                                  color: const Color(0x33FFFFFF),
-                                ),
-                              ),
-                              child: Icon(
-                                _icon(v),
-                                size: 20,
-                                color: const Color(0xFFE9F5ED),
+                            leading: ClipOval(
+                              child: Image.asset(
+                                scene.asset,
+                                width: 38,
+                                height: 38,
+                                fit: BoxFit.cover,
+                                excludeFromSemantics: true,
                               ),
                             ),
                             title: Text(
-                              v.label,
+                              scene.label,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 15,
                               ),
                             ),
-                            subtitle: Text(
-                              _hint(v),
-                              style: const TextStyle(
-                                color: Color(0xB3FFFFFF),
-                                fontSize: 12,
-                              ),
-                            ),
-                            trailing: v == current
+                            trailing: scene == current
                                 ? const Icon(
                                     Icons.check,
                                     color: Color(0xFF7BC47F),
                                   )
                                 : null,
-                            onTap: () => Navigator.of(context).pop(v),
+                            onTap: () => Navigator.of(context).pop(scene),
                           ),
                         ),
                       const SizedBox(height: 4),
