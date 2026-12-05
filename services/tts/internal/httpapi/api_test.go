@@ -46,6 +46,8 @@ func testServer(t *testing.T, fs session.Provider, syn synth.Synth, mut func(*Co
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Timeout:  200 * time.Millisecond,
 		QueueCap: 4,
+		// 默认按单槽起测；双槽容量另有专门用例。
+		VoiceSlots: 1,
 	}
 	if mut != nil {
 		mut(&cfg)
@@ -285,8 +287,8 @@ func TestSegmentIdempotencyIsPerSegment(t *testing.T) {
 	}
 }
 
-// 部署级单路：一个会话出声，其他会话在租约期内只拿到 voice_in_use。
-func TestVoiceLeaseAllowsOnlyOneSession(t *testing.T) {
+// 单槽部署：一个会话出声，其他会话在租约期内只拿到 voice_in_use。
+func TestVoiceLeaseAllowsOnlyOneSessionWhenSlotsIsOne(t *testing.T) {
 	s := testServer(t, activePersonal(), synth.Stub{}, nil)
 	base := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return base }
@@ -298,7 +300,7 @@ func TestVoiceLeaseAllowsOnlyOneSession(t *testing.T) {
 	bBody := strings.NewReplacer("s-1", "s-2", "ct-1", "ct-2", "sp-1", "sp-2").Replace(validBody)
 	rec := do(s, "POST", "/v1/speech", bBody)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "voice_in_use" {
-		t.Fatalf("会话 B 应被单路准入拒绝，得到 %d: %s", rec.Code, rec.Body.String())
+		t.Fatalf("会话 B 应被拒绝（槽位已满），得到 %d: %s", rec.Code, rec.Body.String())
 	}
 	if _, err := s.cfg.Store.Get("sp-2"); err == nil {
 		t.Fatal("被拒绝的请求不应建立语音包")
@@ -317,5 +319,32 @@ func TestVoiceLeaseAllowsOnlyOneSession(t *testing.T) {
 	base = base.Add(voiceLeaseTTL + time.Second)
 	if rec := do(s, "POST", "/v1/speech", bBody); rec.Code != http.StatusAccepted {
 		t.Fatalf("租约过期后 B 应可合成，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// 双槽租约：两个会话可同时出声，第三个被拒；同会话续租不占新槽。
+func TestVoiceLeaseAllowsTwoSessions(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, func(c *Config) { c.VoiceSlots = 2 })
+	base := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return base }
+
+	bodyA := validBody
+	bodyB := strings.NewReplacer("s-1", "s-2", "ct-1", "ct-2", "sp-1", "sp-2").Replace(validBody)
+	bodyC := strings.NewReplacer("s-1", "s-3", "ct-1", "ct-3", "sp-1", "sp-3").Replace(validBody)
+
+	if rec := do(s, "POST", "/v1/speech", bodyA); rec.Code != http.StatusAccepted {
+		t.Fatalf("A 应可合成: %d", rec.Code)
+	}
+	if rec := do(s, "POST", "/v1/speech", bodyB); rec.Code != http.StatusAccepted {
+		t.Fatalf("B 应可合成（第二槽）: %d", rec.Code)
+	}
+	rec := do(s, "POST", "/v1/speech", bodyC)
+	if rec.Code != http.StatusConflict || errCode(t, rec) != "voice_in_use" {
+		t.Fatalf("第三个会话应被拒，得到 %d", rec.Code)
+	}
+	// A 的第二段仍放行（续租不占新槽）。
+	segBody := strings.TrimSuffix(bodyA, "}") + `,"segment_index":1,"segment_count":2}`
+	if rec := do(s, "POST", "/v1/speech", segBody); rec.Code != http.StatusAccepted {
+		t.Fatalf("同会话多段应放行: %d", rec.Code)
 	}
 }

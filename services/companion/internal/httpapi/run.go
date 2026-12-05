@@ -536,7 +536,7 @@ func (s *Server) publishSpeechFailed(t *store.Turn) {
 	})
 }
 
-// publishVoiceInUse 说明本轮没有声音是单路准入造成的，不是合成失败。
+// publishVoiceInUse 说明本轮没有声音是语音槽位已满造成的，不是合成失败。
 func (s *Server) publishVoiceInUse(t *store.Turn) {
 	s.cfg.Logger.Info("声音被其他会话占用，本回合仅文字", "session", t.SessionID, "turn", t.TurnID)
 	s.broker.publish(t.TurnID, EventSessionDegraded, map[string]any{

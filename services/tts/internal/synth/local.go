@@ -36,7 +36,9 @@ func NewLocal(base string) (*Local, error) {
 	if base == "" {
 		return nil, ErrEngineURLRequired
 	}
-	return &Local{base: base, hc: &http.Client{Timeout: 18 * time.Second}}, nil
+	// 12 秒与本服务的合成硬超时对齐：引擎侧也在 12 秒自检超时，
+	// 两路并发时首声预算 8 秒，留出排队与返回余量。
+	return &Local{base: base, hc: &http.Client{Timeout: 12 * time.Second}}, nil
 }
 
 type localRequest struct {

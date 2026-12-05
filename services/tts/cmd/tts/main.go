@@ -37,11 +37,14 @@ const (
 	// audioCapacity 是同时在内存中的音频条数上限。
 	audioCapacity = 64
 	// synthTimeout 是单次合成的硬超时。
-	// 演示 staging：放宽到 15s，容纳约 55 字的终场结语；
+	// 本轮两路语音的演示口径：首声预算 8 秒，留 4 秒余量给长句；
 	// 产品目标仍是首声 3s，正式发布前需重测（见交接）。
-	synthTimeout = 15 * time.Second
+	synthTimeout = 12 * time.Second
 	// synthQueue 是同时合成的上限，满了快速失败。
 	synthQueue = 4
+	// voiceSlotsDefault 是同时允许出声的会话数；本轮演示两路，
+	// 第三路收到 409 voice_in_use、只留文字。可用 TTS_VOICE_SLOTS 覆盖。
+	voiceSlotsDefault = 2
 )
 
 func main() {
@@ -84,15 +87,18 @@ func main() {
 	}
 
 	store := audiostream.New(audioCapacity, audioTTLFromEnv())
+	voiceSlots := voiceSlotsFromEnv()
 	server := httpapi.New(httpapi.Config{
-		Synth:    engine,
-		Mode:     mode,
-		Store:    store,
-		Sessions: session.New(gatewayURL),
-		Logger:   logger,
-		Timeout:  synthTimeout,
-		QueueCap: synthQueue,
+		Synth:      engine,
+		Mode:       mode,
+		Store:      store,
+		Sessions:   session.New(gatewayURL),
+		Logger:     logger,
+		Timeout:    synthTimeout,
+		QueueCap:   synthQueue,
+		VoiceSlots: voiceSlots,
 	})
+	logger.Info("语音租约槽位", "voice_slots", voiceSlots, "synth_timeout", synthTimeout.String())
 
 	reg := health.NewRegistry(cfg.Service)
 	reg.Add("model", func(ctx context.Context) error {
@@ -144,4 +150,18 @@ func audioTTLFromEnv() time.Duration {
 		os.Exit(2)
 	}
 	return time.Duration(secs) * time.Second
+}
+
+// voiceSlotsFromEnv 读取同时出声的会话数；缺省 2，非法值拒绝启动。
+func voiceSlotsFromEnv() int {
+	raw := strings.TrimSpace(os.Getenv("TTS_VOICE_SLOTS"))
+	if raw == "" {
+		return voiceSlotsDefault
+	}
+	slots, err := strconv.Atoi(raw)
+	if err != nil || slots <= 0 {
+		fmt.Fprintf(os.Stderr, "TTS_VOICE_SLOTS=%q 不是合法正整数", raw)
+		os.Exit(2)
+	}
+	return slots
 }

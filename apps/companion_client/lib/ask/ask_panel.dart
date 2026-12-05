@@ -541,7 +541,7 @@ class AskPanelState extends State<AskPanel> {
     }
     if (event.name == 'session.degraded') {
       final reason = event.data['reason'];
-      // 单路准入：另一个会话正占用声音，本轮只有文字。
+      // 语音槽位已满：其他会话正占用声音，本轮只有文字。
       if (reason == 'voice_in_use' && !_speaking) {
         setState(() {
           _status = _voiceInUseMessage;

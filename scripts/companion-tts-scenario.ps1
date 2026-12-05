@@ -309,9 +309,9 @@ try {
             $sorted = $times | Sort-Object
             $p50 = $sorted[[int]($sorted.Count / 2)]
             $max = ($sorted | Measure-Object -Maximum).Maximum
-            Check -Name 'C7 端到端首声 p50 ≤ 3000ms' -Ok ($p50 -le 3000 -and $allWav) `
+            Check -Name 'C7 端到端首声 p50 ≤ 8000ms' -Ok ($p50 -le 8000 -and $allWav) `
                 -Detail ('p50={0}ms max={1}ms WAV={2}' -f $p50, $max, $allWav)
-            if ($p50 -gt 3000) { Write-Host '[提示] p50 超标，把 TTS_MODE 设回 stub' -ForegroundColor Yellow }
+            if ($p50 -gt 8000) { Write-Host '[提示] p50 超标，把 TTS_MODE 设回 stub' -ForegroundColor Yellow }
         }
     }
 

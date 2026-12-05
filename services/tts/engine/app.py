@@ -2,17 +2,17 @@
 
 约束（CP3b 设计）：
   - 模型常驻；引擎只接受已定稿文本，不保存文本或音频；
-  - 单次合成有硬超时（默认 2.9 秒，略小于合成服务的 3 秒）；
+  - 单次合成有硬超时（默认 12 秒，与合成服务的硬超时对齐）；
   - 音色嵌入按参考音指纹缓存，文件被替换自动重建；
-  - 并发上限默认 2，超出直接排队，不无限堆积。
+  - 并发上限默认 2，忙时最多等 500ms 后拒绝，不排队雪崩。
 
 环境变量：
   TTS_COSYVOICE_REPO    CosyVoice 仓库根目录（含 cosyvoice/ 与 third_party/Matcha-TTS）
   TTS_ENGINE_MODEL_DIR  模型目录（cosyvoice3.yaml 所在）
   TTS_ENGINE_PROMPT_WAV 参考音 wav
   TTS_ENGINE_PROMPT_TEXT 参考音对应文本（CosyVoice3 需带 <|endofprompt|> 前缀）
-  TTS_ENGINE_TIMEOUT_MS 单次合成超时，默认 2900
-  TTS_ENGINE_CONCURRENCY 并发上限，默认 1（8G 卡上并发 2 会互相拖慢）
+  TTS_ENGINE_TIMEOUT_MS 单次合成超时，默认 12000
+  TTS_ENGINE_CONCURRENCY 并发上限，默认 2（本轮两路语音；8G 卡上并发 2 会互相拖慢）
 """
 import io
 import os
@@ -33,8 +33,8 @@ REPO = os.environ.get("TTS_COSYVOICE_REPO", "").strip()
 MODEL_DIR = os.environ.get("TTS_ENGINE_MODEL_DIR", "").strip()
 PROMPT_WAV = os.environ.get("TTS_ENGINE_PROMPT_WAV", "").strip()
 PROMPT_TEXT = os.environ.get("TTS_ENGINE_PROMPT_TEXT", "").strip()
-TIMEOUT_S = int(os.environ.get("TTS_ENGINE_TIMEOUT_MS", "2900")) / 1000.0
-CONCURRENCY = max(1, int(os.environ.get("TTS_ENGINE_CONCURRENCY", "1")))
+TIMEOUT_S = int(os.environ.get("TTS_ENGINE_TIMEOUT_MS", "12000")) / 1000.0
+CONCURRENCY = max(1, int(os.environ.get("TTS_ENGINE_CONCURRENCY", "2")))
 
 missing = [name for name, value in (
     ("TTS_COSYVOICE_REPO", REPO),
@@ -77,9 +77,10 @@ for _text in ("热身一句，不算成绩。", "第二句热身，把算子选�
     for _ in cv.inference_zero_shot(_text, "", "", zero_shot_spk_id=SPK_ID):
         pass
 
-# 单工作位：忙时直接拒绝，不排队。排队会让超时任务堆在显存里互相拖死。
-busy = threading.Lock()
-pool = ThreadPoolExecutor(max_workers=1)
+# 并发上限由 TTS_ENGINE_CONCURRENCY 决定（默认 2 = 两路语音）。
+# 忙时最多等 500ms 后拒绝，不排队雪崩。
+busy = threading.Semaphore(CONCURRENCY)
+pool = ThreadPoolExecutor(max_workers=CONCURRENCY)
 app = FastAPI(title="companion tts engine")
 
 

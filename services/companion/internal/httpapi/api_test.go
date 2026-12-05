@@ -670,7 +670,7 @@ func TestSpeechUnavailable(t *testing.T) {
 	}
 }
 
-// 单路准入拒绝不是合成失败：不计失败、不进冷却，文字保留并发说明事件。
+// 语音槽位已满的拒绝不是合成失败：不计失败、不进冷却，文字保留并发说明事件。
 func TestVoiceInUseKeepsTextWithoutFailure(t *testing.T) {
 	s := testServer(t, newFakeStore(), activeSession, http.StatusOK)
 	s.cfg.TTS = &fakeTTS{err: ttsclient.ErrVoiceInUse}

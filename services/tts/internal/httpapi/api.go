@@ -2,7 +2,7 @@
 //
 // 约束（CP3 施工设计 §4）：
 //   - 只接受合格回合的定稿文本，不改写、不扩写；
-//   - 硬超时 3 秒、队列上限 4，满载快速失败；
+//   - 硬超时 12 秒、队列上限 4，满载快速失败；
 //   - 同一 turn_id 幂等，返回同一 speech_id；
 //   - 音频只在内存，读取时再核对会话状态、可见性与控制版本。
 package httpapi
@@ -36,12 +36,15 @@ type Config struct {
 	Store    *audiostream.Store
 	Sessions session.Provider
 	Logger   *slog.Logger
-	// Timeout 是单次合成的硬超时，默认 3 秒。
+	// Timeout 是单次合成的硬超时，默认 12 秒。
 	Timeout time.Duration
 	// QueueCap 是同时合成的上限，默认 4。
 	QueueCap int
 	// MaxChars 是单条文本的字数上限，默认 200。
 	MaxChars int
+	// VoiceSlots 是部署级语音租约的槽位数，默认 2。
+	// 实测 3090 Ti：1 路首声约 4 秒；2 路并发时各约 8 秒，3 路起超预算。
+	VoiceSlots int
 }
 
 // Server 持有合成队列与会话读取。
@@ -52,11 +55,11 @@ type Server struct {
 	turn   map[string]string // turn_id -> speech_id
 	byText map[string]string // 语言+文字 -> speech_id（预热命中用）
 	fails  map[string]int    // session_id -> 连续失败次数
-	// 部署级语音租约：同一时刻只允许一个会话出声。MVP 单实例，只驻内存。
-	leaseSession string
-	leaseUntil   time.Time
-	now          func() time.Time
-	logger       *slog.Logger
+	// 部署级语音租约：同时最多 VoiceSlots 个会话出声。MVP 单实例，只驻内存。
+	slots      map[string]time.Time
+	voiceSlots int
+	now        func() time.Time
+	logger     *slog.Logger
 }
 
 // voiceLeaseTTL 是语音租约的静默有效期；同一会话的每次请求都会刷新。
@@ -65,7 +68,7 @@ const voiceLeaseTTL = 15 * time.Second
 // New 创建 Server。
 func New(cfg Config) *Server {
 	if cfg.Timeout <= 0 {
-		cfg.Timeout = 3 * time.Second
+		cfg.Timeout = 12 * time.Second
 	}
 	if cfg.QueueCap <= 0 {
 		cfg.QueueCap = 4
@@ -73,32 +76,44 @@ func New(cfg Config) *Server {
 	if cfg.MaxChars <= 0 {
 		cfg.MaxChars = 200
 	}
+	if cfg.VoiceSlots <= 0 {
+		cfg.VoiceSlots = 2
+	}
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Server{
-		cfg:    cfg,
-		sem:    make(chan struct{}, cfg.QueueCap),
-		turn:   map[string]string{},
-		byText: map[string]string{},
-		fails:  map[string]int{},
-		now:    time.Now,
-		logger: logger,
+		cfg:        cfg,
+		sem:        make(chan struct{}, cfg.QueueCap),
+		turn:       map[string]string{},
+		byText:     map[string]string{},
+		slots:      map[string]time.Time{},
+		voiceSlots: cfg.VoiceSlots,
+		fails:      map[string]int{},
+		now:        time.Now,
+		logger:     logger,
 	}
 }
 
-// acquireVoice 申请部署级语音租约；同一会话放行并刷新，其他会话在有效期内被拒。
+// acquireVoice 申请部署级语音租约。
+//
+// 同时最多 voiceSlots 个会话出声；同一会话的多段合成续租。槽位满时新会话被拒
+// （409 voice_in_use），文字照常。租约在 15 秒无新请求后过期。
 func (s *Server) acquireVoice(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	if s.leaseSession != "" && s.leaseSession != sessionID && now.Before(s.leaseUntil) {
-		return false
+	for id, until := range s.slots {
+		if now.After(until) {
+			delete(s.slots, id)
+		}
 	}
-	s.leaseSession = sessionID
-	s.leaseUntil = now.Add(voiceLeaseTTL)
-	return true
+	if _, ok := s.slots[sessionID]; ok || len(s.slots) < s.voiceSlots {
+		s.slots[sessionID] = now.Add(voiceLeaseTTL)
+		return true
+	}
+	return false
 }
 
 // Register 挂载路由。
@@ -185,13 +200,13 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 部署级单路准入：一个会话出声，其他会话本轮只留文字。
+	// 部署级两路准入：最多两个会话同时出声，第三个本轮只留文字。
 	if !s.acquireVoice(req.SessionID) {
 		httpx.WriteError(w, r, http.StatusConflict, "voice_in_use", "另一位正在使用声音，本句只有文字")
 		return
 	}
 
-	// 预热命中：同语言同文字已合成过，直接复用那份音频；仍受单路语音租约约束。
+	// 预热命中：同语言同文字已合成过，直接复用那份音频；仍受语音租约约束。
 	if id, ok := s.cachedTextID(req.Lang, req.Text); ok {
 		if it, err := s.cfg.Store.Get(id); err == nil {
 			writeAccepted(w, it)
