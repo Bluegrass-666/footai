@@ -67,6 +67,11 @@ func Evaluate(r *llm.Reply, p plan.Plan, snap factsclient.Snapshot, controlOK bo
 			return o
 		}
 	}
+	if plan.IsShortKind(p.Kind) {
+		if o := shortReplyGate(r.ReplyText); !o.Pass {
+			return o
+		}
+	}
 
 	if o := lengthGate(r.ReplyText, p.MaxSentences); !o.Pass {
 		return o
@@ -124,11 +129,36 @@ func factGate(r *llm.Reply, snap factsclient.Snapshot) Outcome {
 			return Outcome{Pass: false, State: "degraded", Reason: "claim_outside_snapshot"}
 		}
 	}
+	// 待确认槽位的结论性表述：模型可能在散文里下结论而不写 fact_claims。
+	for _, ps := range snap.PendingSlots {
+		if hasConclusionAbout(r.ReplyText, ps.Slot) {
+			return Outcome{Pass: false, State: "degraded", Reason: "prose_on_pending_slot"}
+		}
+	}
 	// 有待确认槽位时，输出必须承认不确定。
 	if len(snap.PendingSlots) > 0 && !r.ContainsUncertainty {
 		return Outcome{Pass: false, State: "degraded", Reason: "uncertainty_not_marked"}
 	}
 	return Outcome{Pass: true}
+}
+
+// pendingConclusionWords 只列“已经下结论”的说法；单独提到槽位名词不算。
+var pendingConclusionWords = map[string][]string{
+	"goal_event":       {"进球了", "进了", "破门了", "扳平了", "反超了"},
+	"card_event":       {"是红牌", "吃到红牌", "红牌罚下", "是黄牌"},
+	"substitution":     {"换下了", "换上了", "已经换人"},
+	"referee_decision": {"是点球", "判了点球", "点球判了", "VAR 确认", "var 确认"},
+	"period_event":     {"进入补时", "半场结束", "比赛结束"},
+	"match_end":        {"终场哨响", "比赛结束了"},
+}
+
+func hasConclusionAbout(text, slot string) bool {
+	for _, w := range pendingConclusionWords[slot] {
+		if strings.Contains(text, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func textGate(text string, banned []string, reason string) Outcome {
@@ -146,13 +176,28 @@ const MaxSupportChars = 24
 
 var scoreRefPattern = regexp.MustCompile(`\d+\s*[:：]\s*\d+`)
 
-// supportGate 拦截两类越界：引用比分（可能是未确认的）与写成长段。
+// supportGate 拦截引用比分数字与写成长段；「比分」这个词本身不算引用。
 func supportGate(text string) Outcome {
-	if scoreRefPattern.MatchString(text) || strings.Contains(text, "比分") {
+	if scoreRefPattern.MatchString(text) {
 		return Outcome{Pass: false, State: "degraded", Reason: "support_cites_score"}
 	}
 	if len([]rune(strings.TrimSpace(text))) > MaxSupportChars {
 		return Outcome{Pass: false, State: "degraded", Reason: "support_too_long"}
+	}
+	return Outcome{Pass: true}
+}
+
+// shortReplyGate 校验所有短回应的统一长度，并禁止引用比分数字。
+func shortReplyGate(text string) Outcome {
+	n := len([]rune(strings.TrimSpace(text)))
+	if n < plan.ShortMinChars {
+		return Outcome{Pass: false, State: "degraded", Reason: "short_reply_too_short"}
+	}
+	if n > plan.ShortMaxChars {
+		return Outcome{Pass: false, State: "degraded", Reason: "short_reply_too_long"}
+	}
+	if scoreRefPattern.MatchString(text) {
+		return Outcome{Pass: false, State: "degraded", Reason: "short_reply_cites_score"}
 	}
 	return Outcome{Pass: true}
 }

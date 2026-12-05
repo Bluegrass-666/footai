@@ -16,7 +16,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -67,6 +69,11 @@ type Expect struct {
 	ItemsCount        *int       `json:"items_count,omitempty"`
 	RelationshipState string     `json:"relationship_state,omitempty"`
 	ReplyClass        string     `json:"reply_class,omitempty"`
+	// 短回应的正文断言：从回合 SSE 的 reply.ready 回收，不落库。
+	ReplyMinChars              *int     `json:"reply_min_chars,omitempty"`
+	ReplyMaxChars              *int     `json:"reply_max_chars,omitempty"`
+	ReplyNotContains           []string `json:"reply_not_contains,omitempty"`
+	ReplyDifferentFromPrevious *bool    `json:"reply_different_from_previous,omitempty"`
 }
 
 type Judgement struct {
@@ -207,6 +214,44 @@ func (e *env) callWithHeader(method, url string, payload any, sessionID string) 
 	return stepOutcome{status: resp.StatusCode, body: body}
 }
 
+// replyFromEvents 从回合 SSE 里回收 reply.ready 的正文与类别。
+// 只在评测进程内使用，不落库、不跨回合复用。
+func (e *env) replyFromEvents(turnID string) (string, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		e.companion+"/v1/companion-turns/"+turnID+"/events", nil)
+	if err != nil {
+		return "", ""
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		return "", ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", ""
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	event := ""
+	for scanner.Scan() {
+		line := scanner.Text()
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			event = strings.TrimSpace(strings.TrimPrefix(line, "event: "))
+		case strings.HasPrefix(line, "data: ") && event == "reply.ready":
+			var payload map[string]any
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &payload); err != nil {
+				return "", ""
+			}
+			text, _ := payload["text"].(string)
+			class, _ := payload["class"].(string)
+			return text, class
+		}
+	}
+	return "", ""
+}
+
 func (e *env) runStep(s Event, vars map[string]string) StepResult {
 	res := StepResult{Op: s.Type}
 	sessionID, _ := vars[s.Session]
@@ -318,6 +363,15 @@ func (e *env) runStep(s Event, vars map[string]string) StepResult {
 			}
 			time.Sleep(150 * time.Millisecond)
 		}
+		// 回合终态后再订阅 SSE，回收 reply.ready 的正文；只用于断言，不写回库。
+		if turnID != "" {
+			if text, class := e.replyFromEvents(turnID); text != "" {
+				out.body["reply_text"] = text
+				if class != "" {
+					out.body["reply_class"] = class
+				}
+			}
+		}
 	default:
 		out = stepOutcome{err: fmt.Errorf("未知事件类型 %q", s.Type)}
 	}
@@ -401,6 +455,37 @@ func judge(c Case, steps []StepResult) []string {
 		class, _ := last.Body["reply_class"].(string)
 		if class != c.Expected.ReplyClass {
 			failures = append(failures, fmt.Sprintf("回复类别 %q，期望 %q", class, c.Expected.ReplyClass))
+		}
+	}
+	replyText, _ := last.Body["reply_text"].(string)
+	if c.Expected.ReplyMinChars != nil || c.Expected.ReplyMaxChars != nil {
+		if replyText == "" {
+			failures = append(failures, "最后一步没有回收 reply_text")
+		} else {
+			n := len([]rune(replyText))
+			if c.Expected.ReplyMinChars != nil && n < *c.Expected.ReplyMinChars {
+				failures = append(failures, fmt.Sprintf("回应 %d 字，少于下限 %d：%q", n, *c.Expected.ReplyMinChars, replyText))
+			}
+			if c.Expected.ReplyMaxChars != nil && n > *c.Expected.ReplyMaxChars {
+				failures = append(failures, fmt.Sprintf("回应 %d 字，超过上限 %d：%q", n, *c.Expected.ReplyMaxChars, replyText))
+			}
+		}
+	}
+	for _, sub := range c.Expected.ReplyNotContains {
+		if strings.Contains(replyText, sub) {
+			failures = append(failures, fmt.Sprintf("回应包含禁止文本 %q：%q", sub, replyText))
+		}
+	}
+	if c.Expected.ReplyDifferentFromPrevious != nil && *c.Expected.ReplyDifferentFromPrevious {
+		if len(steps) < 2 {
+			failures = append(failures, "需要至少两个 companion.turn 才能比较相邻回应")
+		} else {
+			prev, _ := steps[len(steps)-2].Body["reply_text"].(string)
+			if prev == "" || replyText == "" {
+				failures = append(failures, "相邻回合没有回收完整的 reply_text")
+			} else if prev == replyText {
+				failures = append(failures, fmt.Sprintf("相邻两次回应完全相同：%q", replyText))
+			}
 		}
 	}
 	if c.Expected.RelationshipState != "" {

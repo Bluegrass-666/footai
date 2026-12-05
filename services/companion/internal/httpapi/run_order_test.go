@@ -11,6 +11,7 @@ import (
 
 	"example.com/football-companion/services/companion/internal/factsclient"
 	"example.com/football-companion/services/companion/internal/gatewayclient"
+	"example.com/football-companion/services/companion/internal/llm"
 	"example.com/football-companion/services/companion/internal/store"
 	"example.com/football-companion/services/companion/internal/turn"
 )
@@ -63,9 +64,14 @@ type runHarnessEnv struct {
 	fs         *fakeStore
 	factsURL   string
 	factsCalls *int
+	server     *Server
 }
 
 func newRunHarness(t *testing.T, factsStatus int, factsBody string) *runHarnessEnv {
+	return newRunHarnessWithLLM(t, factsStatus, factsBody, llm.Stub{})
+}
+
+func newRunHarnessWithLLM(t *testing.T, factsStatus int, factsBody string, completer llm.Completer) *runHarnessEnv {
 	t.Helper()
 	calls := new(int)
 	fx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +80,22 @@ func newRunHarness(t *testing.T, factsStatus int, factsBody string) *runHarnessE
 		_, _ = io.WriteString(w, factsBody)
 	}))
 	t.Cleanup(fx.Close)
-	return &runHarnessEnv{fs: newFakeStore(), factsURL: fx.URL, factsCalls: calls}
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, activeSessionJSON)
+	}))
+	t.Cleanup(gw.Close)
+	fs := newFakeStore()
+	s := New(Config{
+		Store:            fs,
+		Sessions:         gatewayclient.New(gw.URL),
+		Facts:            factsclient.New(fx.URL),
+		LLM:              completer,
+		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
+		GuardrailEnabled: true,
+	})
+	return &runHarnessEnv{fs: fs, factsURL: fx.URL, factsCalls: calls, server: s}
 }
 
 func (h *runHarnessEnv) seedTurn() *store.Turn {
@@ -87,18 +108,5 @@ func (h *runHarnessEnv) seedTurn() *store.Turn {
 }
 
 func (h *runHarnessEnv) run(t1 *store.Turn, text string) {
-	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, activeSessionJSON)
-	}))
-	defer gw.Close()
-	s := New(Config{
-		Store:            h.fs,
-		Sessions:         gatewayclient.New(gw.URL),
-		Facts:            factsclient.New(h.factsURL),
-		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		GuardrailEnabled: true,
-	})
-	s.runTurn(context.Background(), t1, text)
+	h.server.runTurn(context.Background(), t1, text)
 }

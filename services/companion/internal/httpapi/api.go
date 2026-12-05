@@ -83,17 +83,24 @@ type Server struct {
 	// recaps 是赛后收束的内存短缓存：只保证同会话幂等，进程重启即失效。
 	recapMu sync.Mutex
 	recaps  map[string]recapEntry
+	// shortLast 记录同会话上一句短回应，用于服务端去重；只驻内存。
+	shortMu   sync.Mutex
+	shortLast map[string]string
+	// angleSeq 让同一会话的短回应角度轮换，避免连续几次都落在同一个安慰落点。
+	angleSeq map[string]int
 }
 
 // New 创建并注册路由。
 func New(cfg Config) *Server {
 	return &Server{
-		cfg:      cfg,
-		broker:   newBroker(),
-		fails:    map[string]int{},
-		cooldown: map[string]time.Time{},
-		now:      time.Now,
-		recaps:   map[string]recapEntry{},
+		cfg:       cfg,
+		broker:    newBroker(),
+		fails:     map[string]int{},
+		cooldown:  map[string]time.Time{},
+		now:       time.Now,
+		recaps:    map[string]recapEntry{},
+		shortLast: map[string]string{},
+		angleSeq:  map[string]int{},
 	}
 }
 

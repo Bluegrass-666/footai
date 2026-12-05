@@ -18,8 +18,9 @@ func TestClassify(t *testing.T) {
 		{"谁吃到黄牌了", KindFactQuery},
 		{"那个点球判了吗", KindFactQuery},
 		{"又输了，真没意思", KindEmotion},
-		{"帮我查一下明天天气", KindFactPending},
-		{"", KindFactPending},
+		{"帮我查一下明天天气", KindChat},
+		{"", KindChat},
+		{"今天穿哪件球衣好看", KindChat},
 	}
 	for _, c := range cases {
 		if got := Classify(c.text); got != c.want {
@@ -36,10 +37,20 @@ func TestControlWinsOverFact(t *testing.T) {
 }
 
 func TestBuildKeepsBudgetFixed(t *testing.T) {
-	for _, k := range []Kind{KindControl, KindFactQuery, KindFactPending, KindEmotion, KindRisk} {
+	// 短回应单句；控制、事实、风险仍保留两句预算。
+	budgets := map[Kind]int{
+		KindControl:     2,
+		KindFactQuery:   2,
+		KindFactPending: 1,
+		KindEmotion:     1,
+		KindSupport:     1,
+		KindChat:        1,
+		KindRisk:        2,
+	}
+	for k, want := range budgets {
 		p := Build("ct-1", k, "fact-v3", 5)
-		if p.MaxSentences != 2 {
-			t.Fatalf("%s 句数上限必须固定为 2，得到 %d", k, p.MaxSentences)
+		if p.MaxSentences != want {
+			t.Fatalf("%s 句数上限应为 %d，得到 %d", k, want, p.MaxSentences)
 		}
 		if p.PresentationPolicy != "text_only" {
 			t.Fatalf("%s 本版只允许文字，得到 %s", k, p.PresentationPolicy)
@@ -53,8 +64,36 @@ func TestBuildKeepsBudgetFixed(t *testing.T) {
 	}
 }
 
+func TestBuildShortBudgets(t *testing.T) {
+	for _, k := range []Kind{KindFactPending, KindEmotion, KindSupport, KindChat} {
+		p := Build("ct-1", k, "fact-v3", 5)
+		if p.MinChars != ShortMinChars || p.MaxChars != ShortMaxChars {
+			t.Fatalf("%s 应为 %d–%d 字，得到 %d–%d", k, ShortMinChars, ShortMaxChars, p.MinChars, p.MaxChars)
+		}
+	}
+	if p := Build("ct-1", KindFactQuery, "fact-v3", 5); p.MinChars != 0 || p.MaxChars != 0 {
+		t.Fatalf("事实问答不应压缩到短回应长度: %+v", p)
+	}
+}
+
+func TestShortFallbackFitsBudget(t *testing.T) {
+	for _, standing := range []string{"leading", "trailing", "drawing", "unknown"} {
+		a := ShortFallback(standing, "共情-0")
+		b := ShortFallback(standing, "打气-0")
+		for _, s := range []string{a, b} {
+			n := len([]rune(s))
+			if n < ShortMinChars || n > ShortMaxChars {
+				t.Fatalf("%s 兜底句长度 %d 不在范围内: %q", standing, n, s)
+			}
+			if s == CopyFactPending || s == CopyFactConflict {
+				t.Fatalf("兜底不得复用固定待确认文案: %q", s)
+			}
+		}
+	}
+}
+
 func TestFixedCopyCoversNonModelKinds(t *testing.T) {
-	for _, k := range []Kind{KindControl, KindFactPending, KindEmotion, KindRisk} {
+	for _, k := range []Kind{KindControl, KindRisk, KindRelationGuard} {
 		class, text := FixedCopy(k)
 		if class == "" || text == "" {
 			t.Fatalf("%s 必须有固定文案", k)

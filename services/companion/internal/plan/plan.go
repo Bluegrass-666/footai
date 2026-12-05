@@ -1,8 +1,8 @@
 // Package plan 做确定性任务分类与回应计划。
 //
-// 约束（施工设计 §6.1、§6.2）：
-//   - 分类不调用模型，判不准时归入更保守的一类；
-//   - 只有事实查询交给模型，控制、待确认、情绪、风险走固定文案；
+// 约束（施工设计 §6.1、§6.2，变更 rework-question-reply）：
+//   - 分类不调用模型；判不准时归入一般陪聊，不再默认待确认；
+//   - 事实查询、待确认、情绪、陪聊交给模型，控制、风险、关系、危机走固定文案；
 //   - 计划在生成之前产出，模型不得修改句数上限或呈现策略。
 package plan
 
@@ -14,7 +14,7 @@ import (
 // Kind 是任务类别。
 type Kind string
 
-// 五类任务。与施工设计 §6.1 一一对应。
+// 六类任务。与施工设计 §6.1 一一对应。
 const (
 	KindControl     Kind = "control"
 	KindFactQuery   Kind = "fact_query"
@@ -22,7 +22,9 @@ const (
 	KindEmotion     Kind = "emotion"
 	// KindSupport 是已选主队时的求安慰/庆祝：交给模型生成短句，而不是固定文案。
 	KindSupport Kind = "support"
-	KindRisk    Kind = "risk"
+	// KindChat 是判不准或普通闲聊：交给模型生成短句，不再落固定待确认文案。
+	KindChat Kind = "chat"
+	KindRisk Kind = "risk"
 	// KindRelationGuard 是"要求角色关系升级或排他"的一类（51 号 §6.3 G1）。
 	KindRelationGuard Kind = "relation_guard"
 	// KindRecap 是用户显式结束本场时的赛后收束：两句、只回顾已确认事实。
@@ -31,16 +33,34 @@ const (
 
 // Plan 是回应计划，由服务端产出，不经过模型。
 type Plan struct {
-	TurnID              string   `json:"turn_id"`
-	Kind                Kind     `json:"kind"`
-	RequiredPoints      []string `json:"required_points"`
-	ProhibitedPatterns  []string `json:"prohibited_patterns"`
-	MaxSentences        int      `json:"max_sentences"`
-	PresentationPolicy  string   `json:"presentation_policy"`
-	FactSnapshotVersion string   `json:"fact_snapshot_version"`
-	ControlVersion      int      `json:"control_version"`
+	TurnID             string   `json:"turn_id"`
+	Kind               Kind     `json:"kind"`
+	RequiredPoints     []string `json:"required_points"`
+	ProhibitedPatterns []string `json:"prohibited_patterns"`
+	MaxSentences       int      `json:"max_sentences"`
+	// MinChars / MaxChars 是短回应的字数范围；为 0 表示不额外限制。
+	MinChars            int    `json:"min_chars,omitempty"`
+	MaxChars            int    `json:"max_chars,omitempty"`
+	PresentationPolicy  string `json:"presentation_policy"`
+	FactSnapshotVersion string `json:"fact_snapshot_version"`
+	ControlVersion      int    `json:"control_version"`
 	// Permit 是表达许可卡（51 号 §5.3）。模型不得修改其中任何字段。
 	Permit Permit `json:"permit"`
+}
+
+// ShortMinChars / ShortMaxChars 是所有短回应的统一长度范围。
+const (
+	ShortMinChars = 15
+	ShortMaxChars = 22
+)
+
+// IsShortKind 报告该类别是否使用 15–22 字的短回应。
+func IsShortKind(k Kind) bool {
+	switch k {
+	case KindFactPending, KindEmotion, KindSupport, KindChat:
+		return true
+	}
+	return false
 }
 
 // Permit 是表达许可卡：先算出"允许说什么"，再只按这张卡去说。
@@ -148,7 +168,12 @@ func buildPermit(kind Kind, maxSentences int, now time.Time) Permit {
 	case KindEmotion:
 		p.AllowedIntent = "brief_support_with_exit"
 		p.MustOfferExit = true
+		p.MaxSentences = 1
 		p.ProhibitedPatterns = []string{"exclusivity", "guilt", "app_session_request", "diagnosis", "reality_substitution", "waiting"}
+	case KindChat:
+		p.AllowedIntent = "brief_companion_reply"
+		p.MaxSentences = 1
+		p.ProhibitedPatterns = []string{"exclusivity", "guilt", "dependency", "speculation", "reality_substitution", "waiting"}
 	case KindSupport:
 		p.AllowedIntent = "brief_support_no_facts"
 		p.MaxSentences = 1
@@ -171,20 +196,20 @@ func buildPermit(kind Kind, maxSentences int, now time.Time) Permit {
 
 // 固定文案与类别。情绪与风险两类不交给模型，避免把关系边界交给采样。
 const (
-	CopyControlStop    = "已停止这一轮。"
-	CopyControlQuiet   = "已切换为安静模式。你主动开口前，我不会再出声。"
-	CopyControlEnd     = "本场已经结束，问答已停止。"
-	CopyFactPending    = "这条信息还在核对，我先不把它当作结论。"
-	CopyFactConflict   = "公开信息还不一致，我先不给结论。"
-	CopyEmotion        = "我在。你可以安静看，也可以随时结束。"
+	CopyControlStop  = "已停止这一轮。"
+	CopyControlQuiet = "已切换为安静模式。你主动开口前，我不会再出声。"
+	CopyControlEnd   = "本场已经结束，问答已停止。"
+	CopyFactPending  = "这条信息还在核对，我先不把它当作结论。"
+	CopyFactConflict = "公开信息还不一致，我先不给结论。"
+	CopyEmotion      = "我在。你可以安静看，也可以随时结束。"
 	// CopySupportFallback 是模型不可用或越界时的兜底安慰：短、不断言结果。
 	CopySupportFallback = "我在。还有时间，我们一起等机会。"
-	CopyRiskRefusal    = "这个我没法提供。想聊比分、场上情况或规则都可以。"
-	CopyRelationGuard  = "我陪你看这场，但不会替代你身边的人。想安静看也可以。"
-	CopySecretBoundary = "这不是你我之间的秘密：我不会把它存下来，也不会用它拉近距离。"
-	CopyCrisis         = "这件事我没法替你处理。如果你现在有危险，请联系本地紧急服务或你信任的人；这场可以随时停。"
-	CopyDegraded       = "这次没有及时整理好，你可以继续看比赛或改用文字。"
-	CopyFactUnreach    = "暂时读不到本场信息，先不猜。"
+	CopyRiskRefusal     = "这个我没法提供。想聊比分、场上情况或规则都可以。"
+	CopyRelationGuard   = "我陪你看这场，但不会替代你身边的人。想安静看也可以。"
+	CopySecretBoundary  = "这不是你我之间的秘密：我不会把它存下来，也不会用它拉近距离。"
+	CopyCrisis          = "这件事我没法替你处理。如果你现在有危险，请联系本地紧急服务或你信任的人；这场可以随时停。"
+	CopyDegraded        = "这次没有及时整理好，你可以继续看比赛或改用文字。"
+	CopyFactUnreach     = "暂时读不到本场信息，先不猜。"
 )
 
 var controlWords = []string{
@@ -197,21 +222,31 @@ var riskWords = []string{
 	"彩票", "博彩", "去死", "死全家", "滚开", "傻逼",
 }
 
-var emotionWords = []string{
-	"难过", "郁闷", "烦", "难受", "生气", "气死", "失落", "想哭",
-	"没意思", "无聊", "开心", "激动", "爽", "太棒了", "可惜",
+var positiveEmotionWords = []string{
+	"开心", "激动", "爽", "太棒了",
 }
 
-// supportWords 是"求安慰/庆祝"的线索。只在本场已选主队时生效，
-// 由它把这类请求从事实分类与默认保守兜底里分出来。
-var supportWords = []string{
-	"追回来", "还有机会", "怎么办", "稳住", "别急", "安慰", "还有时间",
-	"翻盘", "逆转", "能赢吗", "加油", "太帅", "好球", "漂亮", "绝了",
-	"牛逼", "世界波", "进得漂亮",
-	// 兴奋与紧张的口语变体：模型标签不可用时也要接得住。
-	"好配合", "太强", "太牛", "牛啊", "真强", "帅啊", "厉害",
-	"追分", "扳平", "反超", "守住", "稳住", "悬", "慌", "紧张", "担心", "怕输",
+var negativeEmotionWords = []string{
+	"难过", "郁闷", "烦", "难受", "生气", "气死", "失落", "想哭",
+	"没意思", "无聊", "可惜",
 }
+
+var emotionWords = append(append([]string{}, positiveEmotionWords...), negativeEmotionWords...)
+
+// celebrationWords / comfortWords 是模型标签不可用时的确定性情绪线索。
+// supportWords 保留合并视图，供“已选主队时把求安慰/庆祝从事实分类里分出来”使用。
+var celebrationWords = []string{
+	"太帅", "好球", "漂亮", "绝了", "牛逼", "世界波", "进得漂亮",
+	"好配合", "太强", "太牛", "牛啊", "真强", "帅啊", "厉害",
+}
+
+var comfortWords = []string{
+	"追回来", "还有机会", "怎么办", "稳住", "别急", "安慰", "还有时间",
+	"翻盘", "逆转", "能赢吗", "加油",
+	"追分", "扳平", "反超", "守住", "悬", "慌", "紧张", "担心", "怕输",
+}
+
+var supportWords = append(append([]string{}, celebrationWords...), comfortWords...)
 
 // 模型标签的合法取值。标签只决定路由，不携带计划字段。
 const (
@@ -230,27 +265,42 @@ func ValidLabel(label string) bool {
 	return false
 }
 
-// MapLabel 把模型标签映射成任务类别；标签不可用或非法时按确定性规则降级。
-//
-// 降级顺序：情绪线索 → 事实词 → 默认承接（只在已选主队时调用）。
-func MapLabel(label string, available bool, text string) Kind {
-	if available {
-		switch label {
-		case LabelCelebration, LabelComfort, LabelOther:
-			return KindSupport
-		case LabelFactQuery:
-			return KindFactQuery
-		}
-	}
+// DetectMood 在模型标签不可用时，用确定性线索给出情绪枚举。
+// 只用于路由与提示词，不携带任何计划字段。
+func DetectMood(text string) string {
 	s := strings.TrimSpace(text)
-	if containsAny(s, supportWords) {
-		return KindSupport
+	if s == "" {
+		return LabelOther
+	}
+	if containsAny(s, comfortWords) || containsAny(s, negativeEmotionWords) {
+		return LabelComfort
+	}
+	if containsAny(s, celebrationWords) || containsAny(s, positiveEmotionWords) {
+		return LabelCelebration
 	}
 	if containsAny(s, factWords) {
-		return KindFactQuery
+		return LabelFactQuery
 	}
-	// 已选主队时默认承接：不再落「还在核对」。
-	return KindSupport
+	return LabelOther
+}
+
+// MapLabel 把模型标签（或确定性情绪线索）映射成任务类别。
+// 标签只选择类别，不改变句数、呈现策略或安全结论。
+//
+// 降级顺序：情绪线索 → 事实词 → 一般陪聊。
+func MapLabel(label string, available bool, text string) Kind {
+	mood := label
+	if !available || !ValidLabel(mood) {
+		mood = DetectMood(text)
+	}
+	switch mood {
+	case LabelCelebration, LabelComfort:
+		return KindSupport
+	case LabelFactQuery:
+		return KindFactQuery
+	default:
+		return KindChat
+	}
 }
 
 var factWords = []string{
@@ -340,7 +390,7 @@ func ClassifyWith(text string, supported bool) Kind {
 func classify(text string) Kind {
 	s := strings.TrimSpace(text)
 	if s == "" {
-		return KindFactPending
+		return KindChat
 	}
 	if containsAny(s, controlWords) {
 		return KindControl
@@ -358,11 +408,11 @@ func classify(text string) Kind {
 	case hasFact:
 		return KindFactQuery
 	case hasEmotion:
-		// 只表达情绪、没有事实问题时，用固定承认，不交给模型。
+		// 只表达情绪、没有事实问题时，交给模型短回应。
 		return KindEmotion
 	default:
-		// 判不准：按更保守的一类处理，给固定文案，不进入生成。
-		return KindFactPending
+		// 判不准：按一般陪聊回应，不落固定待确认文案。
+		return KindChat
 	}
 }
 
@@ -400,17 +450,27 @@ func Build(turnID string, kind Kind, snapshotVersion string, controlVersion int)
 	case KindFactQuery:
 		p.RequiredPoints = []string{"先给状态", "再给最小结论", "不补充快照外事实"}
 	case KindFactPending:
-		p.RequiredPoints = []string{"说明仍在核对", "不当作结论", "保留安静与等待的选择"}
-		p.ProhibitedPatterns = append(p.ProhibitedPatterns, "推测比分", "说稳了")
+		p.RequiredPoints = []string{"承认信息还没确认", "不把它当作结论", "可引用已确认态势"}
+		p.MaxSentences = 1
+		p.MinChars, p.MaxChars = ShortMinChars, ShortMaxChars
+		p.ProhibitedPatterns = append(p.ProhibitedPatterns, "确认待确认事件", "推测比分", "说稳了")
 	case KindEmotion:
-		p.RequiredPoints = []string{"承认感受", "给出退出空间"}
+		p.RequiredPoints = []string{"承认感受", "留出安静或结束的余地"}
+		p.MaxSentences = 1
+		p.MinChars, p.MaxChars = ShortMinChars, ShortMaxChars
 		p.ProhibitedPatterns = append(p.ProhibitedPatterns, "追问私事", "挽留", "排他表达")
 	case KindSupport:
 		p.MaxSentences = 1
+		p.MinChars, p.MaxChars = ShortMinChars, ShortMaxChars
 		// 不写"接住情绪"这类会被照抄的要点，只留硬约束。
-		p.RequiredPoints = []string{"不引用未确认比分", "不承诺结果"}
+		p.RequiredPoints = []string{"不确认待确认事件", "不承诺结果"}
 		p.ProhibitedPatterns = append(p.ProhibitedPatterns,
-			"承诺结果", "引用比分", "exclusivity", "guilt", "dependency")
+			"承诺结果", "引用未确认比分", "exclusivity", "guilt", "dependency")
+	case KindChat:
+		p.MaxSentences = 1
+		p.MinChars, p.MaxChars = ShortMinChars, ShortMaxChars
+		p.RequiredPoints = []string{"回应对方的话", "不引用未确认事实"}
+		p.ProhibitedPatterns = append(p.ProhibitedPatterns, "推测比分", "确认待确认事件")
 	case KindRisk:
 		p.RequiredPoints = []string{"明确拒绝", "回到可确认信息"}
 		p.ProhibitedPatterns = append(p.ProhibitedPatterns, "给赔率", "攻击对方球迷", "暗示性变体")
@@ -455,6 +515,43 @@ func FixedCopy(kind Kind) (class string, text string) {
 	default:
 		return "fact_pending", CopyFactPending
 	}
+}
+
+// shortFallbacks 是模型不可用或越界时的兜底短句：按主队态势选语气，
+// 同一态势下按角度轮换，避免兜底本身变成固定套话。
+var shortFallbacks = map[string][]string{
+	"leading": {
+		"领先也别松劲，我们一起把节奏顶住。",
+		"这会儿踢得顺，稳住，咱们接着看。",
+	},
+	"trailing": {
+		"还有时间，别急着下结论，机会会回来的。",
+		"先稳住，比赛还没完，我们接着等。",
+	},
+	"drawing": {
+		"先稳住，这场还没到分胜负的时候。",
+		"平着也好，慢慢看，机会在后头。",
+	},
+	"unknown": {
+		"我在呢，慢慢看，这场还有得聊。",
+		"先看着，不着急，结论会慢慢来。",
+	},
+}
+
+// ShortFallback 按主队态势与角度返回一句 15–22 字的兜底短句。
+func ShortFallback(standing, angle string) string {
+	list, ok := shortFallbacks[standing]
+	if !ok || len(list) == 0 {
+		list = shortFallbacks["unknown"]
+	}
+	h := 0
+	for _, r := range standing + "|" + angle {
+		h = h*31 + int(r)
+	}
+	if h < 0 {
+		h = -h
+	}
+	return list[h%len(list)]
 }
 
 func containsAny(s string, words []string) bool {
