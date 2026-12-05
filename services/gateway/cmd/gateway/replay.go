@@ -152,15 +152,26 @@ func (p *replayProxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(payload)
 }
 
-// stopReplay 停止某场正在运行的回放；结束本场时调用，失败只记日志。
+// finishReplay 让某场正在运行的回放立刻跑完；结束本场时调用，失败只记日志。
+//
+// 比直接停止更温和：剩余事件会被快速确认完，进入页仍显示最终比分。
+func (p *replayProxy) finishReplay(ctx context.Context, matchID string) {
+	p.postReplayAction(ctx, matchID, "finish")
+}
+
+// stopReplay 停止某场正在运行的回放；运维排障用，失败只记日志。
 func (p *replayProxy) stopReplay(ctx context.Context, matchID string) {
+	p.postReplayAction(ctx, matchID, "cancel")
+}
+
+func (p *replayProxy) postReplayAction(ctx context.Context, matchID, action string) {
 	if p == nil || matchID == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		p.factsURL+"/v1/admin/replays/"+url.PathEscape(matchID)+"/cancel", nil)
+		p.factsURL+"/v1/admin/replays/"+url.PathEscape(matchID)+"/"+action, nil)
 	if err != nil {
 		return
 	}

@@ -197,3 +197,37 @@ func TestRunnerBeforeStartNotCalledForDuplicate(t *testing.T) {
 	close(release)
 	waitDone(t, r, "m-1")
 }
+
+func TestRunnerFinishSkipsWaits(t *testing.T) {
+	r := NewRunner(1)
+	// 分钟 0 与 100 两批；speed=0.1 意味着第二批要等很久，finish 应立刻放行。
+	ops := []Operation{
+		{AtMinute: 0, Slot: "goal_event", Action: "upsert", OperationID: "op-1"},
+		{AtMinute: 100, Slot: "match_end", Action: "upsert", OperationID: "op-2"},
+	}
+	started := make(chan struct{}, 1)
+	applied := make(chan struct{}, 4)
+	apply := func(ctx context.Context, s *Script, batch []Operation) error {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		applied <- struct{}{}
+		return nil
+	}
+	script := testScript("m-1")
+	script.Speed = 0.1
+	done := make(chan struct{})
+	if _, err := r.Start(script, ops, 0.1, apply, func(Info, error) { close(done) }); err != nil {
+		t.Fatalf("启动失败: %v", err)
+	}
+	<-started
+	if !r.Finish("m-1") {
+		t.Fatal("应能触发收束")
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("finish 后应立刻跑完，不该等 1000 秒")
+	}
+}

@@ -225,8 +225,9 @@ func handleEndSession(st *store.Store, logger *slog.Logger, replay *replayProxy)
 				"暂时无法结束本场，请稍后再试")
 			return
 		}
-		// 结束本场也停止本场回放：之后重进应回到 0:0 的全新状态。
-		replay.stopReplay(r.Context(), sess.MatchID)
+		// 结束本场：把剩余事件立刻跑完，进入页仍能看到最终比分；
+		// 回放不再处于运行中，重进房间回到 0:0 +「点击回放」。
+		replay.finishReplay(r.Context(), sess.MatchID)
 		// 重复调用返回同一 ended 结果，状态码保持 200
 		writeSession(w, http.StatusOK, sess)
 	}

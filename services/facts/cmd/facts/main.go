@@ -112,6 +112,8 @@ func main() {
 				adminToken401(cfg.ReplayAdminToken, ra.handleStatus))
 			mux.HandleFunc("POST /v1/admin/replays/{match_id}/cancel",
 				adminToken401(cfg.ReplayAdminToken, ra.handleCancel))
+			mux.HandleFunc("POST /v1/admin/replays/{match_id}/finish",
+				adminToken401(cfg.ReplayAdminToken, ra.handleFinish))
 			logger.Info("受控回放端点已注册", "fixtures_root", ra.index.Root())
 		}
 	}

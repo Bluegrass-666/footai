@@ -311,3 +311,21 @@ func (h *replayAdmin) handleCancel(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info("回放已停止", "match_id", matchID)
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"match_id": matchID, "stopped": true})
 }
+
+// handleFinish 让本场正在运行的回放立刻跑完（结束本场时由 gateway 调用）。
+//
+// 与 cancel 的区别：cancel 停在中途，可能留下「已结束但无比分」的状态；
+// finish 把剩余事件快速确认完，进入页仍能看到最终比分。
+func (h *replayAdmin) handleFinish(w http.ResponseWriter, r *http.Request) {
+	matchID := strings.TrimSpace(r.PathValue("match_id"))
+	if matchID == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "缺少场次")
+		return
+	}
+	if !h.runner.Finish(matchID) {
+		httpx.WriteError(w, r, http.StatusNotFound, "replay_not_found", "这场没有正在运行的回放")
+		return
+	}
+	h.logger.Info("回放收束到终场", "match_id", matchID)
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"match_id": matchID, "finishing": true})
+}

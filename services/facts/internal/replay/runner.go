@@ -43,10 +43,12 @@ type Runner struct {
 }
 
 type runState struct {
-	info   Info
-	done   bool
-	err    error
-	cancel context.CancelFunc
+	info     Info
+	done     bool
+	err      error
+	cancel   context.CancelFunc
+	finish   chan struct{}
+	finished bool
 }
 
 // NewRunner 创建运行器；limit<=0 时取默认值 2。
@@ -105,7 +107,7 @@ func (r *Runner) StartWithReset(ctx context.Context, script *Script, ops []Opera
 		StartedAt: r.now(),
 	}
 	runCtx, cancelRun := context.WithCancel(context.Background())
-	state := &runState{info: info, cancel: cancelRun}
+	state := &runState{info: info, cancel: cancelRun, finish: make(chan struct{})}
 	r.runs[script.MatchExternalID] = state
 	r.mu.Unlock()
 
@@ -123,7 +125,7 @@ func (r *Runner) StartWithReset(ctx context.Context, script *Script, ops []Opera
 }
 
 func (r *Runner) run(ctx context.Context, state *runState, script *Script, ops []Operation, speed float64, apply ApplyFunc, onFinish func(Info, error)) {
-	err := r.execute(ctx, script, ops, speed, apply)
+	err := r.executeWithFinish(ctx, state.finish, script, ops, speed, apply)
 
 	r.mu.Lock()
 	state.done = true
@@ -136,6 +138,10 @@ func (r *Runner) run(ctx context.Context, state *runState, script *Script, ops [
 }
 
 func (r *Runner) execute(ctx context.Context, script *Script, ops []Operation, speed float64, apply ApplyFunc) error {
+	return r.executeWithFinish(ctx, nil, script, ops, speed, apply)
+}
+
+func (r *Runner) executeWithFinish(ctx context.Context, finish <-chan struct{}, script *Script, ops []Operation, speed float64, apply ApplyFunc) error {
 	started := time.Now()
 	for i, batch := range Batches(ops) {
 		if wait := batchDelay(started, batch[0].AtMinute, speed); wait > 0 {
@@ -144,6 +150,9 @@ func (r *Runner) execute(ctx context.Context, script *Script, ops []Operation, s
 			case <-ctx.Done():
 				timer.Stop()
 				return ctx.Err()
+			case <-finish:
+				// 结束本场：不再等待节奏，立刻把剩下的事件确认完。
+				timer.Stop()
 			case <-timer.C:
 			}
 		}
@@ -198,5 +207,24 @@ func (r *Runner) Cancel(matchID string) bool {
 		return false
 	}
 	st.cancel()
+	return true
+}
+
+// Finish 让某场正在运行的回放跳过剩余节奏，尽快把事件确认完（结束本场用）。
+func (r *Runner) Finish(matchID string) bool {
+	r.mu.Lock()
+	st, ok := r.runs[matchID]
+	if ok && !st.done && !st.finished {
+		st.finished = true
+	}
+	r.mu.Unlock()
+	if !ok || st.done || !st.finished {
+		return false
+	}
+	select {
+	case <-st.finish:
+	default:
+		close(st.finish)
+	}
 	return true
 }
