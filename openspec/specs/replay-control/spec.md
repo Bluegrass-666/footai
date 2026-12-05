@@ -70,10 +70,14 @@ MUST NOT 接受调用方提供的路径、命令或任意文件。解析不到�
 `match_id`、`replay_id` 与结果，MUST NOT 记录请求体。该入口 MUST NOT 写入任何用户资料域
 或隐私域数据。
 
+启动成功 MUST 额外返回本场的 `speed`（比赛分钟/真实秒）与 `duration_minutes`（本场总分钟），
+供客户端展示比赛时钟；这两个字段 MUST 来自脚本本身，MUST NOT 由服务端按下发时的状态推算。
+
 #### Scenario: 成功启动
 
 - **WHEN** 合法请求启动一场有脚本的场次
 - **THEN** 返回 `200` 与 `replay_id`
+- **AND** 响应同时带 `speed` 与 `duration_minutes`
 - **AND** 日志中没有请求体内容
 
 ### Requirement: 默认关闭且回退只靠开关
