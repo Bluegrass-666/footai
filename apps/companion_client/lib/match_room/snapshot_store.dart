@@ -367,12 +367,22 @@ class SnapshotStore extends ChangeNotifier {
   void _apply(SnapshotInfo incoming) {
     final current = _snapshot;
 
-    // 迟到回执：连接是通的，但内容更旧，丢弃且不闪回。
+    // 迟到回执：连接是通的，但内容更旧，先丢弃且不闪回。
+    //
+    // 但回放前会重置本场，快照版本从 1 重新开始；如果每份"更旧"都丢弃，
+    // 整场回放会一直停在旧比分上。连续两次更旧视为场次被重置，按新状态采用。
     if (current != null && incoming.version < current.version) {
       _failures = 0;
-      _setState(SyncState.live);
+      _staleDrops += 1;
+      if (_staleDrops < 2) {
+        _setState(SyncState.live);
+        return;
+      }
+      _staleDrops = 0;
+      _adopt(incoming);
       return;
     }
+    _staleDrops = 0;
     // 同一版本：事实内容不变，连接仍算同步。
     //
     // 但安全暂停/解除不推进事实版本，只推进 `safety_version`。若在这里
@@ -397,6 +407,9 @@ class SnapshotStore extends ChangeNotifier {
 
     _adopt(incoming);
   }
+
+  /// 连续收到更旧版本的次数：两次即视为场次被重置。
+  int _staleDrops = 0;
 
   void _adopt(SnapshotInfo incoming) {
     final previous = _snapshot;

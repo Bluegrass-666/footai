@@ -76,13 +76,11 @@ class _VoicePanelState extends State<VoicePanel> {
   String _note = '';
   bool _releaseWhileStarting = false;
   StreamSubscription<String>? _partialSub;
-  final TextEditingController _text = TextEditingController();
 
   @override
   void dispose() {
     _partialSub?.cancel();
     _capture.stop();
-    _text.dispose();
     super.dispose();
   }
 
@@ -153,7 +151,6 @@ class _VoicePanelState extends State<VoicePanel> {
     }
     setState(() {
       _note = '';
-      _text.text = '';
       _releaseWhileStarting = false;
     });
 
@@ -222,25 +219,39 @@ class _VoicePanelState extends State<VoicePanel> {
       _setNote('这一轮没有拿到文字，可以重说或改用文字。');
       return;
     }
-    setState(() {
-      _state = result.state;
-      if (result.text != null) _text.text = result.text!;
-    });
-    _setNote(_messageForState(result.state));
-  }
+    setState(() => _state = result.state);
 
-  /// 采用终稿。服务端只记录"用户确认了这段字"，文字随后交给上层。
-  Future<void> _adopt() async {
-    final ok = await _controller.adopt(
-      editedText: _text.text,
-      onAdopted: (text) => widget.onAdopted?.call(text, _controller.turnId),
-    );
-    if (!mounted) return;
-    if (ok) {
-      setState(() => _state = VoiceTurnState.review);
-      _setNote('已记录你的采用，这段文字已带到上方提问框。');
+    final text = result.text?.trim() ?? '';
+    if (text.isEmpty) {
+      _setNote(_messageForState(result.state));
+      return;
+    }
+
+    // 识别到的文字直接带到上方提问框，不再让用户在这一层确认。
+    // 服务端仍记录"用户采用了这段字"；记录失败也照常把文字交出去，不丢内容。
+    var delivered = false;
+    if (result.state == VoiceTurnState.review) {
+      final ok = await _controller.adopt(
+        editedText: text,
+        onAdopted: (adopted) {
+          delivered = true;
+          widget.onAdopted?.call(adopted, _controller.turnId);
+        },
+      );
+      if (!mounted) return;
+      if (!ok) {
+        delivered = true;
+        widget.onAdopted?.call(text, _controller.turnId);
+      }
     } else {
-      _setNote('这次没能记录采用，可以稍后再试。');
+      delivered = true;
+      widget.onAdopted?.call(text, _controller.turnId);
+    }
+
+    if (delivered && mounted) {
+      // 文字已经落到提问框里，不再补一句说明。
+      setState(() => _state = VoiceTurnState.idle);
+      _setNote('');
     }
   }
 
@@ -289,7 +300,6 @@ class _VoicePanelState extends State<VoicePanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final listening = _state == VoiceTurnState.capturing;
-    final showText = _state == VoiceTurnState.review || _state == VoiceTurnState.uncertain;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -338,26 +348,6 @@ class _VoicePanelState extends State<VoicePanel> {
               child: const Text('重说'),
             ),
           ),
-        if (showText) ...[
-          const SizedBox(height: 8),
-          // 采用按钮放在输入框上方：底部有固定操作条，放下面会被挤出可视区
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton(
-              onPressed: _state == VoiceTurnState.review ? _adopt : null,
-              child: const Text('采用这段文字'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _text,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              labelText: '识别到的文字（可编辑）',
-            ),
-          ),
-        ],
         if (_note.isNotEmpty &&
             _state != VoiceTurnState.failed &&
             _note != _messageForState(_state)) ...[

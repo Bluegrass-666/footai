@@ -76,6 +76,19 @@ void main() {
       expect(store.state, SyncState.live, reason: '连接是通的');
     });
 
+    test('连续两次更旧视为场次被重置并采用新状态', () {
+      final store = storeWith((_) async => http.Response('{}', 500));
+      addTearDown(store.dispose);
+      store.applySnapshot(snap(version: 10, home: 4, away: 6));
+      // 第一次更旧：仍按迟到回执丢弃。
+      store.applySnapshot(snap(version: 2, home: 0, away: 0));
+      expect(store.snapshot!.version, 10);
+      // 第二次更旧：认定为重置，改用新版本。
+      store.applySnapshot(snap(version: 3, home: 1, away: 0));
+      expect(store.snapshot!.version, 3);
+      expect(store.snapshot!.scoreHome, 1);
+    });
+
     test('同一版本不改内容', () {
       final store = storeWith((_) async => http.Response('{}', 500));
       addTearDown(store.dispose);
@@ -379,3 +392,5 @@ void main() {
     });
   });
 }
+
+// 回放前会重置本场，快照版本从 1 重新开始；连续两次更旧应视为重置后采用。

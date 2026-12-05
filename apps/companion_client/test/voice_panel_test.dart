@@ -118,6 +118,28 @@ void main() {
     expect(transport.frameCalls, 0, reason: '没有任何音频帧被提交');
   });
 
+  testWidgets('松开后直接把文字带到提问框，不再弹采用入口', (tester) async {
+    final transport = _RecordingTransport();
+    String? adopted;
+    await tester.pumpWidget(_wrap(VoicePanel(
+      sessionId: 'ws_test',
+      baseUrl: 'http://127.0.0.1:1',
+      transport: transport,
+      capturePort: _GrantingCapture(),
+      onAdopted: (text, _) => adopted = text,
+    )));
+
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.byType(MicGlyph)));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(adopted, '刚才那个判罚是怎么回事');
+    expect(find.text('采用这段文字'), findsNothing);
+    expect(find.textContaining('已放到提问框'), findsNothing);
+  });
+
   testWidgets('临时文字只用于显示，不触发采用', (tester) async {
     final transport = _RecordingTransport();
     await tester.pumpWidget(_wrap(VoicePanel(

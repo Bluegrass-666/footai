@@ -1681,8 +1681,13 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
 
   void _onSnapshotsChanged() {
     if (!mounted) return;
-    // 第一份快照就是进房时的基线，界面上先按 0:0，等新版本再显示比分。
-    _baselineVersion ??= _snapshots.snapshot?.version;
+    // 进房时的第一份快照是基线，界面先按 0:0，等新版本再显示比分。
+    // 回放前重置会让版本从 1 重新开始：基线跟着下调，否则整场都涨不过旧基线。
+    final seen = _snapshots.snapshot?.version;
+    if (seen != null) {
+      final base = _baselineVersion;
+      if (base == null || seen < base) _baselineVersion = seen;
+    }
     _recomputeLevel();
     _announceCorrection();
     setState(() {});
