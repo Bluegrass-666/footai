@@ -2695,7 +2695,7 @@ class _ScoreRail extends StatelessWidget {
                 maxLines: 1,
                 style: const TextStyle(
                   color: Color(0xCCFFFFFF),
-                  fontSize: 10,
+                  fontSize: 20,
                   letterSpacing: 0.8,
                 ),
               ),
