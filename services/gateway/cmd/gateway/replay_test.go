@@ -200,7 +200,7 @@ func TestReplayProxyStatusRequiresSession(t *testing.T) {
 	}
 }
 
-func TestEndSessionStopsReplay(t *testing.T) {
+func TestStopReplayPostsCancel(t *testing.T) {
 	var called bool
 	facts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/cancel") {
@@ -215,7 +215,22 @@ func TestEndSessionStopsReplay(t *testing.T) {
 	p := newTestProxy(t, fakeSessions{}, facts)
 	p.stopReplay(context.Background(), "m-1")
 	if !called {
-		t.Fatal("结束本场应调用停止回放")
+		t.Fatal("停止回放应调用 cancel")
+	}
+}
+
+func TestFinishReplayPostsFinish(t *testing.T) {
+	var gotPath string
+	facts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer facts.Close()
+
+	p := newTestProxy(t, fakeSessions{}, facts)
+	p.finishReplay(context.Background(), "m-1")
+	if gotPath != "/v1/admin/replays/m-1/finish" {
+		t.Fatalf("结束本场应调用 finish，实际 %q", gotPath)
 	}
 }
 

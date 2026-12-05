@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.22.0
+  version: 2.23.0
   description: |
+    契约版本 2.23.0（结束本场一定收束到终场，向后兼容）：
+    `finish` 在没有运行中回放时按脚本把缺失事件补完，新增 422/503 响应；
+    结束本场后进入页拿到的比分是终场比分，而不是停在中途的分数。
+
     契约版本 2.22.0（结束本场收束到终场，向后兼容）：新增
     `POST /v1/admin/replays/{match_id}/finish`；gateway 在结束本场时调用它，
     把剩余事件快速确认完，使进入页仍显示最终比分。
@@ -1355,8 +1359,10 @@ paths:
       operationId: finishReplayAdmin
       summary: 让本场回放立刻跑完
       description: |
-        结束本场时由 gateway 调用；跳过剩余节奏，把事件尽快确认完，
-        使进入页仍显示最终比分。没有在跑的回放返回 404。必须带 X-Admin-Token。
+        结束本场时由 gateway 调用，把本场比分收束到终场：
+        正在跑的回放跳过剩余节奏、等账本落盘；没有在跑但这场有脚本时，
+        按脚本把缺失事件补完（operation_id 幂等）。没有脚本返回 404。
+        必须带 X-Admin-Token。
       parameters:
         - name: match_id
           in: path
@@ -1377,6 +1383,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /v1/admin/replays/{match_id}/cancel:
     post:

@@ -225,6 +225,12 @@ func TestRunnerFinishSkipsWaits(t *testing.T) {
 	if !r.Finish("m-1") {
 		t.Fatal("应能触发收束")
 	}
+	// 结束本场时调用方要等账本真正落盘，否则进入页可能先读到旧比分。
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if !r.WaitDone(ctx, "m-1") {
+		t.Fatal("WaitDone 应在 finish 后随回放结束返回")
+	}
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):

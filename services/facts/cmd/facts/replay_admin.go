@@ -312,20 +312,63 @@ func (h *replayAdmin) handleCancel(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"match_id": matchID, "stopped": true})
 }
 
-// handleFinish 让本场正在运行的回放立刻跑完（结束本场时由 gateway 调用）。
+// handleFinish 让本场回放立刻跑完（结束本场时由 gateway 调用）。
 //
-// 与 cancel 的区别：cancel 停在中途，可能留下「已结束但无比分」的状态；
-// finish 把剩余事件快速确认完，进入页仍能看到最终比分。
+// 两种情况都收束到终场：
+//  1. 正在跑：跳过剩余节奏，把剩下的事件确认完，并等账本真正落盘；
+//  2. 没在跑但这场有脚本（被提前取消、进程重启）：把整份脚本再提交一次，
+//     账本按 operation_id 幂等，只补缺失的事件。
+//
+// 这样结束本场后回到列表、再进进入页，比分一定是终场比分，而不是停在中途的分数。
 func (h *replayAdmin) handleFinish(w http.ResponseWriter, r *http.Request) {
 	matchID := strings.TrimSpace(r.PathValue("match_id"))
 	if matchID == "" {
 		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "缺少场次")
 		return
 	}
-	if !h.runner.Finish(matchID) {
-		httpx.WriteError(w, r, http.StatusNotFound, "replay_not_found", "这场没有正在运行的回放")
+	if h.runner.Finish(matchID) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+		defer cancel()
+		if !h.runner.WaitDone(ctx, matchID) {
+			h.logger.Warn("回放收束未在时限内完成", "match_id", matchID)
+		}
+		h.logger.Info("回放收束到终场", "match_id", matchID)
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"match_id": matchID, "finishing": true})
 		return
 	}
-	h.logger.Info("回放收束到终场", "match_id", matchID)
+	// 已经有人触发过收束、但还没跑完：等它结束，不重复提交脚本。
+	if _, running := h.runner.Status(matchID); running {
+		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+		defer cancel()
+		_ = h.runner.WaitDone(ctx, matchID)
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"match_id": matchID, "finishing": true})
+		return
+	}
+
+	path, ok := h.index.Lookup(matchID)
+	if !ok {
+		httpx.WriteError(w, r, http.StatusNotFound, "replay_not_found", "这场没有可回放的脚本")
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		httpx.WriteError(w, r, http.StatusNotFound, "replay_not_found", "这场没有可回放的脚本")
+		return
+	}
+	script, ops, err := replay.Parse(raw)
+	if err != nil {
+		h.logger.Warn("回放脚本不可用", "match_id", matchID)
+		httpx.WriteError(w, r, http.StatusUnprocessableEntity, "replay_script_invalid",
+			"回放脚本不合法，无法收束")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.apply(ctx, script, ops); err != nil {
+		h.logger.Error("回放收束失败", "match_id", matchID)
+		httpx.WriteError(w, r, http.StatusServiceUnavailable, "dependency_unavailable", "暂时无法收束本场")
+		return
+	}
+	h.logger.Info("回放收束到终场（无运行中回放，按脚本补完）", "match_id", matchID)
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"match_id": matchID, "finishing": true})
 }

@@ -322,6 +322,40 @@ func TestReplayAdminNoResetWhenDisabled(t *testing.T) {
 	}
 }
 
+// 没在跑（被提前取消或进程重启）时，收束仍按脚本把缺失事件补完，
+// 保证结束本场后进入页看到的是终场比分。
+func TestReplayAdminFinishWithoutRunningReplayAppliesScript(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ledger := &fakeLedger{}
+	ra := newTestAdmin(t, ledger, nil)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/admin/replays/m-a/finish", nil)
+	req.SetPathValue("match_id", "m-a")
+	ra.handleFinish(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("收束应 202，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	if ledger.count() != 1 {
+		t.Fatalf("应按脚本提交一次操作，实际 %d", ledger.count())
+	}
+}
+
+func TestReplayAdminFinishUnknownMatch(t *testing.T) {
+	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
+	ra := newTestAdmin(t, &fakeLedger{}, nil)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/admin/replays/m-missing/finish", nil)
+	req.SetPathValue("match_id", "m-missing")
+	ra.handleFinish(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("没有脚本的场次应 404，实际 %d", rec.Code)
+	}
+}
+
 func TestReplayAdminStatus(t *testing.T) {
 	t.Setenv("REPLAY_FIXTURES_ROOT", fixtureRoot(t, "m-a"))
 	ledger := &fakeLedger{block: make(chan struct{})}

@@ -46,6 +46,9 @@ docs/acceptance/*.raw.txt
 backups/
 exports/
 
+# 本机构建产物（staging 部署用）
+deploy/
+
 # Python 引擎的字节码缓存
 __pycache__/
 *.pyc

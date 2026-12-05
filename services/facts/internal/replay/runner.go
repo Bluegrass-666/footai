@@ -49,6 +49,7 @@ type runState struct {
 	cancel   context.CancelFunc
 	finish   chan struct{}
 	finished bool
+	doneCh   chan struct{}
 }
 
 // NewRunner 创建运行器；limit<=0 时取默认值 2。
@@ -107,7 +108,7 @@ func (r *Runner) StartWithReset(ctx context.Context, script *Script, ops []Opera
 		StartedAt: r.now(),
 	}
 	runCtx, cancelRun := context.WithCancel(context.Background())
-	state := &runState{info: info, cancel: cancelRun, finish: make(chan struct{})}
+	state := &runState{info: info, cancel: cancelRun, finish: make(chan struct{}), doneCh: make(chan struct{})}
 	r.runs[script.MatchExternalID] = state
 	r.mu.Unlock()
 
@@ -130,6 +131,7 @@ func (r *Runner) run(ctx context.Context, state *runState, script *Script, ops [
 	r.mu.Lock()
 	state.done = true
 	state.err = err
+	close(state.doneCh)
 	r.mu.Unlock()
 
 	if onFinish != nil {
@@ -213,18 +215,30 @@ func (r *Runner) Cancel(matchID string) bool {
 // Finish 让某场正在运行的回放跳过剩余节奏，尽快把事件确认完（结束本场用）。
 func (r *Runner) Finish(matchID string) bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	st, ok := r.runs[matchID]
-	if ok && !st.done && !st.finished {
-		st.finished = true
-	}
-	r.mu.Unlock()
-	if !ok || st.done || !st.finished {
+	if !ok || st.done || st.finished {
 		return false
 	}
-	select {
-	case <-st.finish:
-	default:
-		close(st.finish)
-	}
+	st.finished = true
+	close(st.finish)
 	return true
+}
+
+// WaitDone 等某场回放真正结束；不在注册表里视为已结束。
+//
+// 结束本场时用：调用方要等账本落到终场再返回，否则进入页可能先读到旧比分。
+func (r *Runner) WaitDone(ctx context.Context, matchID string) bool {
+	r.mu.Lock()
+	st, ok := r.runs[matchID]
+	r.mu.Unlock()
+	if !ok {
+		return true
+	}
+	select {
+	case <-st.doneCh:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }

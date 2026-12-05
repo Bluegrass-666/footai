@@ -8,7 +8,7 @@
 
       1. packages/contracts/openapi/openapi.yaml
          · 声明 openapi: 3.x
-         · info.version = 2.22.0（结束本场收束增量）
+         · info.version = 2.23.0（结束本场收束口径）
          · 三个健康端点路径齐全：/healthz、/readyz、/version
          · 业务路径齐全：会话、观察、偏好、主体、删除
          · 私人资料头 X-Watch-Session 与幂等键 Idempotency-Key 已登记
@@ -78,8 +78,8 @@ if ($null -eq $openapi) {
     $hasInfoVersion = $openapi -match '(?s)info:.*?version:\s*\S+'
     Add-Check -Name 'info.version 存在' -Ok $hasInfoVersion -Detail '契约版本号'
 
-    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*2\.22\.0\s*$'
-    Add-Check -Name '契约版本 2.22.0' -Ok $hasFrozenVersion -Detail 'info.version = 2.22.0'
+    $hasFrozenVersion = $openapi -match '(?m)^\s+version:\s*2\.23\.0\s*$'
+    Add-Check -Name '契约版本 2.23.0' -Ok $hasFrozenVersion -Detail 'info.version = 2.23.0'
 
     $hasRealtimePath = $openapi -match '(?m)^\s{2}/v1/realtime/tickets:\s*$'
     Add-Check -Name '实时票据路径已登记' -Ok $hasRealtimePath -Detail '/v1/realtime/tickets'
