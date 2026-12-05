@@ -295,7 +295,7 @@ class CompanionApp extends StatelessWidget {
       valueListenable: kLowMotion,
       builder: (context, lowMotion, _) {
         return MaterialApp(
-          title: '足球陪看（本机开发）',
+          title: '绿茵陪看',
           debugShowCheckedModeBanner: false,
           theme: ThemeData(
             // 中文字体随包分发，不依赖 fonts.gstatic.com 的兜底下载

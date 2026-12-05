@@ -1,11 +1,11 @@
 {
-    "name": "companion_client",
-    "short_name": "companion_client",
+    "name": "绿茵陪看",
+    "short_name": "绿茵陪看",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "绿茵陪看 · 只按已确认事实说话的 AI 数字球友",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
