@@ -348,3 +348,33 @@ func TestVoiceLeaseAllowsTwoSessions(t *testing.T) {
 		t.Fatalf("同会话多段应放行: %d", rec.Code)
 	}
 }
+
+// 欢迎语、模板文案会被不同会话复用：缓存命中时必须换成本次请求的语音包，
+// 否则读取音频按 session 校验会 404。
+func TestCachedTextIsClonedForAnotherSession(t *testing.T) {
+	s := testServer(t, activePersonal(), synth.Stub{}, func(c *Config) { c.VoiceSlots = 2 })
+
+	if rec := do(s, "POST", "/v1/speech", validBody); rec.Code != http.StatusAccepted {
+		t.Fatalf("会话 A 应可合成，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+
+	bodyB := strings.NewReplacer("s-1", "s-2", "ct-1", "ct-2", "sp-1", "sp-2").Replace(validBody)
+	rec := do(s, "POST", "/v1/speech", bodyB)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("会话 B 应可合成，得到 %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		SpeechID string `json:"speech_id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("响应不是 JSON: %v", err)
+	}
+	if out.SpeechID != "sp-2" {
+		t.Fatalf("缓存命中应换成本次请求的语音包，得到 %q", out.SpeechID)
+	}
+
+	audio := do(s, "GET", "/v1/speech/sp-2/audio?session_id=s-2", "")
+	if audio.Code != http.StatusOK {
+		t.Fatalf("会话 B 应能读到音频，得到 %d: %s", audio.Code, audio.Body.String())
+	}
+}

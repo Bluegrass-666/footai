@@ -207,9 +207,33 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 预热命中：同语言同文字已合成过，直接复用那份音频；仍受语音租约约束。
+	// 缓存条目可能属于别的会话（预热、欢迎语、模板文案），不能直接把它交给当前会话：
+	// 读取音频时会按 session 校验，跨会话的语音包会 404。这里复制字节，
+	// 换成本次请求的语音包身份（id / 会话 / 控制版本）。
 	if id, ok := s.cachedTextID(req.Lang, req.Text); ok {
 		if it, err := s.cfg.Store.Get(id); err == nil {
-			writeAccepted(w, it)
+			if it.SessionID == req.SessionID && it.ControlVersion == req.ControlVersion {
+				writeAccepted(w, it)
+				return
+			}
+			clone := &audiostream.Item{
+				ID:             req.SpeechID,
+				TurnID:         req.TurnID,
+				SessionID:      req.SessionID,
+				ControlVersion: req.ControlVersion,
+				Mode:           it.Mode,
+				SegmentIndex:   req.SegmentIndex,
+				SegmentCount:   req.SegmentCount,
+				Data:           it.Data,
+				DurationMs:     it.DurationMs,
+			}
+			s.cfg.Store.Put(clone)
+			s.rememberText(req.Lang, req.Text, clone.ID)
+			s.mu.Lock()
+			s.turn[key] = clone.ID
+			delete(s.fails, req.SessionID)
+			s.mu.Unlock()
+			writeAccepted(w, clone)
 			return
 		}
 		s.forgetText(req.Lang, req.Text)
