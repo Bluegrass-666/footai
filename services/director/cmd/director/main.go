@@ -102,7 +102,10 @@ func main() {
 			commenter = newCommentaryClient()
 			logger.Info("回放解说已开启：按事件产出解说")
 		}
-		proactive = newProactiveWatcher(dst, src2(cfg), logger, cfg.ReplayCommentary, commenter, cfg.ReplayClosingPrewarm)
+		proactive = newProactiveWatcher(dst, src2(cfg), logger, cfg.ReplayCommentary, commenter, cfg.ReplayClosingPrewarm, cfg.ReplayClosingCopy)
+		if len(cfg.ReplayClosingCopy) > 0 {
+			logger.Info("终场固定结语已配置", "matches", len(cfg.ReplayClosingCopy))
+		}
 		go proactive.Run(context.Background())
 		if cfg.Features["feature_proactive_companion"] {
 			logger.Info("主动提醒已启用：等待会话授权与已确认进球")

@@ -58,21 +58,45 @@ type proactiveWatcher struct {
 	commentary bool
 	commenter  *commentaryClient
 	prewarm    bool
+	// closingCopy 是 match_id → 固定终场结语；设置后该场不再走模型生成。
+	closingCopy map[string]string
 
 	mu       sync.Mutex
 	sessions map[string]*proactiveState
 }
 
-func newProactiveWatcher(dst *delivery.Store, src *source.Client, logger *slog.Logger, commentary bool, commenter *commentaryClient, prewarm bool) *proactiveWatcher {
+func newProactiveWatcher(dst *delivery.Store, src *source.Client, logger *slog.Logger, commentary bool, commenter *commentaryClient, prewarm bool, closingCopy map[string]string) *proactiveWatcher {
 	return &proactiveWatcher{
-		dst:        dst,
-		src:        src,
-		logger:     logger,
-		commentary: commentary,
-		commenter:  commenter,
-		prewarm:    prewarm,
-		sessions:   map[string]*proactiveState{},
+		dst:         dst,
+		src:         src,
+		logger:      logger,
+		commentary:  commentary,
+		commenter:   commenter,
+		prewarm:     prewarm,
+		closingCopy: closingCopy,
+		sessions:    map[string]*proactiveState{},
 	}
+}
+
+// fixedClosing 返回某场的固定终场结语；没有配置时返回 false。
+func (w *proactiveWatcher) fixedClosing(matchID string) (string, bool) {
+	if w.closingCopy == nil {
+		return "", false
+	}
+	text := strings.TrimSpace(w.closingCopy[matchID])
+	if text == "" {
+		return "", false
+	}
+	return ensureClosingPrefix(text), true
+}
+
+// ensureClosingPrefix 保证结语以「终场哨响」开头：客户端靠这个前缀识别终场。
+func ensureClosingPrefix(text string) string {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "终场哨响") {
+		text = "终场哨响，" + strings.TrimLeft(text, "，,。 ")
+	}
+	return text
 }
 
 func (w *proactiveWatcher) Register(sessionID string) {
@@ -278,39 +302,18 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 			home, away = &h, &a
 		}
 		copyText := proactiveCopyForSide(c.change, home, away, sess.SupportedSide)
-		if c.change.Slot == "match_end" && st.prewarmedText != "" {
-			// 终场必须与预热语音是同一段文字，否则缓存不命中。
-			copyText = st.prewarmedText
-		} else if w.commentary && w.commenter != nil {
-			req := commentaryRequest{
-				MatchID:       sess.MatchID,
-				Slot:          c.change.Slot,
-				Minute:        minuteOf(c.change),
-				SupportedSide: sideOrNone(sess.SupportedSide),
-				EventKey:      c.change.EventKey,
-				ScoreHome:     home,
-				ScoreAway:     away,
-			}
-			if c.change.Team != nil {
-				req.Team = *c.change.Team
-			}
-			if c.change.Detail != nil {
-				req.Player = c.change.Detail.Player
-				req.Assist = c.change.Detail.Assist
-				if req.Player == "" {
-					req.Player = c.change.Detail.PlayerIn
-				}
-			}
-			if text, err := w.commenter.Comment(ctx, req); err == nil && text != "" {
-				// 终场结语必须保留「终场哨响」前缀：客户端靠它识别终场并收束状态。
-				// 模型偶尔漏掉前缀，就补上而不是丢弃整句。
-				if c.change.Slot == "match_end" && !strings.HasPrefix(strings.TrimSpace(text), "终场哨响") {
-					text = "终场哨响，" + strings.TrimLeft(text, "，,。 ")
-				}
+		if c.change.Slot == "match_end" {
+			if fixed, ok := w.fixedClosing(sess.MatchID); ok {
+				// 固定文案优先：该场不再走模型生成。
+				copyText = fixed
+			} else if st.prewarmedText != "" {
+				// 终场必须与预热语音是同一段文字，否则缓存不命中。
+				copyText = st.prewarmedText
+			} else if text := w.commentaryText(ctx, sess, c, home, away); text != "" {
 				copyText = text
-			} else {
-				w.logger.Info("commentary.fallback", "session", sessionID, "event", c.change.EventKey)
 			}
+		} else if text := w.commentaryText(ctx, sess, c, home, away); text != "" {
+			copyText = text
 		}
 		if copyText == "" {
 			continue
@@ -595,6 +598,42 @@ func frontierFor(commentary bool, now time.Time) eligibility.Frontier {
 	return eligibility.Frontier{Source: eligibility.Unknown}
 }
 
+// commentaryText 让陪看端生成一段事件解说；未开启或生成失败时返回空串，
+// 调用方保留模板文案。终场结语统一补齐「终场哨响」前缀。
+func (w *proactiveWatcher) commentaryText(ctx context.Context, sess *source.Session, c candidate, home, away *int) string {
+	if !w.commentary || w.commenter == nil {
+		return ""
+	}
+	req := commentaryRequest{
+		MatchID:       sess.MatchID,
+		Slot:          c.change.Slot,
+		Minute:        minuteOf(c.change),
+		SupportedSide: sideOrNone(sess.SupportedSide),
+		EventKey:      c.change.EventKey,
+		ScoreHome:     home,
+		ScoreAway:     away,
+	}
+	if c.change.Team != nil {
+		req.Team = *c.change.Team
+	}
+	if c.change.Detail != nil {
+		req.Player = c.change.Detail.Player
+		req.Assist = c.change.Detail.Assist
+		if req.Player == "" {
+			req.Player = c.change.Detail.PlayerIn
+		}
+	}
+	text, err := w.commenter.Comment(ctx, req)
+	if err != nil || text == "" {
+		w.logger.Info("commentary.fallback", "session", sess.SessionID, "event", c.change.EventKey)
+		return ""
+	}
+	if c.change.Slot == "match_end" {
+		text = ensureClosingPrefix(text)
+	}
+	return text
+}
+
 // maybePrewarmClosing 在最后 5 分钟生成终场文案并预热语音；同一 replay_id 只做一次。
 func (w *proactiveWatcher) maybePrewarmClosing(ctx context.Context, sessionID string, st *proactiveState, sess *source.Session, snap *source.CompanionSnapshot) {
 	status, err := fetchReplayStatus(ctx, sess.MatchID)
@@ -608,21 +647,26 @@ func (w *proactiveWatcher) maybePrewarmClosing(ctx context.Context, sessionID st
 		return
 	}
 
-	req := commentaryRequest{
-		MatchID:       sess.MatchID,
-		Slot:          "match_end",
-		SupportedSide: sideOrNone(sess.SupportedSide),
-		EventKey:      "end:finished",
-		ScoreHome:     snap.Score.Home,
-		ScoreAway:     snap.Score.Away,
-	}
-	text, err := w.commenter.Comment(ctx, req)
-	if err != nil || text == "" {
-		w.logger.Info("closing_prewarm.text_failed", "session", sessionID, "match", sess.MatchID)
-		return
-	}
-	if !strings.HasPrefix(strings.TrimSpace(text), "终场哨响") {
-		text = "终场哨响，" + strings.TrimLeft(text, "，,。 ")
+	text, fixed := w.fixedClosing(sess.MatchID)
+	if !fixed {
+		if w.commenter == nil {
+			return
+		}
+		req := commentaryRequest{
+			MatchID:       sess.MatchID,
+			Slot:          "match_end",
+			SupportedSide: sideOrNone(sess.SupportedSide),
+			EventKey:      "end:finished",
+			ScoreHome:     snap.Score.Home,
+			ScoreAway:     snap.Score.Away,
+		}
+		var err error
+		text, err = w.commenter.Comment(ctx, req)
+		if err != nil || text == "" {
+			w.logger.Info("closing_prewarm.text_failed", "session", sessionID, "match", sess.MatchID)
+			return
+		}
+		text = ensureClosingPrefix(text)
 	}
 
 	w.mu.Lock()

@@ -204,3 +204,25 @@ func TestReplayClosingPrewarmDefaultsOff(t *testing.T) {
 		t.Fatalf("开启后应为真: %v %+v", err, cfg)
 	}
 }
+
+func TestReplayClosingCopyParsed(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("REPLAY_CLOSING_COPY", `{"m-1":"终场哨响，巴黎取胜。"}`)
+
+	cfg, err := Load("director")
+	if err != nil {
+		t.Fatalf("合法 JSON 应可加载: %v", err)
+	}
+	if got := cfg.ReplayClosingCopy["m-1"]; got != "终场哨响，巴黎取胜。" {
+		t.Fatalf("固定结语解析不对: %q", got)
+	}
+}
+
+func TestReplayClosingCopyInvalid(t *testing.T) {
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("REPLAY_CLOSING_COPY", "not-json")
+
+	if _, err := Load("director"); err == nil {
+		t.Fatal("非法 JSON 应拒绝启动")
+	}
+}

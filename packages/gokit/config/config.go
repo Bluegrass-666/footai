@@ -9,6 +9,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -91,7 +92,9 @@ type Config struct {
 
 	// 终场结语预热：默认关闭。
 	ReplayClosingPrewarm bool
-	Retention    Retention       // 保留期限参数；R4/R5 未设置为"未定"
+	// 终场结语固定文案：match_id → 文案；设置后该场不再走模型生成。
+	ReplayClosingCopy map[string]string
+	Retention         Retention // 保留期限参数；R4/R5 未设置为"未定"
 }
 
 // Load 读取并校验配置。返回错误时调用方应以退出码 2 结束。
@@ -178,6 +181,13 @@ func Load(service string) (*Config, error) {
 			return nil, fmt.Errorf("REPLAY_CLOSING_PREWARM=%q 不是布尔值，允许: true/false/1/0/yes/no", raw)
 		}
 		cfg.ReplayClosingPrewarm = v
+	}
+	if raw := strings.TrimSpace(os.Getenv("REPLAY_CLOSING_COPY")); raw != "" {
+		var copyByMatch map[string]string
+		if err := json.Unmarshal([]byte(raw), &copyByMatch); err != nil {
+			return nil, fmt.Errorf("REPLAY_CLOSING_COPY 不是 JSON 对象（match_id → 文案）: %v", err)
+		}
+		cfg.ReplayClosingCopy = copyByMatch
 	}
 	if raw := strings.TrimSpace(os.Getenv("REPLAY_RESET_BEFORE_START")); raw != "" {
 		v, err := parseBool(raw)

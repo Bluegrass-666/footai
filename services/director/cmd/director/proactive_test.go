@@ -209,3 +209,20 @@ func TestProactiveCopyFollowsSupportedSide(t *testing.T) {
 		t.Fatalf("更正不应带情绪: %s", got)
 	}
 }
+
+func TestFixedClosingCopy(t *testing.T) {
+	w := &proactiveWatcher{closingCopy: map[string]string{"m-1": "阿森纳遗憾离场。"}}
+	got, ok := w.fixedClosing("m-1")
+	if !ok || got != "终场哨响，阿森纳遗憾离场。" {
+		t.Fatalf("固定结语应补齐前缀，得到 %q %v", got, ok)
+	}
+	if _, ok := w.fixedClosing("m-2"); ok {
+		t.Fatal("没有配置的场次不应命中")
+	}
+
+	exact := "终场哨响，两队难分高下，比赛拖入点球大战。"
+	w2 := &proactiveWatcher{closingCopy: map[string]string{"m-1": exact}}
+	if got, _ := w2.fixedClosing("m-1"); got != exact {
+		t.Fatalf("已有前缀的文案不应改动，得到 %q", got)
+	}
+}
