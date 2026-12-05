@@ -149,6 +149,41 @@ class _HonorCabinetPageState extends State<HonorCabinetPage> {
                                       excludeFromSemantics: true,
                                     ),
                                   ),
+                                  // 右上角留白处的「知乎」金色字标，纯装饰。
+                                  Positioned(
+                                    left: w * 0.66,
+                                    top: h * 0.155 -
+                                        (w * 0.30 * 682 / 1190) / 2,
+                                    width: w * 0.30,
+                                    child: Image.asset(
+                                      'assets/stage/zhi_hu.png',
+                                      fit: BoxFit.contain,
+                                      excludeFromSemantics: true,
+                                    ),
+                                  ),
+                                  // 右侧格栅板上方的小吉祥物，纯装饰。
+                                  Positioned(
+                                    left: w * 0.7085,
+                                    top: h * 0.325,
+                                    width: w * 0.105,
+                                    child: Image.asset(
+                                      'assets/stage/mascot.png',
+                                      fit: BoxFit.contain,
+                                      excludeFromSemantics: true,
+                                    ),
+                                  ),
+                                  // 右侧下层隔板上的「深圳大学」紫色字标，纯装饰。
+                                  Positioned(
+                                    left: w * 0.665,
+                                    top: h * 0.710 +
+                                        (w * 0.28 / 3.53) / 2,
+                                    width: w * 0.28,
+                                    child: Image.asset(
+                                      'assets/stage/szu.png',
+                                      fit: BoxFit.contain,
+                                      excludeFromSemantics: true,
+                                    ),
+                                  ),
                                   for (var i = 0;
                                       i < kHonorMedals.length;
                                       i++)
