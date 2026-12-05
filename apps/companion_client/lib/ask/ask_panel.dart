@@ -283,6 +283,32 @@ class AskPanelState extends State<AskPanel> {
     return done.future.then((_) => true);
   }
 
+  /// 播报进场欢迎语，返回是否真正开始出声。
+  ///
+  /// 浏览器拒绝自动播放时返回 false，调用方可以留到第一次触摸再试。
+  Future<bool> speakGreeting(
+    String text, {
+    required String turnId,
+    required int controlVersion,
+    required int factVersion,
+  }) {
+    final chunks = _speechChunks(text);
+    if (chunks.isEmpty) return Future<bool>.value(false);
+    final result = Completer<bool>();
+    for (var i = 0; i < chunks.length; i++) {
+      _systemJobs.add(_SystemSpeechJob(
+        chunks[i],
+        '$turnId-$i',
+        controlVersion,
+        factVersion,
+        null,
+        result: i == 0 ? result : null,
+      ));
+    }
+    unawaited(_pumpSystemSpeech());
+    return result.future.timeout(const Duration(seconds: 15), onTimeout: () => false);
+  }
+
   /// 单条队列：当前段在播时，下一段已在合成，跨事件也无合成等待。
   Future<void> _pumpSystemSpeech() async {
     if (_systemSpeaking) return;
@@ -308,7 +334,12 @@ class AskPanelState extends State<AskPanel> {
                 factVersion: _systemJobs.first.factVersion,
               );
         if (speechId != null && !_audioRevoked) {
-          await _playSystemAudio(speechId);
+          final played = await _playSystemAudio(speechId);
+          if (job.result != null && !job.result!.isCompleted) {
+            job.result!.complete(played);
+          }
+        } else if (job.result != null && !job.result!.isCompleted) {
+          job.result!.complete(false);
         }
         if (job.done != null && !job.done!.isCompleted) job.done!.complete();
       }
@@ -397,20 +428,41 @@ class AskPanelState extends State<AskPanel> {
   }
 
   /// 播完一段；30 秒兜底，避免单段异常卡住整个队列。
-  Future<void> _playSystemAudio(String speechId) async {
+  ///
+  /// 返回是否真正开始出声：浏览器拒绝自动播放时返回 false。
+  Future<bool> _playSystemAudio(String speechId) async {
     final done = Completer<void>();
+    final started = Completer<bool>();
     _systemSpeechDone = done;
     void settle() {
       if (!done.isCompleted) done.complete();
     }
 
+    void startedOk() {
+      if (!started.isCompleted) started.complete(true);
+    }
+
+    void startedFail() {
+      if (!started.isCompleted) started.complete(false);
+    }
+
     try {
       await _player.play(
         speechAudioUrl(speechId, widget.sessionId),
-        onEnded: settle,
-        onError: settle,
+        onPlaying: startedOk,
+        onEnded: () {
+          startedOk();
+          settle();
+        },
+        onError: () {
+          startedFail();
+          settle();
+        },
       );
+      final ok =
+          await started.future.timeout(const Duration(seconds: 10), onTimeout: () => false);
       await done.future.timeout(const Duration(seconds: 30), onTimeout: () {});
+      return ok;
     } finally {
       _systemSpeechDone = null;
     }
@@ -877,12 +929,16 @@ class _SystemSpeechJob {
     this.turnId,
     this.controlVersion,
     this.factVersion,
-    this.done,
-  );
+    this.done, {
+    this.result,
+  });
 
   final String text;
   final String turnId;
   final int controlVersion;
   final int factVersion;
   final Completer<void>? done;
+
+  /// 只给欢迎语用：第一段是否真正开始出声。
+  final Completer<bool>? result;
 }

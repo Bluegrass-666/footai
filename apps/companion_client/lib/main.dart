@@ -1668,24 +1668,26 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
 
   bool _greetingSpoken = false;
 
-  /// 进场后的第一次触摸/点击时念欢迎语。
+  /// 进房就念欢迎语；浏览器拦下自动播放时，留到第一次触摸再试。
   ///
-  /// 浏览器要求音频由用户手势触发；进房是导航跳转，进房瞬间的播放会被自动播放策略拦掉。
-  /// 所以挂在第一次交互上，保证出声；同一场只念一次。
-  void _maybeSpeakGreeting() {
+  /// 先解锁播放器再合成；如果第一段没有真正出声（自动播放被拦），
+  /// 把 _greetingSpoken 复位，由第一次手势重试。同一场只念一次。
+  Future<void> _speakGreeting() async {
     if (_greetingSpoken) return;
     if (!mounted || _session.ended || _session.quiet || _session.textOnly) return;
     final panel = _askKey.currentState;
     if (panel == null) return;
-    // 在同一个手势里先解锁播放器（播静音），否则之后合成的音频会被自动播放策略拦掉。
     panel.unlockAudio();
     _greetingSpoken = true;
-    unawaited(panel.speakSystemText(
+    final played = await panel.speakGreeting(
       _greetingText,
       turnId: 'greeting-${_session.id}',
       controlVersion: _session.controlVersion,
       factVersion: _snapshot?.version ?? 0,
-    ));
+    );
+    if (!played && mounted) {
+      _greetingSpoken = false;
+    }
   }
 
   /// 进房的第一句话：气泡显示与语音说的是同一句。
@@ -1962,11 +1964,11 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     if (!_session.ended) {
       unawaited(_loadReplayStatus());
     }
-    // 默认开声音时，进房后尝试解锁播放器；浏览器仍可能在首次手势前拦截。
-    // 解锁后立刻让角色说进场的第一句话；用户选了安静或仅文字就不出声。
+    // 默认开声音时，进房后立刻念第一句话；安静、仅文字或已结束不出声。
+    // 浏览器若拦截自动播放，第一次触摸/点击时会自动重试。
     if (!_session.textOnly) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _askKey.currentState?.unlockAudio();
+        unawaited(_speakGreeting());
       });
     }
     // CP5a：舞台可见性首次读取；失败时保持默认 static。
@@ -2456,7 +2458,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     return Scaffold(
       backgroundColor: const Color(0xFF0B0F17),
       body: Listener(
-        onPointerDown: (_) => _maybeSpeakGreeting(),
+        onPointerDown: (_) => unawaited(_speakGreeting()),
         child: SafeArea(
         child: Center(
           child: ConstrainedBox(
