@@ -1573,6 +1573,8 @@ class RoomPage extends StatefulWidget {
     this.announcer,
     this.stageController,
     this.replayClient,
+    this.deliveryFetcher,
+    this.deliveryAck,
   });
 
   final MatchInfo match;
@@ -1598,6 +1600,11 @@ class RoomPage extends StatefulWidget {
 
   /// 启动回放用的 HTTP 客户端；测试注入，生产用默认客户端。
   final http.Client? replayClient;
+
+  /// 投递列表与送达核对；测试注入，生产走 director。
+  final Future<List<ProactiveAction>> Function(String sessionId)? deliveryFetcher;
+  final Future<bool> Function(String sessionId, ProactiveAction action)?
+      deliveryAck;
 
   @override
   State<RoomPage> createState() => _RoomPageState();
@@ -1753,6 +1760,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   Timer? _matchEndTimer;
   final List<_BubbleItem> _bubbleQueue = [];
   String? _bubbleText;
+
   bool _bubbleBusy = false;
   final Set<String> _proactiveSeen = {};
 
@@ -1788,9 +1796,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   /// 先 setState 会命中 defunct 断言，所以先摘监听再置关闭。
   void _startProactivePolling() {
     _proactiveTimer?.cancel();
-    if (!_session.allowProactive || _session.ended) {
-      return;
-    }
+    // 主动提醒看会话授权；回放解说以「用户点了回放」为授权。
+    if (_session.ended) return;
+    if (!_session.allowProactive && _replay == _ReplayPhase.idle) return;
     _proactiveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       unawaited(_pollProactive());
     });
@@ -1798,10 +1806,17 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   }
 
   Future<void> _pollProactive() async {
-    if (!mounted || _session.ended || !_session.allowProactive) {
+    if (!mounted || _session.ended) {
       return;
     }
-    final actions = await fetchDeliveries(_session.id, baseUrl: kDirectorBase);
+    // 主动提醒要会话授权；回放解说以「用户点了回放」为授权。
+    final commentaryMode = _replay != _ReplayPhase.idle;
+    if (!_session.allowProactive && !commentaryMode) {
+      return;
+    }
+    final actions = widget.deliveryFetcher != null
+        ? await widget.deliveryFetcher!(_session.id)
+        : await fetchDeliveries(_session.id, baseUrl: kDirectorBase);
     // 服务端按创建时间倒序返回；播报要按发生顺序，从最早的开始。
     final ordered = [...actions]
       ..sort((a, b) {
@@ -1813,11 +1828,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       final copy = a.copy?.trim() ?? '';
       if (copy.isEmpty || _proactiveSeen.contains(a.actionId)) continue;
       _proactiveSeen.add(a.actionId);
-      final delivered = await deliverAction(
-        _session.id,
-        a,
-        baseUrl: kDirectorBase,
-      );
+      final delivered = widget.deliveryAck != null
+          ? await widget.deliveryAck!(_session.id, a)
+          : await deliverAction(_session.id, a, baseUrl: kDirectorBase);
       if (!delivered || !mounted) continue;
       _bubbleQueue.add(_BubbleItem(
         copy: copy,
@@ -1978,6 +1991,8 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       if (!mounted) return;
       if (resp.statusCode == 200 || resp.statusCode == 409) {
         setState(() => _replay = _ReplayPhase.playing);
+        // 点了回放就开始接收解说投递。
+        _startProactivePolling();
         return;
       }
       _replayStartFailed();
@@ -2545,6 +2560,7 @@ class _HeroStage extends StatelessWidget {
   final String bubble;
   final Widget stage;
   final bool ended;
+
 
   @override
   Widget build(BuildContext context) {

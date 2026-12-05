@@ -16,6 +16,16 @@
       }
     },
     {
+      "at_minute": 8,
+      "slot": "referee_decision",
+      "payload": {
+        "team": "away",
+        "minute": 8,
+        "decision": "var_review",
+        "event_key": "liv-d1"
+      }
+    },
+    {
       "at_minute": 10,
       "slot": "goal_event",
       "payload": {
@@ -33,6 +43,17 @@
         "minute": 13,
         "player": "弗洛里安·维尔茨",
         "event_key": "liv-g2"
+      }
+    },
+    {
+      "at_minute": 22,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 22,
+        "player_in": "哈里·马奎尔",
+        "player_out": "布赖恩·姆贝乌莫",
+        "event_key": "liv-s1"
       }
     },
     {
@@ -56,6 +77,39 @@
       }
     },
     {
+      "at_minute": 46,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 46,
+        "player_in": "约书亚·齐尔克泽",
+        "player_out": "马特乌斯·库尼亚",
+        "event_key": "liv-s2"
+      }
+    },
+    {
+      "at_minute": 65,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 65,
+        "player_in": "梅森·芒特",
+        "player_out": "尤里·蒂勒曼斯",
+        "event_key": "liv-s3"
+      }
+    },
+    {
+      "at_minute": 65,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 65,
+        "player_in": "努赛尔·马兹拉维",
+        "player_out": "帕特里克·多尔古",
+        "event_key": "liv-s4"
+      }
+    },
+    {
       "at_minute": 66,
       "slot": "goal_event",
       "payload": {
@@ -63,6 +117,39 @@
         "minute": 66,
         "player": "里奥·恩古莫哈",
         "event_key": "liv-g3"
+      }
+    },
+    {
+      "at_minute": 73,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 73,
+        "player_in": "维克托·穆尼奥斯",
+        "player_out": "布拉德利·巴尔科拉",
+        "event_key": "liv-s5"
+      }
+    },
+    {
+      "at_minute": 73,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 73,
+        "player_in": "特雷·尼奥尼",
+        "player_out": "亚历克西斯·麦卡利斯特",
+        "event_key": "liv-s6"
+      }
+    },
+    {
+      "at_minute": 78,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 78,
+        "player_in": "杰里米·弗林蓬",
+        "player_out": "里奥·恩古莫哈",
+        "event_key": "liv-s7"
       }
     },
     {
@@ -74,6 +161,39 @@
         "player": "维克托·穆尼奥斯",
         "event_key": "liv-g4",
         "assist": "弗洛里安·维尔茨"
+      }
+    },
+    {
+      "at_minute": 86,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 86,
+        "player_in": "乔·戈麦斯",
+        "player_out": "罗纳德·阿劳霍",
+        "event_key": "liv-s8"
+      }
+    },
+    {
+      "at_minute": 86,
+      "slot": "substitution",
+      "payload": {
+        "team": "home",
+        "minute": 86,
+        "player_in": "刘易斯·库马斯",
+        "player_out": "亚历山大·伊萨克",
+        "event_key": "liv-s9"
+      }
+    },
+    {
+      "at_minute": 87,
+      "slot": "substitution",
+      "payload": {
+        "team": "away",
+        "minute": 87,
+        "player_in": "安德烈·桑托斯",
+        "player_out": "科比·梅努",
+        "event_key": "liv-s10"
       }
     },
     {

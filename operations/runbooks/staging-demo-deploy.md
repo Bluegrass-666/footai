@@ -356,3 +356,14 @@ pkill -f "fc/bin/fact[s]"; pkill -f "fc/bin/gatewa[y]"; bash /hy-tmp/fc/start-st
 **不会**触发第二次重置。
 
 边界：这是演示库的破坏性操作，没有墓碑、不可恢复。生产环境 MUST NOT 开启。
+
+## 10. 回放事件解说（`REPLAY_COMMENTARY`）
+
+点「点击回放」后，回放期间每出现一个已确认事件，director 产出一条解说投递：
+黑框显示「分钟 + 解说」，角色把同一句念出来；主队进球偏喜悦，客队进球偏安慰。
+
+- 生成在 companion（`POST /v1/commentary`，800ms 超时），失败自动降级为确定性文案。
+- 与 `FEATURE_PROACTIVE_COMPANION` 无关：以「用户点了回放」为授权；会话 `allow_proactive`
+  为 false 也照常解说。安静/仅文字/结束/删除仍然优先。
+- 关闭：把 `REPLAY_COMMENTARY` 置回 `false` 并重启 companion 与 director。
+- 已知限制：用「有新事件到达」判定回放中；将来接真实赛事流时必须改成显式回放模式。

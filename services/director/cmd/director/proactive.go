@@ -48,17 +48,23 @@ type proactiveWatcher struct {
 	dst    *delivery.Store
 	src    *source.Client
 	logger *slog.Logger
+	// 回放解说：与主动提醒并列的另一条路径，由 REPLAY_COMMENTARY 控制，
+	// 不以 allow_proactive 为授权（用户点击回放即授权）。
+	commentary bool
+	commenter  *commentaryClient
 
 	mu       sync.Mutex
 	sessions map[string]*proactiveState
 }
 
-func newProactiveWatcher(dst *delivery.Store, src *source.Client, logger *slog.Logger) *proactiveWatcher {
+func newProactiveWatcher(dst *delivery.Store, src *source.Client, logger *slog.Logger, commentary bool, commenter *commentaryClient) *proactiveWatcher {
 	return &proactiveWatcher{
-		dst:      dst,
-		src:      src,
-		logger:   logger,
-		sessions: map[string]*proactiveState{},
+		dst:        dst,
+		src:        src,
+		logger:     logger,
+		commentary: commentary,
+		commenter:  commenter,
+		sessions:   map[string]*proactiveState{},
 	}
 }
 
@@ -113,7 +119,7 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 		w.forget(sessionID)
 		return
 	}
-	if !sess.AllowProactive {
+	if !sess.AllowProactive && !w.commentary {
 		_, _ = w.dst.CancelSession(ctx, sessionID, "proactive_off")
 		return
 	}
@@ -172,6 +178,12 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 	for _, k := range sess.ProactiveKinds {
 		allowed[k] = true
 	}
+	if w.commentary {
+		// 回放解说覆盖每个事件，不看会话的主动提醒分类授权。
+		for _, k := range []string{"goal", "key_decision", "card", "substitution", "stage", "correction"} {
+			allowed[k] = true
+		}
+	}
 	cands := make([]candidate, 0, len(fresh))
 	for _, ch := range fresh {
 		c, ok := classify(ch, allowed)
@@ -220,7 +232,7 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 			ControlVersion:   sess.ControlVersion,
 			State:            eligibility.State(sess.State),
 			Quiet:            false,
-			Frontier:         eligibility.Frontier{Source: eligibility.Unknown},
+			Frontier:         frontierFor(w.commentary, now),
 			SourceHealthy:    true,
 			Class:            eligibility.ClassKeyFact,
 			ExpiresAt:        now.Add(proactiveTTL),
@@ -240,6 +252,37 @@ func (w *proactiveWatcher) tick(ctx context.Context, sessionID string) {
 			home, away = &h, &a
 		}
 		copyText := proactiveCopyForSide(c.change, home, away, sess.SupportedSide)
+		if w.commentary && w.commenter != nil {
+			req := commentaryRequest{
+				MatchID:       sess.MatchID,
+				Slot:          c.change.Slot,
+				Minute:        minuteOf(c.change),
+				SupportedSide: sideOrNone(sess.SupportedSide),
+				EventKey:      c.change.EventKey,
+				ScoreHome:     home,
+				ScoreAway:     away,
+			}
+			if c.change.Team != nil {
+				req.Team = *c.change.Team
+			}
+			if c.change.Detail != nil {
+				req.Player = c.change.Detail.Player
+				req.Assist = c.change.Detail.Assist
+				if req.Player == "" {
+					req.Player = c.change.Detail.PlayerIn
+				}
+			}
+			if text, err := w.commenter.Comment(ctx, req); err == nil && text != "" {
+				// 终场结语必须保留「终场哨响」前缀：客户端靠它识别终场并收束状态。
+				// 模型偶尔漏掉前缀，就补上而不是丢弃整句。
+				if c.change.Slot == "match_end" && !strings.HasPrefix(strings.TrimSpace(text), "终场哨响") {
+					text = "终场哨响，" + strings.TrimLeft(text, "，,。 ")
+				}
+				copyText = text
+			} else {
+				w.logger.Info("commentary.fallback", "session", sessionID, "event", c.change.EventKey)
+			}
+		}
 		if copyText == "" {
 			continue
 		}
@@ -326,7 +369,28 @@ func classify(ch source.RecentChange, allowed map[string]bool) (candidate, bool)
 	return candidate{}, false
 }
 
-const matchEndCopy = "终场哨响，比赛落下帷幕。双方拼满 90 分钟，有攻势、有对抗，也留下了不少精彩瞬间。胜负已定，但场上每一次奔跑与拼抢都值得肯定。感谢两队为我们带来这场精彩对决，我们下场再见！"
+// 终场结语约 30 字，按主队胜负给不同态度；必须以「终场哨响」开头，
+// 客户端靠这个前缀识别终场并收束回放状态。
+const (
+	matchEndHomeWinCopy  = "终场哨响，主队今天踢得真好，传接配合默契，攻防都踢出了气势，这场胜利看得太过瘾了！"
+	matchEndHomeLoseCopy = "终场哨响，主队这场有些可惜，拼到最后还是差一点，别灰心，下一场再把胜利拿回来。"
+	matchEndDrawCopy     = "终场哨响，双方都拼到了最后，节奏紧凑、对抗激烈，这场平局同样看得人热血沸腾。"
+)
+
+// matchEndCopyFor 按主队胜/负/平给出结语；比分未知时用中性版本。
+func matchEndCopyFor(home, away *int) string {
+	if home == nil || away == nil {
+		return matchEndDrawCopy
+	}
+	switch {
+	case *home > *away:
+		return matchEndHomeWinCopy
+	case *home < *away:
+		return matchEndHomeLoseCopy
+	default:
+		return matchEndDrawCopy
+	}
+}
 
 // proactiveCopyForSide 在事实文案外加一层情绪：只对已确认进球生效，
 // 事实片段仍由 proactiveCopyFor 从快照生成，偏好不参与比分或归属。
@@ -347,7 +411,7 @@ func proactiveCopyForSide(ch source.RecentChange, home, away *int, side *string)
 
 func proactiveCopyFor(ch source.RecentChange, home, away *int) string {
 	if ch.Slot == "match_end" && ch.Status == "confirmed" {
-		return matchEndCopy
+		return matchEndCopyFor(home, away)
 	}
 	switch ch.Status {
 	case "corrected":
@@ -476,4 +540,28 @@ func scoreByGoal(cands []candidate, home, away *int) map[string][2]int {
 		}
 	}
 	return out
+}
+
+// minuteOf 取出事件分钟；缺省按 0 处理（解说仍可生成）。
+func minuteOf(ch source.RecentChange) int {
+	if ch.Minute != nil {
+		return *ch.Minute
+	}
+	return 0
+}
+
+func sideOrNone(side *string) string {
+	if side == nil || *side == "" {
+		return "none"
+	}
+	return *side
+}
+
+// frontierFor 给回放解说一个已知前沿：用户此刻就在看这场的已确认事实，
+// 不涉及任何未来事件。主动提醒沿用原来的"未知"保守口径。
+func frontierFor(commentary bool, now time.Time) eligibility.Frontier {
+	if commentary {
+		return eligibility.Frontier{Source: eligibility.FromSession, At: now}
+	}
+	return eligibility.Frontier{Source: eligibility.Unknown}
 }

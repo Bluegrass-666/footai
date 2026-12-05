@@ -97,6 +97,11 @@ func main() {
 		Features:        cfg.Features,
 	}).Register(mux)
 
+	if cfg.ReplayCommentary {
+		mux.HandleFunc("POST /v1/commentary", handleCommentary(newCommentaryGenerator(completer, mode), logger))
+		logger.Info("回放解说已开启")
+	}
+
 	httpapi.New(httpapi.Config{
 		Store:    st,
 		Sessions: gatewayclient.New(gatewayURL),

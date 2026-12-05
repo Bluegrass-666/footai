@@ -85,6 +85,9 @@ type Config struct {
 
 	// 回放前重置本场（演示专用）：默认关闭。
 	ReplayResetBeforeStart bool
+
+	// 回放事件解说：默认关闭；与 FEATURE_* 无关。
+	ReplayCommentary bool
 	Retention    Retention       // 保留期限参数；R4/R5 未设置为"未定"
 }
 
@@ -158,6 +161,13 @@ func Load(service string) (*Config, error) {
 	cfg.ReplayAdminToken = strings.TrimSpace(os.Getenv("REPLAY_ADMIN_TOKEN"))
 	if cfg.ReplayAdminEnabled && cfg.ReplayAdminToken == "" {
 		return nil, errors.New("REPLAY_ADMIN_ENABLED=true 需要 REPLAY_ADMIN_TOKEN")
+	}
+	if raw := strings.TrimSpace(os.Getenv("REPLAY_COMMENTARY")); raw != "" {
+		v, err := parseBool(raw)
+		if err != nil {
+			return nil, fmt.Errorf("REPLAY_COMMENTARY=%q 不是布尔值，允许: true/false/1/0/yes/no", raw)
+		}
+		cfg.ReplayCommentary = v
 	}
 	if raw := strings.TrimSpace(os.Getenv("REPLAY_RESET_BEFORE_START")); raw != "" {
 		v, err := parseBool(raw)

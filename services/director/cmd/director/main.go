@@ -96,10 +96,17 @@ func main() {
 	// 读取与用户主动取消/送达核对不需要管理令牌：它们只作用于本会话。
 	// PR-1：主动提醒只在部署开关打开时运行；用户授权仍在会话级判定。
 	var proactive *proactiveWatcher
-	if cfg.Features["feature_proactive_companion"] {
-		proactive = newProactiveWatcher(dst, src2(cfg), logger)
+	if cfg.Features["feature_proactive_companion"] || cfg.ReplayCommentary {
+		var commenter *commentaryClient
+		if cfg.ReplayCommentary {
+			commenter = newCommentaryClient()
+			logger.Info("回放解说已开启：按事件产出解说")
+		}
+		proactive = newProactiveWatcher(dst, src2(cfg), logger, cfg.ReplayCommentary, commenter)
 		go proactive.Run(context.Background())
-		logger.Info("主动提醒已启用：等待会话授权与已确认进球")
+		if cfg.Features["feature_proactive_companion"] {
+			logger.Info("主动提醒已启用：等待会话授权与已确认进球")
+		}
 	}
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/deliveries", handleList(dst, src2(cfg), proactive, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/deliveries/{action_id}/cancel", handleCancel(dst, logger))

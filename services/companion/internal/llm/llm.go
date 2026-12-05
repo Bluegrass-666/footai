@@ -435,3 +435,45 @@ func userPrompt(req Request) string {
 	return base + "\n\n可以引用的已保存内容（只在与本场问题直接相关时使用，不得据此推断其它信息）：\n" +
 		strings.Join(items, "\n")
 }
+
+// CompleteChat 是一次最小对话调用：只喂 system + user，返回纯文本。
+//
+// 用途是回放解说这类"说一句话"的场景：不参与回合裁决，也不解析结构化回复。
+func (c *Client) CompleteChat(ctx context.Context, system, user string, temperature float64) (string, error) {
+	payload, err := json.Marshal(chatRequest{
+		Model: c.model,
+		Messages: []chatMessage{
+			{Role: "system", Content: system},
+			{Role: "user", Content: user},
+		},
+		Temperature: temperature,
+		MaxTokens:   96,
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
+	}
+	var out chatResponse
+	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 64<<10)).Decode(&out); err != nil {
+		return "", err
+	}
+	if len(out.Choices) == 0 {
+		return "", fmt.Errorf("%w: 空响应", ErrUnavailable)
+	}
+	return out.Choices[0].Message.Content, nil
+}

@@ -85,7 +85,7 @@ func TestProactiveCopy(t *testing.T) {
 	}
 
 	end := source.RecentChange{Slot: "match_end", Status: "confirmed"}
-	if got := proactiveCopyFor(end, intPtr(4), intPtr(6)); got != matchEndCopy {
+	if got := proactiveCopyFor(end, intPtr(4), intPtr(6)); got != matchEndHomeLoseCopy {
 		t.Fatalf("终场结语不对: %s", got)
 	}
 

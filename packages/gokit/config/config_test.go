@@ -155,3 +155,31 @@ func TestReplayResetWithAdminEnabled(t *testing.T) {
 		t.Fatalf("两个开关都应为真: %+v", cfg)
 	}
 }
+
+// 回放解说开关：默认关闭；与 FEATURE_PROACTIVE_COMPANION 无关。
+
+func TestReplayCommentaryDefaultsOffAndIndependent(t *testing.T) {
+	t.Setenv("APP_ENV", "staging")
+	t.Setenv("REPLAY_COMMENTARY", "")
+	t.Setenv("FEATURE_PROACTIVE_COMPANION", "false")
+
+	cfg, err := Load("director")
+	if err != nil {
+		t.Fatalf("应可加载: %v", err)
+	}
+	if cfg.ReplayCommentary {
+		t.Fatal("REPLAY_COMMENTARY 未设置时必须为 false")
+	}
+
+	t.Setenv("REPLAY_COMMENTARY", "true")
+	cfg, err = Load("director")
+	if err != nil {
+		t.Fatalf("应可加载: %v", err)
+	}
+	if !cfg.ReplayCommentary {
+		t.Fatal("REPLAY_COMMENTARY=true 时应为真")
+	}
+	if cfg.Features["feature_proactive_companion"] {
+		t.Fatal("回放解说不得改动 FEATURE_PROACTIVE_COMPANION")
+	}
+}
