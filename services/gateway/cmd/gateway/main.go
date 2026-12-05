@@ -107,8 +107,10 @@ func main() {
 		Features:        cfg.Features,
 	}).Register(mux)
 
+	// 回放代理在开关开启时才创建；结束本场时用它停掉本场回放。
+	var replayProxy *replayProxy
+
 	mux.HandleFunc("POST /v1/watch-sessions", handleCreateSession(st, logger))
-	mux.HandleFunc("POST /v1/watch-sessions/{id}/end", handleEndSession(st, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/pause", handleSetPaused(st, true, logger))
 	mux.HandleFunc("POST /v1/watch-sessions/{id}/resume", handleSetPaused(st, false, logger))
 	mux.HandleFunc("PATCH /v1/watch-sessions/{id}/controls", handleUpdateControls(st, logger))
@@ -120,11 +122,12 @@ func main() {
 	mux.HandleFunc("GET /v1/watch-sessions/{id}/snapshot", handleSessionSnapshot(st, factsclient.New(factsBaseURL()), logger))
 	// 受控回放：只在开关开启时注册；未开启时路由不存在（404）。
 	if cfg.ReplayAdminEnabled {
-		replayProxy := newReplayProxy(st, logger)
+		replayProxy = newReplayProxy(st, logger)
 		mux.HandleFunc("POST /v1/watch-sessions/{id}/replay", replayProxy.handleStart)
 		mux.HandleFunc("GET /v1/watch-sessions/{id}/replay", replayProxy.handleStatus)
 		logger.Info("房间回放入口已注册")
 	}
+	mux.HandleFunc("POST /v1/watch-sessions/{id}/end", handleEndSession(st, logger, replayProxy))
 
 	// 通用反馈/举报是用户权利入口，不受关系/身份能力开关影响。
 	mux.HandleFunc("POST /v1/feedback", handleCreateFeedback(st, logger))
@@ -206,7 +209,7 @@ func handleCreateSession(st *store.Store, logger *slog.Logger) http.HandlerFunc 
 	}
 }
 
-func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
+func handleEndSession(st *store.Store, logger *slog.Logger, replay *replayProxy) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := sessionBound(w, r)
 		if !ok {
@@ -222,6 +225,8 @@ func handleEndSession(st *store.Store, logger *slog.Logger) http.HandlerFunc {
 				"暂时无法结束本场，请稍后再试")
 			return
 		}
+		// 结束本场也停止本场回放：之后重进应回到 0:0 的全新状态。
+		replay.stopReplay(r.Context(), sess.MatchID)
 		// 重复调用返回同一 ended 结果，状态码保持 200
 		writeSession(w, http.StatusOK, sess)
 	}

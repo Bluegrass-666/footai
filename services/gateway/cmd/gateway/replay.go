@@ -151,3 +151,27 @@ func (p *replayProxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(payload)
 }
+
+// stopReplay 停止某场正在运行的回放；结束本场时调用，失败只记日志。
+func (p *replayProxy) stopReplay(ctx context.Context, matchID string) {
+	if p == nil || matchID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		p.factsURL+"/v1/admin/replays/"+url.PathEscape(matchID)+"/cancel", nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("X-Admin-Token", p.token)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		p.logger.Warn("停止回放失败", "match_id", matchID, "err", err.Error())
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusNotFound {
+		p.logger.Warn("停止回放返回异常状态", "match_id", matchID, "status", resp.StatusCode)
+	}
+}

@@ -43,9 +43,10 @@ type Runner struct {
 }
 
 type runState struct {
-	info Info
-	done bool
-	err  error
+	info   Info
+	done   bool
+	err    error
+	cancel context.CancelFunc
 }
 
 // NewRunner 创建运行器；limit<=0 时取默认值 2。
@@ -103,7 +104,8 @@ func (r *Runner) StartWithReset(ctx context.Context, script *Script, ops []Opera
 		MatchID:   script.MatchExternalID,
 		StartedAt: r.now(),
 	}
-	state := &runState{info: info}
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	state := &runState{info: info, cancel: cancelRun}
 	r.runs[script.MatchExternalID] = state
 	r.mu.Unlock()
 
@@ -116,12 +118,12 @@ func (r *Runner) StartWithReset(ctx context.Context, script *Script, ops []Opera
 		}
 	}
 
-	go r.run(state, script, ops, speed, apply, onFinish)
+	go r.run(runCtx, state, script, ops, speed, apply, onFinish)
 	return info, nil
 }
 
-func (r *Runner) run(state *runState, script *Script, ops []Operation, speed float64, apply ApplyFunc, onFinish func(Info, error)) {
-	err := r.execute(script, ops, speed, apply)
+func (r *Runner) run(ctx context.Context, state *runState, script *Script, ops []Operation, speed float64, apply ApplyFunc, onFinish func(Info, error)) {
+	err := r.execute(ctx, script, ops, speed, apply)
 
 	r.mu.Lock()
 	state.done = true
@@ -133,11 +135,20 @@ func (r *Runner) run(state *runState, script *Script, ops []Operation, speed flo
 	}
 }
 
-func (r *Runner) execute(script *Script, ops []Operation, speed float64, apply ApplyFunc) error {
+func (r *Runner) execute(ctx context.Context, script *Script, ops []Operation, speed float64, apply ApplyFunc) error {
 	started := time.Now()
 	for i, batch := range Batches(ops) {
 		if wait := batchDelay(started, batch[0].AtMinute, speed); wait > 0 {
-			time.Sleep(wait)
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err := apply(ctx, script, batch)
@@ -176,4 +187,16 @@ func (r *Runner) Status(matchID string) (Info, bool) {
 		return Info{}, false
 	}
 	return st.info, true
+}
+
+// Cancel 停止某场正在运行的回放；没有在跑时返回 false。
+func (r *Runner) Cancel(matchID string) bool {
+	r.mu.Lock()
+	st, ok := r.runs[matchID]
+	r.mu.Unlock()
+	if !ok || st.done || st.cancel == nil {
+		return false
+	}
+	st.cancel()
+	return true
 }

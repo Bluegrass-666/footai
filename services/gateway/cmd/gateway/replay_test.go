@@ -199,3 +199,27 @@ func TestReplayProxyStatusRequiresSession(t *testing.T) {
 		t.Fatalf("缺会话头应 400，实际 %d", rec.Code)
 	}
 }
+
+func TestEndSessionStopsReplay(t *testing.T) {
+	var called bool
+	facts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/cancel") {
+			called = true
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer facts.Close()
+
+	p := newTestProxy(t, fakeSessions{}, facts)
+	p.stopReplay(context.Background(), "m-1")
+	if !called {
+		t.Fatal("结束本场应调用停止回放")
+	}
+}
+
+func TestStopReplayNoopWithoutProxy(t *testing.T) {
+	var p *replayProxy
+	p.stopReplay(context.Background(), "m-1") // 不 panic 即可
+}

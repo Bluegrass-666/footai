@@ -293,3 +293,21 @@ func (h *replayAdmin) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, status)
 }
+
+// handleCancel 停止本场正在运行的回放（结束本场时由 gateway 调用）。
+func (h *replayAdmin) handleCancel(w http.ResponseWriter, r *http.Request) {
+	matchID := strings.TrimSpace(r.PathValue("match_id"))
+	if matchID == "" {
+		httpx.WriteError(w, r, http.StatusBadRequest, "bad_request", "缺少场次")
+		return
+	}
+	if !h.runner.Cancel(matchID) {
+		httpx.WriteError(w, r, http.StatusNotFound, "replay_not_found", "这场没有正在运行的回放")
+		return
+	}
+	h.mu.Lock()
+	delete(h.runs, matchID)
+	h.mu.Unlock()
+	h.logger.Info("回放已停止", "match_id", matchID)
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"match_id": matchID, "stopped": true})
+}

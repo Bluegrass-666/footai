@@ -22,6 +22,7 @@ contracts/
 
 | 版本 | 增量 | 兼容性 |
 |---|---|---|
+| 2.21.0 | 结束本场停止回放：新增 `POST /v1/admin/replays/{match_id}/cancel`，gateway 在结束本场时调用 | 向后兼容：新增路径 |
 | 2.20.0 | 终场预热：新增 `POST /v1/speech/warm`（只合成与缓存），音频缓存 TTL 可配置 | 向后兼容：新增路径 |
 | 2.19.0 | 回放状态只读查询：`GET /v1/watch-sessions/{id}/replay` 与 `GET /v1/admin/replays/{match_id}` 返回 running / elapsed_minutes / speed / duration_minutes | 向后兼容：新增只读路径 |
 | 2.18.0 | 回放启动响应增加 `speed` 与 `duration_minutes`（409 另带 `elapsed_minutes`），供客户端展示比赛时钟 | 向后兼容：新增可选字段 |

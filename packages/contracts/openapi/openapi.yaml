@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.20.0
+  version: 2.21.0
   description: |
+    契约版本 2.21.0（结束本场停止回放，向后兼容）：新增
+    `POST /v1/admin/replays/{match_id}/cancel`；gateway 在结束本场时调用，
+    使重进该场回到 0:0 与「点击回放」。
+
     契约版本 2.20.0（终场预热增量，向后兼容）：新增 `POST /v1/speech/warm`，
     只合成并缓存一段文字（不绑定会话、不返回音频），供回放终场前预热使用；
     音频缓存保留期可用 `TTS_AUDIO_TTL_SECONDS` 配置。
@@ -1340,6 +1344,35 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/admin/replays/{match_id}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelReplayAdmin
+      summary: 停止本场正在运行的回放
+      description: |
+        结束本场时由 gateway 调用；只停止回放，不删任何账本数据。
+        没有在跑的回放返回 404。必须带 X-Admin-Token。
+      parameters:
+        - name: match_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/AdminToken"
+      responses:
+        "202":
+          description: 已停止
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  match_id: { type: string }
+                  stopped: { type: boolean }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /v1/admin/replays/{match_id}:
     get:
