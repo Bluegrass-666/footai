@@ -2437,26 +2437,38 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     final config = _stage.config;
     final picked = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('更换角色'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final c in config.characters)
-              ListTile(
-                title: Text(c.name),
-                selected: c.id == config.characterId,
-                trailing:
-                    c.id == config.characterId ? const Icon(Icons.check) : null,
-                onTap: () => Navigator.of(ctx).pop(c.id),
-              ),
-          ],
-        ),
-      ),
+      builder: (ctx) => _CharacterPickerDialog(config: config),
     );
     if (picked == null || !mounted) return;
     await _stage.selectCharacter(picked);
+  }
+
+  /// 左侧三条横杠：只列画面相关的两个动作，不混入结束或删除。
+  Future<void> _showChangeMenu() async {
+    final action = await showDialog<_ChangeAction>(
+      context: context,
+      builder: (ctx) => _ChangeMenuDialog(
+        canSwitchCharacter: _canSwitchCharacter,
+      ),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case _ChangeAction.character:
+        await _showCharacterPicker();
+      case _ChangeAction.stage:
+        await _showStagePicker();
+    }
+  }
+
+  /// 更换舞台：三档可见性，选中即生效；失败保持原画面。
+  Future<void> _showStagePicker() async {
+    final current = _effectiveStage;
+    final picked = await showDialog<StageVisibility>(
+      context: context,
+      builder: (ctx) => _StagePickerDialog(current: current),
+    );
+    if (picked == null || !mounted || picked == current) return;
+    await _stage.setVisibility(picked);
   }
 
   /// 舞台占位：由级别与模式决定可见性和能否渲染 Live2D。
@@ -2550,6 +2562,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                   homeScore: _displayScore.$1,
                   awayScore: _displayScore.$2,
                   onMenu: () => unawaited(_showRoomMenu()),
+                  onChange: _session.ended
+                      ? null
+                      : () => unawaited(_showChangeMenu()),
                 ),
                 Expanded(
                   child: Column(
@@ -2573,13 +2588,49 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                       ),
                       Expanded(
                         flex: 3,
-                        child: Container(
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFF7F4EF),
-                          ),
-                          child: FocusTraversalGroup(
-                            policy: OrderedTraversalPolicy(),
-                            child: RoomShell(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            // 草皮：房间底部就是球场的一角。
+                            Image.asset(
+                              'assets/stage/pitch_wide.jpg',
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              excludeFromSemantics: true,
+                            ),
+                            const DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0xD9285A37),
+                                    Color(0xCC1D4527),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const Positioned(
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              child: SizedBox(
+                                height: 1.5,
+                                child: ColoredBox(color: Color(0x66FFFFFF)),
+                              ),
+                            ),
+                            const Positioned.fill(
+                              child: CustomPaint(
+                                painter: PitchStripPainter(
+                                  lineColor: Color(0x99FFFFFF),
+                                  stripeColor: Color(0x1AFFFFFF),
+                                  stripeWidth: 52,
+                                ),
+                              ),
+                            ),
+                            FocusTraversalGroup(
+                              policy: OrderedTraversalPolicy(),
+                              child: RoomShell(
                               child: SingleChildScrollView(
                                 padding:
                                     const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -2633,8 +2684,9 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                                   ],
                                 ),
                               ),
+                              ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
                     ],
@@ -2650,6 +2702,452 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   }
 }
 
+/// 更换舞台：深色球场卡片，列出三档画面。
+class _StagePickerDialog extends StatelessWidget {
+  const _StagePickerDialog({required this.current});
+
+  final StageVisibility current;
+
+  static const _options = <StageVisibility>[
+    StageVisibility.static_,
+    StageVisibility.compact,
+    StageVisibility.hidden,
+  ];
+
+  static String _hint(StageVisibility v) {
+    return switch (v) {
+      StageVisibility.static_ => '人物画面完整呈现',
+      StageVisibility.compact => '画面更紧凑，给文字留出位置',
+      StageVisibility.hidden => '只保留文字与控制',
+      StageVisibility.closed => '',
+    };
+  }
+
+  static IconData _icon(StageVisibility v) {
+    return switch (v) {
+      StageVisibility.static_ => Icons.person_outline,
+      StageVisibility.compact => Icons.view_compact_outlined,
+      StageVisibility.hidden => Icons.visibility_off_outlined,
+      StageVisibility.closed => Icons.visibility_off_outlined,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF12301F), Color(0xFF08130C)],
+            ),
+            border: Border.all(color: const Color(0x2EFFFFFF)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 24,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: CustomPaint(painter: PitchLinesPainter()),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFF0E2A1B),
+                            border: Border.all(
+                              color: const Color(0xFF3F7A57),
+                              width: 1.4,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.stadium_outlined,
+                            size: 28,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        '更换舞台',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 3,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      for (final v in _options)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: ListTile(
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            selected: v == current,
+                            selectedTileColor: const Color(0x1F7BC47F),
+                            leading: Container(
+                              width: 38,
+                              height: 38,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFF1B3B28),
+                                border: Border.all(
+                                  color: const Color(0x33FFFFFF),
+                                ),
+                              ),
+                              child: Icon(
+                                _icon(v),
+                                size: 20,
+                                color: const Color(0xFFE9F5ED),
+                              ),
+                            ),
+                            title: Text(
+                              v.label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                              ),
+                            ),
+                            subtitle: Text(
+                              _hint(v),
+                              style: const TextStyle(
+                                color: Color(0xB3FFFFFF),
+                                fontSize: 12,
+                              ),
+                            ),
+                            trailing: v == current
+                                ? const Icon(
+                                    Icons.check,
+                                    color: Color(0xFF7BC47F),
+                                  )
+                                : null,
+                            onTap: () => Navigator.of(context).pop(v),
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xCCFFFFFF),
+                        ),
+                        child: const Text('取消'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 更换角色：深色球场卡片，列出可切换的角色与当前选中项。
+class _CharacterPickerDialog extends StatelessWidget {
+  const _CharacterPickerDialog({required this.config});
+
+  final StageConfig config;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF12301F), Color(0xFF08130C)],
+            ),
+            border: Border.all(color: const Color(0x2EFFFFFF)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 24,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              children: [
+                const Positioned.fill(
+                  child: CustomPaint(painter: PitchLinesPainter()),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFF0E2A1B),
+                            border: Border.all(
+                              color: const Color(0xFF3F7A57),
+                              width: 1.4,
+                            ),
+                          ),
+                          child: const JerseyGlyph(
+                            color: Colors.white,
+                            numberColor: Colors.white,
+                            number: '10',
+                            width: 30,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        '更换角色',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 3,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      for (final c in config.characters)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: ListTile(
+                            contentPadding:
+                                const EdgeInsets.symmetric(horizontal: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            selected: c.id == config.characterId,
+                            selectedTileColor: const Color(0x1F7BC47F),
+                            leading: _CharacterAvatar(name: c.name),
+                            title: Text(
+                              c.name,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                              ),
+                            ),
+                            trailing: c.id == config.characterId
+                                ? const Icon(
+                                    Icons.check,
+                                    color: Color(0xFF7BC47F),
+                                  )
+                                : null,
+                            onTap: () => Navigator.of(context).pop(c.id),
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xCCFFFFFF),
+                        ),
+                        child: const Text('取消'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 角色首字头像：圆形，避免额外加载角色立绘。
+class _CharacterAvatar extends StatelessWidget {
+  const _CharacterAvatar({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial =
+        name.runes.isEmpty ? '' : String.fromCharCode(name.runes.first);
+    return Container(
+      width: 38,
+      height: 38,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0xFF1B3B28),
+        border: Border.all(color: const Color(0x33FFFFFF)),
+      ),
+      child: Text(
+        initial,
+        style: const TextStyle(
+          color: Color(0xFFE9F5ED),
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+/// 画面相关的一个动作。
+enum _ChangeAction { character, stage }
+
+/// 换画面入口：只列「更换人物」与「更换舞台」。
+class _ChangeMenuDialog extends StatelessWidget {
+  const _ChangeMenuDialog({required this.canSwitchCharacter});
+
+  final bool canSwitchCharacter;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F1A13),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0x33FFFFFF)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 24,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '更换',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2,
+                ),
+              ),
+              const SizedBox(height: 14),
+              _ChangeRow(
+                icon: Icons.person_outline,
+                label: '更换人物',
+                enabled: canSwitchCharacter,
+                onTap: () =>
+                    Navigator.of(context).pop(_ChangeAction.character),
+              ),
+              const SizedBox(height: 8),
+              _ChangeRow(
+                icon: Icons.landscape_outlined,
+                label: '更换舞台',
+                onTap: () => Navigator.of(context).pop(_ChangeAction.stage),
+              ),
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xCCFFFFFF),
+                ),
+                child: const Text('取消'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一行动作：图标 + 名称 + 右箭头。
+class _ChangeRow extends StatelessWidget {
+  const _ChangeRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.enabled = true,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = enabled ? Colors.white : const Color(0x66FFFFFF);
+    return Material(
+      color: const Color(0x1AFFFFFF),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(color: color, fontSize: 15),
+                ),
+              ),
+              Icon(Icons.chevron_right, size: 20, color: color),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 左侧红色比分轨：比分、双方与房间菜单入口。
 class _ScoreRail extends StatelessWidget {
   const _ScoreRail({
@@ -2658,6 +3156,7 @@ class _ScoreRail extends StatelessWidget {
     this.homeScore,
     this.awayScore,
     this.onMenu,
+    this.onChange,
   });
 
   final String home;
@@ -2665,6 +3164,7 @@ class _ScoreRail extends StatelessWidget {
   final int? homeScore;
   final int? awayScore;
   final VoidCallback? onMenu;
+  final VoidCallback? onChange;
 
   @override
   Widget build(BuildContext context) {
@@ -2701,6 +3201,12 @@ class _ScoreRail extends StatelessWidget {
               ),
             ),
             const Spacer(),
+            if (onChange != null)
+              IconButton(
+                onPressed: onChange,
+                tooltip: '更换人物或舞台',
+                icon: const Icon(Icons.menu, color: Colors.white),
+              ),
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: IconButton(

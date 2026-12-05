@@ -783,11 +783,13 @@ class AskPanelState extends State<AskPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    const ink = Color(0xFF1D2A20);
+    const muted = Color(0xCCFFFFFF);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         ValueListenableBuilder<String>(
           valueListenable: voiceInputStatus,
           builder: (context, voiceStatus, _) {
@@ -808,52 +810,91 @@ class AskPanelState extends State<AskPanel> {
                     line,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
+                    style: const TextStyle(
+                      color: muted,
+                      fontSize: 12.5,
+                      height: 1.3,
+                    ),
                   ),
                 ),
               ],
             );
           },
         ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _text,
-                enabled: !_disabled,
-                maxLines: 1,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                decoration: const InputDecoration(
-                  border: InputBorder.none,
-                  hintText: '想问什么',
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(vertical: 8),
-                ),
-              ),
-            ),
-            if (!_disabled)
-              IconButton(
-                onPressed: _inFlight || _speaking ? _stop : _send,
-                tooltip: _inFlight || _speaking ? '停止' : '发送',
-                icon: Icon(
-                  _inFlight || _speaking
-                      ? Icons.stop
-                      : Icons.keyboard_return,
-                  color: Colors.black,
-                ),
-              ),
-          ],
-        ),
+        const SizedBox(height: 8),
+        // 提问卡：浮在草皮上的一张白卡，绿色圆形发送钮。
         Container(
-          height: 2,
-          color: Colors.black,
-          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.only(left: 14, right: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xF9FFFFFF),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0x262E7D5B)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x1F000000),
+                blurRadius: 12,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  enabled: !_disabled,
+                  maxLines: 1,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _send(),
+                  cursorColor: const Color(0xFF2E7D5B),
+                  style: const TextStyle(color: ink, fontSize: 15),
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    hintText: '想问什么',
+                    hintStyle: TextStyle(
+                      color: Color(0xFF7B8B80),
+                      fontSize: 15,
+                    ),
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 13),
+                  ),
+                ),
+              ),
+              if (!_disabled)
+                Padding(
+                  padding: const EdgeInsets.all(5),
+                  child: Material(
+                    color: _inFlight || _speaking
+                        ? const Color(0xFFE5422B)
+                        : const Color(0xFF2E7D5B),
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      onPressed: _inFlight || _speaking ? _stop : _send,
+                      tooltip: _inFlight || _speaking ? '停止' : '发送',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 42,
+                        height: 42,
+                      ),
+                      iconSize: 20,
+                      icon: Icon(
+                        _inFlight || _speaking
+                            ? Icons.stop
+                            : Icons.keyboard_return,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
         if (_answer != null) ...[
           const SizedBox(height: 8),
-          Text(_answer!, style: theme.textTheme.bodyLarge),
+          Text(
+            _answer!,
+            style: theme.textTheme.bodyLarge?.copyWith(color: Colors.white),
+          ),
         ],
         if (_needsExit) ...[
           const SizedBox(height: 8),
@@ -863,11 +904,19 @@ class AskPanelState extends State<AskPanel> {
             children: [
               TextButton(
                 onPressed: _disabled ? null : _stop,
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  disabledForegroundColor: const Color(0x66FFFFFF),
+                ),
                 child: const Text('改用文字继续'),
               ),
               if (_recallItems.isNotEmpty)
                 TextButton(
                   onPressed: () => unawaited(_closeRecall(_recallItems.first)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: const Color(0x66FFFFFF),
+                  ),
                   child: Text('关掉「${_recallItems.first.label}」'),
                 ),
               if (widget.onEndSession != null)
@@ -875,20 +924,26 @@ class AskPanelState extends State<AskPanel> {
                   onPressed: _disabled
                       ? null
                       : () => unawaited(widget.onEndSession!()),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: const Color(0x66FFFFFF),
+                  ),
                   child: const Text('结束本场'),
                 ),
             ],
           ),
           const Text(
             '这三个入口随时可用，不需要说明理由。',
-            style: TextStyle(fontSize: 12, color: Color(0xFF626A73)),
+            style: TextStyle(fontSize: 12, color: Color(0xCCFFFFFF)),
           ),
         ],
         if (_recallItems.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
             '这次可以参考你保存过的内容',
-            style: theme.textTheme.bodySmall,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: const Color(0xCCFFFFFF),
+            ),
           ),
           Wrap(
             spacing: 8,
@@ -897,6 +952,10 @@ class AskPanelState extends State<AskPanel> {
               for (final item in _recallItems)
                 InputChip(
                   label: Text(item.label),
+                  labelStyle: const TextStyle(color: Colors.white),
+                  backgroundColor: const Color(0x26FFFFFF),
+                  side: const BorderSide(color: Color(0x40FFFFFF)),
+                  deleteIconColor: const Color(0xCCFFFFFF),
                   tooltip: '${item.recalledBecause}（${item.expiryLabel}）',
                   onDeleted: () => unawaited(_closeRecall(item)),
                   deleteButtonTooltipMessage: '关掉「${item.label}」',
@@ -906,7 +965,12 @@ class AskPanelState extends State<AskPanel> {
         ],
         if (_recallNote.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text(_recallNote, style: theme.textTheme.bodySmall),
+          Text(
+            _recallNote,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: const Color(0xCCFFFFFF),
+            ),
+          ),
         ],
       ],
     );

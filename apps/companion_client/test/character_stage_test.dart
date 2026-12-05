@@ -155,4 +155,66 @@ void main() {
     expect(controller.config.characterId, 'lixiaozhi');
     expect(patchBody?['character_id'], 'lixiaozhi');
   });
+
+  testWidgets('左侧三条横杠可以更换人物与舞台', (tester) async {
+    Map<String, dynamic>? patchBody;
+    final controller = StageController(
+      sessionId: 's1',
+      baseUrl: 'http://director.test',
+      client: MockClient((req) async {
+        if (req.method == 'PATCH') {
+          patchBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response(
+              jsonEncode({
+                'session_id': 's1',
+                'visibility': patchBody?['visibility'] ?? 'static',
+                'version': 2,
+                'characters': _charactersJson(),
+                'character_id': 'rabbit',
+              }),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'});
+        }
+        return http.Response(
+            jsonEncode({
+              'session_id': 's1',
+              'visibility': 'static',
+              'version': 1,
+              'characters': _charactersJson(),
+              'character_id': 'rabbit',
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'});
+      }),
+      initial: const StageConfig(
+        sessionId: 's1',
+        visibility: StageVisibility.static_,
+        version: 1,
+        characters: _characters,
+        characterId: 'rabbit',
+      ),
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: RoomPage(
+        match: _match,
+        session: const SessionInfo(
+            id: 's1', state: 'active', mode: 'compact', controlVersion: 1),
+        initialSnapshot: _snapshot,
+        stageController: controller,
+      ),
+    ));
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('更换人物或舞台'));
+    await tester.pumpAndSettle();
+    expect(find.text('更换人物'), findsOneWidget);
+    expect(find.text('更换舞台'), findsOneWidget);
+
+    await tester.tap(find.text('更换舞台'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, '紧凑'));
+    await tester.pumpAndSettle();
+    expect(patchBody?['visibility'], 'compact');
+  });
 }

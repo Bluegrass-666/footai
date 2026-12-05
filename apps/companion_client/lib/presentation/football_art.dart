@@ -594,5 +594,155 @@ class _RosePainter extends CustomPainter {
       oldDelegate.selected != selected;
 }
 
+/// 球场底纹：中线、中圈、两端球门区，只画线条。
+///
+/// 用作收束卡、结果卡的背景装饰；默认 8% 白，不抢正文。
+class PitchLinesPainter extends CustomPainter {
+  const PitchLinesPainter({this.color = const Color(0x14FFFFFF)});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1;
+
+    const inset = 12.0;
+    final field = Rect.fromLTWH(
+      inset,
+      inset,
+      size.width - inset * 2,
+      size.height - inset * 2,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(field, const Radius.circular(16)),
+      line,
+    );
+
+    // 中线
+    final midY = size.height / 2;
+    canvas.drawLine(
+      Offset(inset, midY),
+      Offset(size.width - inset, midY),
+      line,
+    );
+
+    // 中圈与中点
+    final r = math.min(size.width * 0.18, 48.0);
+    canvas.drawCircle(Offset(size.width / 2, midY), r, line);
+    canvas.drawCircle(
+      Offset(size.width / 2, midY),
+      2.2,
+      Paint()..color = color.withValues(alpha: 0.22),
+    );
+
+    // 上下球门区
+    final boxW = size.width * 0.44;
+    final boxH = size.height * 0.085;
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(size.width / 2, inset),
+        width: boxW,
+        height: boxH,
+      ),
+      line,
+    );
+    canvas.drawRect(
+      Rect.fromCenter(
+        center: Offset(size.width / 2, size.height - inset),
+        width: boxW,
+        height: boxH,
+      ),
+      line,
+    );
+  }
+
+  @override
+  bool shouldRepaint(PitchLinesPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// 球场横幅：草皮条纹 + 中线 + 中圈 + 两端球门区。
+///
+/// 铺在草皮照片上，让房间底部的提问栏读起来是「球场」而不是普通工具栏。
+class PitchStripPainter extends CustomPainter {
+  const PitchStripPainter({
+    this.lineColor = const Color(0x66FFFFFF),
+    this.stripeColor = const Color(0x10FFFFFF),
+    this.stripeWidth = 46,
+  });
+
+  final Color lineColor;
+  final Color stripeColor;
+  final double stripeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 割草条纹
+    final stripe = Paint()..color = stripeColor;
+    for (var x = 0.0; x < size.width; x += stripeWidth * 2) {
+      canvas.drawRect(
+        Rect.fromLTWH(x, 0, stripeWidth, size.height),
+        stripe,
+      );
+    }
+
+    final line = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
+    const inset = 10.0;
+    final field = Rect.fromLTWH(
+      inset,
+      inset,
+      size.width - inset * 2,
+      size.height - inset * 2,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(field, const Radius.circular(12)),
+      line,
+    );
+
+    // 中线（竖）
+    final midX = size.width / 2;
+    canvas.drawLine(
+      Offset(midX, inset),
+      Offset(midX, size.height - inset),
+      line,
+    );
+
+    // 中圈与中点
+    final cy = size.height / 2;
+    final r = math.min(size.height * 0.30, 52.0);
+    canvas.drawCircle(Offset(midX, cy), r, line);
+    canvas.drawCircle(
+      Offset(midX, cy),
+      2.0,
+      Paint()..color = lineColor,
+    );
+
+    // 两端球门区
+    final boxH = size.height * 0.46;
+    final boxW = math.min(size.width * 0.10, 54.0);
+    canvas.drawRect(
+      Rect.fromLTWH(inset, cy - boxH / 2, boxW, boxH),
+      line,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(size.width - inset - boxW, cy - boxH / 2, boxW, boxH),
+      line,
+    );
+  }
+
+  @override
+  bool shouldRepaint(PitchStripPainter oldDelegate) =>
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.stripeColor != stripeColor ||
+      oldDelegate.stripeWidth != stripeWidth;
+}
+
 double _cos(double a) => math.cos(a);
 double _sin(double a) => math.sin(a);

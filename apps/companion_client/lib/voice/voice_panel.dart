@@ -345,6 +345,7 @@ class _VoicePanelState extends State<VoicePanel> {
           Center(
             child: TextButton(
               onPressed: _begin,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
               child: const Text('重说'),
             ),
           ),
@@ -352,7 +353,12 @@ class _VoicePanelState extends State<VoicePanel> {
             _state != VoiceTurnState.failed &&
             _note != _messageForState(_state)) ...[
           const SizedBox(height: 8),
-          Text(_note, style: theme.textTheme.bodySmall),
+          Text(
+            _note,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: const Color(0xCCFFFFFF),
+            ),
+          ),
         ],
       ],
     );
