@@ -132,11 +132,14 @@ func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
 		script.Speed = req.Speed
 	}
 
+	durationMinutes := scriptDurationMinutes(ops)
 	if req.DryRun {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"replay_id":  "dry-run",
-			"match_id":   req.MatchID,
-			"started_at": h.now().UTC().Format(time.RFC3339),
+			"replay_id":        "dry-run",
+			"match_id":         req.MatchID,
+			"started_at":       h.now().UTC().Format(time.RFC3339),
+			"speed":            script.Speed,
+			"duration_minutes": durationMinutes,
 		})
 		return
 	}
@@ -157,7 +160,7 @@ func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, replay.ErrReplayInProgress):
-		writeReplayInProgress(w, r, info.ReplayID)
+		writeReplayInProgress(w, r, info, script.Speed, durationMinutes)
 		return
 	case errors.Is(err, replay.ErrReplayLimit):
 		httpx.WriteError(w, r, http.StatusConflict, "replay_limit_reached", "同时进行的回放已达上限")
@@ -174,21 +177,50 @@ func (h *replayAdmin) handleStart(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("回放已启动", "match_id", info.MatchID, "replay_id", info.ReplayID)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"replay_id":  info.ReplayID,
-		"match_id":   info.MatchID,
-		"started_at": info.StartedAt.UTC().Format(time.RFC3339),
+		"replay_id":        info.ReplayID,
+		"match_id":         info.MatchID,
+		"started_at":       info.StartedAt.UTC().Format(time.RFC3339),
+		"speed":            script.Speed,
+		"duration_minutes": durationMinutes,
 	})
 }
 
-// writeReplayInProgress 返回 409，并带上正在运行的那次 replay_id。
-func writeReplayInProgress(w http.ResponseWriter, r *http.Request, replayID string) {
+// writeReplayInProgress 返回 409，并带上正在运行的那次 replay_id 与时钟所需的倍速信息。
+//
+// elapsed_minutes 由「已跑真实秒数 × 倍速」算出，供客户端从当前进度起走时钟；
+// 它只是展示用数字，不写库、不参与事实。
+func writeReplayInProgress(w http.ResponseWriter, r *http.Request, info replay.Info, speed float64, durationMinutes int) {
 	reqID := r.Header.Get("X-Request-Id")
+	elapsed := time.Since(info.StartedAt).Seconds() * speed
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	if float64(durationMinutes) > 0 && elapsed > float64(durationMinutes) {
+		elapsed = float64(durationMinutes)
+	}
 	httpx.WriteJSON(w, http.StatusConflict, map[string]any{
-		"code":       "replay_in_progress",
-		"message":    "本场回放已经在进行中",
-		"request_id": reqID,
-		"replay_id":  replayID,
+		"code":             "replay_in_progress",
+		"message":          "本场回放已经在进行中",
+		"request_id":       reqID,
+		"replay_id":        info.ReplayID,
+		"speed":            speed,
+		"duration_minutes": durationMinutes,
+		"elapsed_minutes":  elapsed,
 	})
+}
+
+// scriptDurationMinutes 取脚本最后一个事件的分钟数作为本场总时长。
+func scriptDurationMinutes(ops []replay.Operation) int {
+	if len(ops) == 0 {
+		return 0
+	}
+	max := ops[0].AtMinute
+	for _, op := range ops {
+		if op.AtMinute > max {
+			max = op.AtMinute
+		}
+	}
+	return max
 }
 
 // apply 把一批操作提交给账本；确认与冲突语义沿用既有候选入口。

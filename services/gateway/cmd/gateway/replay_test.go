@@ -87,7 +87,7 @@ func TestReplayProxyForwardsMatchFromSession(t *testing.T) {
 		gotToken = r.Header.Get("X-Admin-Token")
 		_ = json.NewDecoder(r.Body).Decode(&got)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"replay_id":"rp-1","match_id":"m-1","started_at":"2026-12-05T00:00:00Z"}`))
+		_, _ = w.Write([]byte(`{"replay_id":"rp-1","match_id":"m-1","started_at":"2026-12-05T00:00:00Z","speed":0.15,"duration_minutes":90}`))
 	}))
 	defer facts.Close()
 
@@ -105,6 +105,10 @@ func TestReplayProxyForwardsMatchFromSession(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "rp-1") {
 		t.Fatalf("应原样返回 facts 响应: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"speed":0.15`) ||
+		!strings.Contains(rec.Body.String(), `"duration_minutes":90`) {
+		t.Fatalf("时钟字段应原样透传: %s", rec.Body.String())
 	}
 }
 

@@ -176,8 +176,10 @@ func TestReplayAdminStartsAndIsIdempotent(t *testing.T) {
 		t.Fatalf("启动应 200，实际 %d: %s", rec.Code, rec.Body.String())
 	}
 	var first struct {
-		ReplayID string `json:"replay_id"`
-		MatchID  string `json:"match_id"`
+		ReplayID        string  `json:"replay_id"`
+		MatchID         string  `json:"match_id"`
+		Speed           float64 `json:"speed"`
+		DurationMinutes int     `json:"duration_minutes"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &first); err != nil {
 		t.Fatalf("响应不是 JSON: %v", err)
@@ -185,20 +187,28 @@ func TestReplayAdminStartsAndIsIdempotent(t *testing.T) {
 	if first.ReplayID == "" || first.MatchID != "m-a" {
 		t.Fatalf("响应字段不完整: %+v", first)
 	}
+	if first.Speed != 1000 || first.DurationMinutes != 0 {
+		t.Fatalf("时钟字段应来自脚本: %+v", first)
+	}
 
 	dup := doStart(t, ra.handleStart, testAdminToken, `{"match_id":"m-a"}`)
 	if dup.Code != http.StatusConflict {
 		t.Fatalf("重复启动应 409，实际 %d", dup.Code)
 	}
 	var conflict struct {
-		Code     string `json:"code"`
-		ReplayID string `json:"replay_id"`
+		Code        string  `json:"code"`
+		ReplayID    string  `json:"replay_id"`
+		Speed       float64 `json:"speed"`
+		ElapsedMins float64 `json:"elapsed_minutes"`
 	}
 	if err := json.Unmarshal(dup.Body.Bytes(), &conflict); err != nil {
 		t.Fatalf("冲突响应不是 JSON: %v", err)
 	}
 	if conflict.Code != "replay_in_progress" || conflict.ReplayID != first.ReplayID {
 		t.Fatalf("冲突响应应带同一 replay_id: %+v", conflict)
+	}
+	if conflict.Speed != 1000 {
+		t.Fatalf("冲突响应也应带倍速，供时钟从当前进度起走: %+v", conflict)
 	}
 
 	close(ledger.block)

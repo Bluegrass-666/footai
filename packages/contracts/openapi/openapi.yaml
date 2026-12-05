@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: football-companion 本机开发契约
-  version: 2.17.0
+  version: 2.18.0
   description: |
+    契约版本 2.18.0（回放时钟增量，向后兼容）：回放启动的成功响应增加
+    `speed`（比赛分钟/真实秒）与 `duration_minutes`（本场总分钟），供客户端展示比赛时钟；
+    已在进行中的 409 响应同时带 `elapsed_minutes`，客户端据此从当前进度起走。
+
     契约版本 2.17.0（回放重置增量，向后兼容）：`POST /v1/admin/replays` 在
     `REPLAY_RESET_BEFORE_START=true` 时先重置本场（仅 conflict_clusters、
     fact_ledger_entries、match_snapshots 三张表的该场行，再写入 waiting 快照），
@@ -1314,7 +1318,8 @@ paths:
       description: |
         仅当 REPLAY_ADMIN_ENABLED=true 时注册；必须带 X-Admin-Token。
         脚本由 match_id 白名单在服务端解析，请求不接受路径或命令。
-        重复启动返回 409 replay_in_progress（带同一 replay_id）；
+        重复启动返回 409 replay_in_progress（带同一 replay_id、speed、duration_minutes
+        与 elapsed_minutes，便于客户端从当前进度起走）；
         全局并发超限返回 409 replay_limit_reached。
         `REPLAY_RESET_BEFORE_START` 为真时，成功占住本场运行位后会先重置本场
         （单事务、只作用于该 match_id），再开始播放；重置失败返回
@@ -2892,11 +2897,17 @@ components:
           description: 只校验脚本与计划，不写库
     ReplayAccepted:
       type: object
-      required: [replay_id, match_id, started_at]
+      required: [replay_id, match_id, started_at, speed, duration_minutes]
       properties:
         replay_id: { type: string }
         match_id: { type: string }
         started_at: { type: string, format: date-time }
+        speed:
+          type: number
+          description: 比赛分钟/真实秒；来自脚本本身，客户端不得推算
+        duration_minutes:
+          type: integer
+          description: 本场总分钟（脚本最后一个事件的分钟数），用于时钟上限与终场停表
     RealtimeTicketRequest:
       type: object
       required: [watch_session_id]

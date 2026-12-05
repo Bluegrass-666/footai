@@ -1601,6 +1601,7 @@ class RoomPage extends StatefulWidget {
   /// 启动回放用的 HTTP 客户端；测试注入，生产用默认客户端。
   final http.Client? replayClient;
 
+
   /// 投递列表与送达核对；测试注入，生产走 director。
   final Future<List<ProactiveAction>> Function(String sessionId)? deliveryFetcher;
   final Future<bool> Function(String sessionId, ProactiveAction action)?
@@ -1612,6 +1613,12 @@ class RoomPage extends StatefulWidget {
 
 class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
   late SessionInfo _session = widget.session;
+  /// 比赛时钟：倍速与总时长来自服务端响应；缺失则不显示。
+  double? _clockSpeed;
+  int? _clockTotalMinutes;
+  DateTime? _clockStartedAt;
+  double _clockBaseMinutes = 0;
+  Timer? _clockTicker;
 
   /// CP6a：界面上唯一的模式词。由会话初始状态推断，之后由用户选择。
   late PresentationMode _presentationMode = inferPresentationMode(
@@ -1896,6 +1903,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     // RT：先断实时连接，再释放同步器。
     _realtime?.dispose();
     // CP6b：离开房间就停轮询，不留下未取消的计时器。
+    _clockTicker?.cancel();
     _snapshots.removeListener(_onSnapshotsChanged);
     _snapshots.dispose();
     super.dispose();
@@ -2007,6 +2015,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
       if (!mounted) return;
       if (resp.statusCode == 200 || resp.statusCode == 409) {
         setState(() => _replay = _ReplayPhase.playing);
+        _applyReplayClock(resp.body, alreadyRunning: resp.statusCode == 409);
         // 点了回放就开始接收解说投递。
         _startProactivePolling();
         return;
@@ -2017,6 +2026,60 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
     } finally {
       if (widget.replayClient == null) client.close();
     }
+  }
+
+  /// 从回放启动响应里取出倍速与总时长；缺字段就不显示时钟，不猜。
+  void _applyReplayClock(String body, {required bool alreadyRunning}) {
+    final speed = _readNum(body, 'speed')?.toDouble();
+    final total = _readNum(body, 'duration_minutes')?.toDouble();
+    if (speed == null || speed <= 0 || total == null || total <= 0) {
+      return;
+    }
+    final elapsed = alreadyRunning ? (_readNum(body, 'elapsed_minutes') ?? 0) : 0;
+    _clockTicker?.cancel();
+    setState(() {
+      _clockSpeed = speed;
+      _clockTotalMinutes = total.toInt();
+      _clockBaseMinutes = elapsed.toDouble();
+      _clockStartedAt = DateTime.now();
+    });
+    _clockTicker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!mounted) return;
+      setState(() {});
+    });
+  }
+
+  /// 当前应显示的比赛时间；不满足显示条件时返回 null。
+  String? get _clockLabel {
+    final speed = _clockSpeed;
+    final total = _clockTotalMinutes;
+    final started = _clockStartedAt;
+    if (speed == null || total == null || started == null) return null;
+    if (_replay != _ReplayPhase.playing || _session.ended || _matchEndedShown) {
+      return null;
+    }
+    final elapsedSeconds = DateTime.now().difference(started).inMilliseconds / 1000.0;
+    var minutes = _clockBaseMinutes + elapsedSeconds * speed;
+    if (minutes < 0) minutes = 0;
+    if (minutes > total) minutes = total.toDouble();
+    final whole = minutes.floor();
+    final seconds = ((minutes - whole) * 60).floor();
+    final mm = whole.toString().padLeft(2, '0');
+    final ss = seconds.toString().padLeft(2, '0');
+    return '$mm:$ss';
+  }
+
+  num? _readNum(String body, String key) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final v = decoded[key];
+        if (v is num) return v;
+      }
+    } catch (_) {
+      // 响应体不是 JSON 时按「没有字段」处理。
+    }
+    return null;
   }
 
   void _replayStartFailed() {
@@ -2376,6 +2439,7 @@ class _RoomPageState extends State<RoomPage> with WidgetsBindingObserver {
                           bubble: _bubbleText ?? _greetingText,
                           stage: _stageWidget(),
                           ended: _session.ended,
+                          clockLabel: _clockLabel,
                         ),
                       ),
                       Expanded(
@@ -2560,6 +2624,7 @@ class _HeroStage extends StatelessWidget {
     required this.bubble,
     required this.stage,
     required this.ended,
+    this.clockLabel,
   });
 
   final String home;
@@ -2574,6 +2639,9 @@ class _HeroStage extends StatelessWidget {
   final String bubble;
   final Widget stage;
   final bool ended;
+
+  /// 右上角比赛时钟文本（MM:SS）；为空则不显示。
+  final String? clockLabel;
 
 
   @override
@@ -2627,6 +2695,32 @@ class _HeroStage extends StatelessWidget {
                 ),
               ),
             ),
+            if (clockLabel != null)
+              Positioned(
+                right: 12,
+                top: 12,
+                child: Semantics(
+                  label: '比赛第 ${clockLabel!.split(':').first} 分钟',
+                  excludeSemantics: true,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xE611141B),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      clockLabel!,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               left: 12,
               right: 12,
