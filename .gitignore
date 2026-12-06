@@ -1,5 +1,6 @@
 # 本机配置与密钥
 .env.local
+.env.demo
 .env.*.local
 infrastructure/compose/.env
 
