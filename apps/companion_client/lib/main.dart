@@ -22,6 +22,7 @@ import 'capabilities/capability_probe.dart';
 import 'match_room/client_degradation.dart';
 import 'match_room/room_shell.dart';
 import 'identity/ai_identity_notice.dart';
+import 'feedback/suggestion_dialog.dart';
 import 'honor_cabinet.dart';
 import 'match_room/proactive_client.dart';
 import 'match_room/recap_api.dart';
@@ -594,7 +595,41 @@ class _MatchListPageState extends State<MatchListPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const EnvBanner(onDark: true),
+                      Row(
+                        children: [
+                          const Expanded(child: EnvBanner(onDark: true)),
+                          const SizedBox(width: 10),
+                          Semantics(
+                            button: true,
+                            label: '提供建议',
+                            child: Tooltip(
+                              message: '提供建议',
+                              child: InkWell(
+                                key: const ValueKey('suggestion-entry'),
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => showSuggestionDialog(context),
+                                child: Container(
+                                  width: 40,
+                                  height: 40,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0x1FFFFFFF),
+                                    border: Border.all(
+                                      color: const Color(0x33FFFFFF),
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.sports_soccer,
+                                    size: 20,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 12),
                       const AiIdentityNotice(
                         compact: true,
